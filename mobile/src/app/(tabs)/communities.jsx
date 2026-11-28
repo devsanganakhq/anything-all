@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Communities Tab — MY GROUPS + DISCOVER
  * Premium Heathland Links visual system
@@ -50,6 +51,7 @@ const ROLE_CONFIG = {
 const EMPTY_FILTERS = { query: "", debouncedQuery: "", category: "" };
 
 export default function CommunitiesScreen() {
+  useRefreshKeysOnFocus(["communities"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -117,7 +119,7 @@ export default function CommunitiesScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["communities"] }),
+    onSuccess: () => invalidateAfter("community"),
   });
 
   // ── Render card ───────────────────────────────────────────────────────────

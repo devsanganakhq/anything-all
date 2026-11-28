@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState } from "react";
 import {
   View,
@@ -35,7 +36,7 @@ export default function EditClubScreen() {
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["user-profile"]);
+      invalidateAfter("profile", "memberships");
       router.back();
     },
   });

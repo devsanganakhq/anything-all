@@ -109,18 +109,6 @@ export default function ListDetail() {
                     {c.entry_display_name}
                   </Text>
                 )}
-                {c.source_metadata?.notes ? (
-                  <Text
-                    style={{
-                      color: Colors.textSecondary,
-                      fontSize: 12,
-                      lineHeight: 18,
-                      marginBottom: 16,
-                    }}
-                  >
-                    {c.source_metadata.notes}
-                  </Text>
-                ) : null}
               </View>
             ))}
             {data.canReview ? (
@@ -144,6 +132,33 @@ export default function ListDetail() {
               >
                 <Text style={{ color: Colors.ivory, textAlign: "center" }}>
                   Review this list
+                </Text>
+              </TouchableOpacity>
+            ) : data.canEditReview ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() =>
+                  router.push({
+                    pathname: "/activity/mark-played",
+                    params: {
+                      listId: id,
+                      courseName: data.list.title,
+                      mode: "review",
+                      editList: "1",
+                    },
+                  })
+                }
+                style={{
+                  padding: 16,
+                  borderWidth: 1,
+                  borderColor: Colors.green,
+                  backgroundColor: Colors.white,
+                  borderRadius: Radius.sm,
+                  marginVertical: 20,
+                }}
+              >
+                <Text style={{ color: Colors.green, textAlign: "center", fontWeight: "700" }}>
+                  Edit your review
                 </Text>
               </TouchableOpacity>
             ) : !data.completed ? (

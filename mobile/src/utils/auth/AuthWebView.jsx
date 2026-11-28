@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, Platform, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
@@ -97,6 +97,7 @@ const isPath = (url, path) => {
  * This renders a WebView for authentication and handles both web and native platforms.
  */
 export const AuthWebView = ({ mode, proxyURL, baseURL, onClose }) => {
+  const pathname = usePathname();
   const [currentURI, setURI] = useState(
     `${baseURL}/account/${mode}?callbackUrl=${encodeURIComponent(nativeCallbackPath)}`,
   );
@@ -134,10 +135,12 @@ export const AuthWebView = ({ mode, proxyURL, baseURL, onClose }) => {
     if (Platform.OS === "web") {
       return;
     }
-    // Modal closes via visible={!auth}; replace welcome with home tabs.
-    if (isAuthenticated) {
+    // Modal closes via visible={!auth}; replace the welcome screen with home
+    // tabs. A golfer who opened a shared link stays on that content (#17/#18).
+    if (isAuthenticated && (pathname === "/" || pathname.startsWith("/auth"))) {
       router.replace("/(tabs)/home");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
   useEffect(() => {

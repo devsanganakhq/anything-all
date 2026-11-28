@@ -1,7 +1,8 @@
 import React, { useEffect } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
+import { useRouter, usePathname } from "expo-router";
+import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useAuth } from "@/utils/auth/useAuth";
@@ -13,13 +14,19 @@ export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isAuthenticated, isReady, signUp, signIn } = useAuth();
+  const pathname = usePathname();
+  const isFocused = useIsFocused();
 
-  // Authenticated users bypass this screen entirely
+  // Authenticated users bypass this screen entirely — but only when it is the
+  // screen being shown. When the app is opened from a shared link
+  // (/course/12, /feed/34, /passport/5) this screen is mounted *underneath*
+  // the linked screen as the stack's initial route; replacing here used to
+  // throw the golfer onto Home instead of the shared content (#17, #18).
   useEffect(() => {
-    if (isReady && isAuthenticated) {
+    if (isReady && isAuthenticated && isFocused && pathname === "/") {
       router.replace("/(tabs)/home");
     }
-  }, [isReady, isAuthenticated, router]);
+  }, [isReady, isAuthenticated, isFocused, pathname, router]);
 
   if (!isReady || isAuthenticated) return null;
 

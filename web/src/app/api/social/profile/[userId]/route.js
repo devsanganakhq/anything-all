@@ -106,14 +106,34 @@ export async function GET(request, { params }) {
 
     const canSeeActivity =
       (user.privacy_settings?.activity_visible ?? true) || isFriend || isSelf;
+    // Recently played (#24): Course, Club, Location (city/town) and Country,
+    // ordered by the golfer's latest round there.
     const recentCourses = canSeeActivity
       ? await sql(
-          `SELECT c.id, c.name, c.city, c.country, c.course_type, pc.rating, pc.date_played
+          `SELECT c.id, c.name, c.club_name, c.display_name, c.city, c.county, c.country,
+              c.course_type, pc.rating,
+              COALESCE(last.date_played, pc.date_played) AS date_played
             FROM played_courses pc JOIN courses c ON pc.course_id=c.id
-            WHERE pc.user_id=$1 ORDER BY pc.created_at DESC LIMIT 5`,
+            LEFT JOIN LATERAL (SELECT MAX(r.date_played) AS date_played FROM course_rounds r
+              WHERE r.user_id=pc.user_id AND r.course_id=pc.course_id) last ON true
+            WHERE pc.user_id=$1
+            ORDER BY COALESCE(last.date_played, pc.date_played) DESC NULLS LAST, pc.created_at DESC
+            LIMIT 5`,
           [targetId],
         )
       : [];
+    // Passport tab counts for other golfers (#2/#6/#20).
+    const [passportCounts] = canSeeActivity
+      ? await sql(
+          `SELECT
+             (SELECT COUNT(*)::int FROM played_courses WHERE user_id=$1) AS played_count,
+             (SELECT COUNT(*)::int FROM wishlist WHERE user_id=$1) AS wishlist_count,
+             (SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) AS rounds_count,
+             (SELECT COUNT(*)::int FROM course_reviews WHERE user_id=$1 AND deleted_at IS NULL) AS reviews_count,
+             (SELECT COUNT(*)::int FROM list_completion_awards WHERE user_id=$1 AND active) AS lists_completed`,
+          [targetId],
+        )
+      : [null];
 
     const mutualFriends = isSelf
       ? []
@@ -160,6 +180,7 @@ export async function GET(request, { params }) {
       profile: { ...publicUser, private: false, is_self: isSelf },
       achievements,
       recentCourses,
+      passportCounts: passportCounts || null,
       mutualFriends,
       clubMemberships,
       favourites: await activities.favourites(viewerId, targetId),

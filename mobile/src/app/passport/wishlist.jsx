@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import { useLocalSearchParams } from "expo-router";
 /**
  * Passport — Wish List
@@ -69,8 +70,7 @@ export default function WishlistScreen() {
       return res.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["passport-wishlist", userId] });
-      qc.invalidateQueries({ queryKey: ["passport-stats"] });
+      invalidateAfter("wishlist");
     },
   });
 

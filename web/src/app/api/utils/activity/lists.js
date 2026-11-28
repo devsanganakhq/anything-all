@@ -70,6 +70,14 @@ export function listService(sql) {
     const eligible = courses.filter((c) => c.counts_for_completion),
       completed = eligible.length > 0 && eligible.every((c) => c.user_played);
     const summary = (await collections(userId)).find((l) => l.id === id);
+    const myReview = userId
+      ? (
+          await sql(
+            "SELECT id,scores,rating,review_text,photos,hidden_at FROM list_reviews WHERE list_id=$1 AND user_id=$2",
+            [id, userId],
+          )
+        )[0] || null
+      : null;
     return {
       list: {
         ...rows[0],
@@ -83,15 +91,10 @@ export function listService(sql) {
       completed,
       total: eligible.length,
       played: eligible.filter((c) => c.user_played).length,
-      canReview:
-        !!userId &&
-        completed &&
-        !(
-          await sql(
-            "SELECT id FROM list_reviews WHERE list_id=$1 AND user_id=$2",
-            [id, userId],
-          )
-        ).length,
+      canReview: !!userId && completed && !myReview,
+      // A completed list's review stays editable (#9).
+      canEditReview: !!userId && completed && !!myReview,
+      myReview,
     };
   }
   async function save(userId, id, body) {
@@ -179,7 +182,9 @@ export function listService(sql) {
     AND EXISTS(SELECT 1 FROM curated_list_courses WHERE list_id=l.id AND counts_for_completion)
     AND NOT EXISTS(SELECT 1 FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion AND NOT EXISTS
      (SELECT 1 FROM played_courses p WHERE p.user_id=$2 AND p.course_id=lc.course_id))
-    ON CONFLICT(user_id,list_id) DO NOTHING RETURNING *`,
+    ON CONFLICT(user_id,list_id) DO UPDATE SET scores=EXCLUDED.scores,rating=EXCLUDED.rating,
+      review_text=EXCLUDED.review_text,photos=EXCLUDED.photos
+    RETURNING *`,
         [
           id,
           userId,
@@ -206,7 +211,7 @@ export function listService(sql) {
       return previous[0];
     throw invalid(
       previous.length
-        ? "You have already reviewed this list"
+        ? "Your list review can be edited again once every course on the list is played"
         : "Complete every course in the published list before reviewing it",
       409,
     );

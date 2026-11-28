@@ -1,3 +1,4 @@
+import { deleteUploadedObjects } from "@/app/api/utils/upload";
 import { photoUrls } from "@/app/api/utils/activity/validation";
 import { notifyCommunity } from "@/app/api/utils/createNotification";
 import { communityAccess } from "@/app/api/utils/communityAccess";
@@ -184,7 +185,8 @@ export async function DELETE(request, { params }) {
       myRole.length && ["admin", "moderator"].includes(myRole[0].role);
 
     const msg = await sql(
-      `SELECT user_id FROM community_chat_messages WHERE id=$1 AND community_id=$2`,
+      `SELECT user_id, image_url, image_urls FROM community_chat_messages
+       WHERE id=$1 AND community_id=$2 AND is_deleted=false`,
       [messageId, communityId],
     );
     if (!msg.length)
@@ -192,10 +194,18 @@ export async function DELETE(request, { params }) {
     if (!isMod && msg[0].user_id !== userId)
       return Response.json({ error: "Forbidden" }, { status: 403 });
 
+    // Text and images are cleared, not just hidden (#8).
     await sql(
-      `UPDATE community_chat_messages SET is_deleted=true, deleted_by=$1 WHERE id=$2`,
+      `UPDATE community_chat_messages
+       SET is_deleted=true, deleted_by=$1, message_text='', image_url=NULL, image_urls='[]'::jsonb
+       WHERE id=$2`,
       [userId, messageId],
     );
+    const images = [
+      msg[0].image_url,
+      ...(Array.isArray(msg[0].image_urls) ? msg[0].image_urls : []),
+    ].filter(Boolean);
+    await deleteUploadedObjects(images);
 
     return Response.json({ success: true });
   } catch (error) {

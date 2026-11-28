@@ -3,6 +3,7 @@
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { activities } from "@/app/api/utils/activity/http";
 
 export async function GET(request) {
   let viewerId;
@@ -26,6 +27,10 @@ export async function GET(request) {
     );
     if (blocked.length)
       return Response.json({ error: "Not available" }, { status: 403 });
+    // Another golfer's connections follow the same rule as the rest of their
+    // passport: public profile, accepted friend, or yourself.
+    if (!(await activities.canViewPassport(viewerId, targetId)))
+      return Response.json({ error: "Passport is private" }, { status: 403 });
 
     let users = [];
 

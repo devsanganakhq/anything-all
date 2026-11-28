@@ -1,4 +1,6 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useCallback, useEffect, useRef } from "react";
+import { ACTIVITY_ACTIONS } from "@/constants/courseConstants";
 import {
   View,
   Text,
@@ -40,12 +42,15 @@ export default function MarkPlayedScreen() {
     mode: initialMode,
     activityId,
     listId,
+    editList,
   } = useLocalSearchParams();
   const [mode, setMode] = useState(
     initialMode === "review" || listId ? "review" : "round",
   );
   const isList = !!listId;
   const isEdit = !!activityId;
+  // A completed list's review stays editable (#9); saving upserts it.
+  const isListEdit = isList && editList === "1";
   const categories = isList ? LIST_CATEGORIES : COURSE_CATEGORIES;
   const { data: courseStatus, isLoading: checkingEligibility, isError: eligibilityError } = useQuery({
     queryKey: ["course", courseId],
@@ -80,12 +85,16 @@ export default function MarkPlayedScreen() {
     isLoading: loadingExisting,
     isError: existingError,
   } = useQuery({
-    queryKey: ["activity-edit", mode, activityId],
-    enabled: isEdit,
+    queryKey: ["activity-edit", mode, activityId, isListEdit ? listId : null],
+    enabled: isEdit || isListEdit,
     queryFn: async () => {
-      const r = await fetch(endpoint);
+      const r = await fetch(isListEdit ? `/api/lists/${listId}` : endpoint);
       const data = await r.json();
       if (!r.ok) throw Error(data.error || "Unable to load activity");
+      if (isListEdit) {
+        if (!data.myReview) throw Error("Your list review was not found");
+        return data.myReview;
+      }
       return data.review || data.round || data;
     },
   });
@@ -109,7 +118,8 @@ export default function MarkPlayedScreen() {
     if (!existing) return;
     setRating(Number(existing.rating) || 0);
     setReviewText(existing.review_text ?? existing.comments ?? "");
-    setDatePlayed(String(existing.date_played).slice(0, 10));
+    if (existing.date_played)
+      setDatePlayed(String(existing.date_played).slice(0, 10));
     if (existing.scores) setScores(existing.scores);
     setFeeBand(existing.fee_band || "");
     setSelectedPhotos(
@@ -193,19 +203,9 @@ export default function MarkPlayedScreen() {
       return result;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["course", courseId] });
-      queryClient.invalidateQueries({ queryKey: ["course-photos", courseId] });
-      queryClient.invalidateQueries({ queryKey: ["passport-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["passport-played"] });
-      queryClient.invalidateQueries({ queryKey: ["courses-map"] });
-      queryClient.invalidateQueries({ queryKey: ["feed"] });
-      queryClient.invalidateQueries({ queryKey: ["user-profile"] });
-
-      queryClient.invalidateQueries({ queryKey: ["activity-history"] });
-      queryClient.invalidateQueries({ queryKey: ["curated-lists"] });
-      queryClient.invalidateQueries({ queryKey: ["curated-list"] });
+      invalidateAfter("activity", ...(isList ? ["listReview"] : []));
       Alert.alert(
-        isEdit
+        isEdit || isListEdit
           ? "Changes saved"
           : mode === "review"
             ? "Review saved"
@@ -248,7 +248,9 @@ export default function MarkPlayedScreen() {
           >
             {isEdit
               ? "EDIT ACTIVITY"
-              : isList
+              : isListEdit
+                ? "EDIT LIST REVIEW"
+                : isList
                 ? "REVIEW LIST"
                 : "RECORD ACTIVITY"}
           </Text>
@@ -300,7 +302,7 @@ export default function MarkPlayedScreen() {
           )}
           {!isEdit && !isList && courseStatus && canReview && (
             <View style={{ flexDirection: "row", gap: 10, marginBottom: 24 }}>
-              {["round", "review"].map((value) => (
+              {ACTIVITY_ACTIONS.map(({ mode: value, label }) => (
                 <TouchableOpacity
                   key={value}
                   onPress={() => setMode(value)}
@@ -318,13 +320,13 @@ export default function MarkPlayedScreen() {
                       color: mode === value ? Colors.ivory : Colors.green,
                     }}
                   >
-                    {value === "round" ? "Record a round" : "Leave a review"}
+                    {label}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
           )}
-          {isEdit && loadingExisting && (
+          {(isEdit || isListEdit) && loadingExisting && (
             <ActivityIndicator color={Colors.green} />
           )}
           {existingError && (
@@ -719,7 +721,7 @@ export default function MarkPlayedScreen() {
                           // this screen is still mounted showed "Unable to load".
                           queryClient.removeQueries({ queryKey: ["activity-edit", mode, activityId] });
                           router.back();
-                          queryClient.invalidateQueries();
+                          invalidateAfter("activity");
                         } catch (e) {
                           Alert.alert("Unable to delete", e.message);
                         }
@@ -747,7 +749,7 @@ export default function MarkPlayedScreen() {
               gap: 8,
               opacity: mutation.isPending || uploading ? 0.6 : 1,
             }}
-            disabled={mutation.isPending || uploading || (isEdit && !existing) || (!isEdit && !isList && (!courseStatus || (mode === "review" && !canReview)))}
+            disabled={mutation.isPending || uploading || ((isEdit || isListEdit) && !existing) || (!isEdit && !isList && (!courseStatus || (mode === "review" && !canReview)))}
             onPress={() => {
               if (selectedPhotos.length > 0 && !termsAccepted) {
                 Alert.alert(
@@ -772,7 +774,7 @@ export default function MarkPlayedScreen() {
             >
               {mutation.isPending || uploading
                 ? "SAVING…"
-                : isEdit
+                : isEdit || isListEdit
                   ? "SAVE CHANGES"
                   : mode === "review"
                     ? "SAVE REVIEW"

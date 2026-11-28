@@ -1,5 +1,19 @@
 import sql from "./sql";
 import { pushAllowedSQL } from "./notificationPreferences";
+
+// Person-to-person notifications ("accepted your friend request") are stored
+// as a verb phrase; the sender's name must lead the push text (#4), never the
+// app name. System notifications keep the app name as the title.
+export function pushText(job) {
+  const message = job.message || "You have a new notification";
+  const sender = job.sender_name ? String(job.sender_name).trim() : "";
+  if (!sender) return { title: "Heathland Links", body: message };
+  const startsWithVerb = /^[a-z]/.test(message);
+  return {
+    title: sender,
+    body: startsWithVerb ? `${sender} ${message}` : message,
+  };
+}
 export async function flushPushOutbox({ notificationId = null } = {}) {
   await checkPushReceipts();
   // Atomically lease rows; another invocation cannot dispatch the same lease.
@@ -9,8 +23,11 @@ export async function flushPushOutbox({ notificationId = null } = {}) {
     AND ($1::int IS NULL OR o.notification_id=$1) ORDER BY o.id FOR UPDATE SKIP LOCKED LIMIT 100
  ), leased AS (
   UPDATE push_outbox SET attempts=attempts+1, available_at=NOW()+INTERVAL '5 minutes' WHERE id IN(SELECT id FROM picked) RETURNING *
- ) SELECT o.*,n.target_path,n.message,n.community_id FROM leased o JOIN notifications n ON n.id=o.notification_id
- JOIN users u ON u.id=o.user_id WHERE COALESCE(u.is_suspended,false)=false
+ ) SELECT o.*,n.target_path,n.message,n.community_id,
+   NULLIF(TRIM(CONCAT_WS(' ',sender.first_name,sender.last_name)),'') AS sender_name
+ FROM leased o JOIN notifications n ON n.id=o.notification_id
+ JOIN users u ON u.id=o.user_id
+ LEFT JOIN users sender ON sender.id=n.from_user_id WHERE COALESCE(u.is_suspended,false)=false
   AND ${pushAllowedSQL("n.notification_type")}
   AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=o.user_id AND friend_id=n.from_user_id) OR (friend_id=o.user_id AND user_id=n.from_user_id)))
   AND EXISTS(SELECT 1 FROM device_push_tokens WHERE token=o.token AND user_id=o.user_id)
@@ -29,8 +46,7 @@ export async function flushPushOutbox({ notificationId = null } = {}) {
       body: JSON.stringify(
         jobs.map((j) => ({
           to: j.token,
-          title: "Heathland Links",
-          body: j.message || "You have a new notification",
+          ...pushText(j),
           sound: "default",
           data: { path: j.target_path, notificationId: j.notification_id },
         })),

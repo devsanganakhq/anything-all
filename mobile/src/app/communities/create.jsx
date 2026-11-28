@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Create Community screen
  */
@@ -63,7 +64,7 @@ export default function CreateCommunityScreen() {
       return r.json();
     },
     onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
       if (data.communityId) {
         router.replace(`/communities/${data.communityId}`);
       } else {

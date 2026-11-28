@@ -108,6 +108,16 @@ export function activityService(sql) {
       ),
     ];
   }
+  function linkReviewRound(userId, requestId) {
+    return sql(
+      `INSERT INTO course_rounds(user_id,course_id,date_played,comments,photos,request_id,review_id)
+       SELECT v.user_id,v.course_id,v.date_played,'','[]'::jsonb,'review-round-'||v.id,v.id
+       FROM course_reviews v WHERE v.user_id=$1 AND v.request_id=$2 AND v.deleted_at IS NULL
+       AND NOT EXISTS(SELECT 1 FROM course_rounds x WHERE x.review_id=v.id)
+       ON CONFLICT(user_id,request_id) DO NOTHING`,
+      [userId, requestId],
+    );
+  }
   function sameRequest(row, input, kind) {
     return (
       !row.deleted_at &&
@@ -203,6 +213,9 @@ export function activityService(sql) {
     ON CONFLICT(user_id,course_id) DO NOTHING`,
           [userId, requestId],
         ),
+        // A review is also a recorded round (+1 review, +1 round). The linked
+        // round never gets its own feed post; counters count course_rounds.
+        ...(kind === "review" ? [linkReviewRound(userId, requestId)] : []),
         sql(
           `DELETE FROM wishlist WHERE user_id=$1 AND course_id=$2 AND EXISTS(SELECT 1 FROM ${table} WHERE user_id=$1 AND request_id=$3)`,
           [userId, courseId, requestId],
@@ -331,6 +344,8 @@ export function activityService(sql) {
       )
     )[0];
     if (!previous) throw invalid("Activity not found", 404);
+    if (kind === "round" && previous.review_id)
+      throw invalid("This round belongs to your review. Edit the review instead.", 409);
     const input = activityInput(
       {
         datePlayed: (previous.date_played instanceof Date
@@ -413,6 +428,15 @@ export function activityService(sql) {
     WHERE f.author_id=$1 AND f.metadata->>$3=$2::text`,
         [userId, id, key, JSON.stringify(photos)],
       ),
+      // The review's round follows its played date.
+      ...(kind === "review"
+        ? [
+            sql(
+              "UPDATE course_rounds SET date_played=$3,updated_at=NOW() WHERE review_id=$1 AND user_id=$2",
+              [id, userId, date],
+            ),
+          ]
+        : []),
       ...sync(courseId, userId),
     ]);
     return results[1][0];
@@ -436,6 +460,21 @@ export function activityService(sql) {
         "DELETE FROM feed_posts WHERE author_id=$1 AND metadata->>'course_review_id'=$2::text",
         [userId, id],
       ),
+      // The review's round goes with it (-1 review, -1 round), including any
+      // legacy "played" post that was created for that round.
+      sql(
+        `DELETE FROM feed_posts WHERE author_id=$1 AND metadata->>'round_id' IN
+         (SELECT id::text FROM course_rounds WHERE review_id=$2 AND user_id=$1)`,
+        [userId, id],
+      ),
+      sql(
+        "UPDATE course_photos SET deleted_at=NOW() WHERE round_id IN (SELECT id FROM course_rounds WHERE review_id=$1 AND user_id=$2) AND course_review_id IS NULL",
+        [id, userId],
+      ),
+      sql("DELETE FROM course_rounds WHERE review_id=$1 AND user_id=$2", [
+        id,
+        userId,
+      ]),
       sql(
         "UPDATE course_photos SET deleted_at=NOW() WHERE course_review_id=$1 AND user_id=$2 AND round_id IS NULL",
         [id, userId],
@@ -447,10 +486,12 @@ export function activityService(sql) {
   async function deleteRound(userId, id) {
     id = positiveId(id);
     const row = (await query(
-      "SELECT course_id FROM course_rounds WHERE id=$1 AND user_id=$2",
+      "SELECT course_id,review_id FROM course_rounds WHERE id=$1 AND user_id=$2",
       [id, userId],
     ))[0];
     if (!row) throw invalid("Round not found", 404);
+    if (row.review_id)
+      throw invalid("This round belongs to your review. Delete the review instead.", 409);
     await sql.transaction([
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [row.course_id]),
       sql("UPDATE course_photos SET deleted_at=NOW() WHERE round_id=$1 AND user_id=$2 AND course_review_id IS NULL", [id, userId]),

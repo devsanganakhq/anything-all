@@ -140,20 +140,25 @@ export const ClusterMarker = React.memo(function ClusterMarker({
   feature,
   onPress,
 }) {
-  const coords = feature?.geometry?.coordinates;
-  if (!coords) return null;
-  const [lng, lat] = coords;
-  const pointCount = feature.properties.point_count ?? 0;
-  const style = getClusterStyle(feature.properties);
-  const size = clusterSize(pointCount);
-  const pad = 6;
+  // Hooks run unconditionally (#3): an early return before useState /
+  // useEffect changes the hook order when a feature loses its coordinates
+  // between renders and crashes the map ("Rendered fewer hooks than expected").
   const [tracksViewChanges, setTracksViewChanges] = useState(true);
+  const coords = feature?.geometry?.coordinates;
+  const lng = Number(coords?.[0]);
+  const lat = Number(coords?.[1]);
+  const pointCount = feature?.properties?.point_count ?? 0;
 
   useEffect(() => {
     setTracksViewChanges(true);
     const t = setTimeout(() => setTracksViewChanges(false), 400);
     return () => clearTimeout(t);
   }, [pointCount, lat, lng]);
+
+  if (!coords) return null;
+  const style = getClusterStyle(feature.properties);
+  const size = clusterSize(pointCount);
+  const pad = 6;
 
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
 

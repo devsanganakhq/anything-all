@@ -12,6 +12,7 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/utils/queryClient";
 import { PostHogAppShell } from "@/utils/PostHogAppShell";
+import { SplashFade } from "@/components/SplashFade";
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
@@ -22,12 +23,7 @@ export default function RootLayout() {
     initiate();
   }, [initiate]);
 
-  useEffect(() => {
-    if (isReady) {
-      SplashScreen.hideAsync();
-    }
-  }, [isReady]);
-
+  // The native splash is hidden by <SplashFade> once it is drawn on top (#1).
   if (!isReady) {
     return null;
   }
@@ -90,6 +86,7 @@ export default function RootLayout() {
               />
             </Stack>
             <AuthModal />
+            <SplashFade />
           </PostHogAppShell>
         </GestureHandlerRootView>
       </SafeAreaProvider>

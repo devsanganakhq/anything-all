@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Discover Golfers — real-time search with send/cancel/follow actions
  */
@@ -70,9 +71,7 @@ export default function DiscoverGolfersScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["social", "search"] });
-      qc.invalidateQueries({ queryKey: ["friends"] });
-      qc.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -84,7 +83,7 @@ export default function DiscoverGolfersScreen() {
         body: JSON.stringify({ friendId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["social", "search"] }),
+    onSuccess: () => invalidateAfter("friendship"),
   });
 
   const followMutation = useMutation({
@@ -97,7 +96,7 @@ export default function DiscoverGolfersScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["social", "search"] }),
+    onSuccess: () => invalidateAfter("follow"),
   });
 
   // ── Render one golfer card ───────────────────────────────────────────────────

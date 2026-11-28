@@ -88,6 +88,7 @@ beforeAll(async () => {
     readFileSync("migrations/20261110_list_completion_awards.sql", "utf8"),
   );
   await state.db.exec(readFileSync("migrations/20261113_list_review_hidden.sql", "utf8"));
+  await state.db.exec(readFileSync("migrations/20261129_review_rounds.sql", "utf8"));
   await state.db.exec(
     readFileSync("migrations/20261110_notification_refs.sql", "utf8"),
   );
@@ -177,7 +178,13 @@ test("course details show each activity and category averages; removed photos st
   expect(response.status).toBe(200);
   const json = await response.json();
   expect(json.reviews[0]).toMatchObject({ review_text: "Edited", photos: [] });
-  expect(json.rounds).toHaveLength(1);
+  // The standalone round plus the review's own round (#13); the review's
+  // round follows the edited played date.
+  expect(json.rounds).toHaveLength(2);
+  expect(json.rounds.some((r) => r.review_id === review.id)).toBe(true);
+  expect(
+    (await sql("SELECT date_played::text AS d FROM course_rounds WHERE review_id=$1", [review.id]))[0].d,
+  ).toBe("2026-01-02");
   expect(json.categoryAverages).toHaveLength(5);
   expect(json.curatedLists).toHaveLength(1);
 });
@@ -588,4 +595,43 @@ test("notification preferences persist independently on the authenticated accoun
   expect((await POST(req('user/privacy',{notificationSettings:{likes:'false'}}))).status).toBe(400);
   state.viewer = null;
   expect((await POST(req('user/privacy',{notificationSettings:{likes:true}}))).status).toBe(401);
+});
+test("feed hides the duplicate played post of a review's round and keeps own activity (#14/#15/#22)", async () => {
+  const { GET } = await import("@/app/api/feed/route");
+  await sql("INSERT INTO users(id,email,password,first_name) VALUES(40,'forty@example.test','x','Forty') ON CONFLICT DO NOTHING");
+  const review = await activities.create(40, "review", {
+    courseId: 3,
+    datePlayed: "2026-02-01",
+    requestId: "feed-dedupe-review-1",
+    scores: Object.fromEntries(COURSE_CATEGORIES.map((c) => [c.key, 7])),
+    feeBand: "£150–£250",
+  });
+  const [round] = await sql("SELECT id FROM course_rounds WHERE review_id=$1", [review.id]);
+  // Legacy data shape: a separate "played" post for the review's own round.
+  await sql(
+    "INSERT INTO feed_posts(author_id,post_type,course_id,metadata) VALUES(40,'played_course',3,jsonb_build_object('round_id',$1::int))",
+    [round.id],
+  );
+  state.viewer = 40;
+  const all = (await (await GET(req("feed?filter=all"))).json()).posts;
+  expect(all.filter((p) => p.course_id === 3).map((p) => p.post_type)).toEqual(["review"]);
+  for (const filter of ["friends", "clubs", "communities", "achievements"]) {
+    const response = await GET(req(`feed?filter=${filter}`));
+    expect(response.status).toBe(200);
+    expect((await response.json()).posts.every((p) => p.author_id !== 40)).toBe(true);
+  }
+});
+test("a completed list's review can be edited (#9)", async () => {
+  const [{ list_id }] = await sql("SELECT list_id FROM list_reviews WHERE user_id=1 LIMIT 1");
+  const body = {
+    scores: Object.fromEntries(LIST_CATEGORIES.map((c) => [c.key, 9])),
+    reviewText: "Edited after completion",
+    photos: [],
+  };
+  const saved = await lists.review(1, list_id, body);
+  expect(saved.review_text).toBe("Edited after completion");
+  expect((await sql("SELECT COUNT(*)::int n FROM list_reviews WHERE user_id=1 AND list_id=$1", [list_id]))[0].n).toBe(1);
+  const detail = await lists.detail(1, list_id);
+  expect(detail.canEditReview).toBe(true);
+  expect(detail.myReview.review_text).toBe("Edited after completion");
 });

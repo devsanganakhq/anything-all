@@ -33,6 +33,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("migrations/20261019_list_sources.sql", "utf8"));
   await db.exec(readFileSync("migrations/20261110_list_completion_awards.sql", "utf8"));
   await db.exec(readFileSync("migrations/20261113_list_review_hidden.sql", "utf8"));
+  await db.exec(readFileSync("migrations/20261129_review_rounds.sql", "utf8"));
   const sql = (text, params = []) => ({
     text,
     params,
@@ -126,10 +127,19 @@ test("same request is idempotent including feed and rounds", async () => {
       )
     ).rows[0].n,
   ).toBe(1);
+  // A review is also a round (#13/#22): the course total counts every round
+  // row, and every live review owns exactly one of them.
+  const [{ rounds, reviews, linked }] = (
+    await db.query(`SELECT
+      (SELECT COUNT(*)::int FROM course_rounds WHERE course_id=1) AS rounds,
+      (SELECT COUNT(*)::int FROM course_reviews WHERE course_id=1 AND deleted_at IS NULL) AS reviews,
+      (SELECT COUNT(*)::int FROM course_rounds WHERE course_id=1 AND review_id IS NOT NULL) AS linked`)
+  ).rows;
+  expect(linked).toBe(reviews);
   expect(
     (await db.query("SELECT played_count FROM courses WHERE id=1")).rows[0]
       .played_count,
-  ).toBe(2);
+  ).toBe(rounds);
 });
 test("review cooldown rejects day 29, permits day 30, and uses the latest remaining review after deletion", async () => {
   const first = await service.create(2, "review", input("cooldown-first", { courseId: 2 }));
@@ -345,4 +355,40 @@ test("reusing a saved request with changed details cannot silently overwrite or 
       input("round-000000001", { courseId: 2, scores: undefined }),
     ),
   ).rejects.toMatchObject({ status: 409 });
+});
+test("a review is also a round: one linked round, one feed post, removed together (#13/#22)", async () => {
+  const review = await service.create(3, "review", input("rr-review-0001", { courseId: 2 }));
+  const linked = (await db.query("SELECT * FROM course_rounds WHERE review_id=$1", [review.id])).rows;
+  expect(linked).toHaveLength(1);
+  // Only the review is posted to the feed, never a second "played" post.
+  const posts = (await db.query(
+    "SELECT post_type FROM feed_posts WHERE author_id=3 AND course_id=2 AND post_type IN ('review','played_course')",
+  )).rows;
+  expect(posts.map((p) => p.post_type)).toEqual(["review"]);
+  // Retrying the same request never creates a second round.
+  await service.create(3, "review", input("rr-review-0001", { courseId: 2 }));
+  expect((await db.query("SELECT COUNT(*)::int n FROM course_rounds WHERE review_id=$1", [review.id])).rows[0].n).toBe(1);
+  const total = async () => (await db.query("SELECT played_count FROM courses WHERE id=2")).rows[0].played_count;
+  const afterReview = await total();
+  // A standalone round adds a round only.
+  await service.create(3, "round", input("rr-round-00001", { courseId: 2, scores: undefined }));
+  expect(await total()).toBe(afterReview + 1);
+  expect((await db.query("SELECT COUNT(*)::int n FROM course_reviews WHERE user_id=3 AND course_id=2 AND deleted_at IS NULL")).rows[0].n).toBe(1);
+  // The review's round is managed through the review.
+  await expect(service.deleteRound(3, linked[0].id)).rejects.toMatchObject({ status: 409 });
+  await expect(service.edit(3, "round", linked[0].id, { reviewText: "x" })).rejects.toMatchObject({ status: 409 });
+  // Deleting the review removes its round (-1 review, -1 round).
+  await service.deleteReview(3, review.id);
+  expect((await db.query("SELECT COUNT(*)::int n FROM course_rounds WHERE review_id=$1", [review.id])).rows[0].n).toBe(0);
+  expect(await total()).toBe(afterReview);
+});
+test("review-round migration links legacy pairs instead of duplicating them", async () => {
+  await db.exec(readFileSync("migrations/20261129_review_rounds.sql", "utf8"));
+  const { unlinked, doubled } = (await db.query(`SELECT
+    (SELECT COUNT(*)::int FROM course_reviews v WHERE v.deleted_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM course_rounds r WHERE r.review_id=v.id)) AS unlinked,
+    (SELECT COUNT(*)::int FROM (SELECT review_id FROM course_rounds WHERE review_id IS NOT NULL
+      GROUP BY review_id HAVING COUNT(*)>1) d) AS doubled`)).rows[0];
+  expect(unlinked).toBe(0);
+  expect(doubled).toBe(0);
 });

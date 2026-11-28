@@ -1,4 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
+import { RatingStars } from "@/components/RatingStars";
 /**
  * Passport — Played Courses
  * Full list of every course the signed-in user has marked as played.
@@ -178,20 +179,8 @@ export default function PlayedCoursesScreen() {
                 </Text>
               </View>
             )}
-            {item.rating > 0 && (
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
-              >
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Star
-                    key={s}
-                    size={10}
-                    color={Colors.gold}
-                    fill={s <= item.rating ? Colors.gold : "transparent"}
-                    strokeWidth={1.5}
-                  />
-                ))}
-              </View>
+            {Number(item.rating) > 0 && (
+              <RatingStars rating={item.rating} size={10} gap={2} />
             )}
             {item.course_type && (
               <View

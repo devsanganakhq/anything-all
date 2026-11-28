@@ -1,5 +1,7 @@
-import { PassportActivitySections } from "@/components/PassportActivitySections";
-import { CuratedLists } from "@/components/CuratedLists";
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
+import { PassportSections } from "@/components/PassportSections";
+import { ExpandableAvatar } from "@/components/ExpandableAvatar";
+import { sharePassport } from "@/utils/sharePassport";
 import { PassportFavourites } from "@/components/PassportFavourites";
 /**
  * Public golfer profile
@@ -33,6 +35,9 @@ import {
   CheckCircle,
   Trophy,
   Flag,
+  Map as MapIcon,
+  ChevronRight,
+  Share2,
 } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
@@ -43,6 +48,7 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { useOpenUserProfile } from "@/utils/openUserProfile";
 
 export default function GolferProfileScreen() {
+  useRefreshKeysOnFocus(["social", "passport-inline", "curated-lists", "passport-favourites", "passport-achievements"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -65,6 +71,8 @@ export default function GolferProfileScreen() {
   const isSelf = profile?.is_self === true;
   const achievements = data?.achievements ?? [];
   const recentCourses = data?.recentCourses ?? [];
+  const passportCounts = data?.passportCounts ?? null;
+  const firstName = (profile?.name || "Golfer").split(" ")[0];
   const mutualFriends = data?.mutualFriends ?? [];
   const clubMemberships = data?.clubMemberships ?? [];
   const homeClub = clubMemberships.find((m) => m.membership_type === "home");
@@ -84,8 +92,7 @@ export default function GolferProfileScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["social", "profile", targetId] });
-      qc.invalidateQueries({ queryKey: ["friends"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -98,7 +105,7 @@ export default function GolferProfileScreen() {
       });
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["social", "profile", targetId] }),
+      invalidateAfter("friendship", "follow"),
   });
 
   const removeMutation = useMutation({
@@ -110,7 +117,7 @@ export default function GolferProfileScreen() {
       });
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["social", "profile", targetId] }),
+      invalidateAfter("friendship", "follow"),
   });
 
   const followMutation = useMutation({
@@ -124,7 +131,7 @@ export default function GolferProfileScreen() {
       return r.json();
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["social", "profile", targetId] }),
+      invalidateAfter("friendship", "follow"),
   });
 
   const blockMutation = useMutation({
@@ -138,8 +145,7 @@ export default function GolferProfileScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["social", "profile", targetId] });
-      qc.invalidateQueries({ queryKey: ["friends"] });
+      invalidateAfter("friendship");
       router.back();
     },
   });
@@ -345,6 +351,14 @@ export default function GolferProfileScreen() {
       <ProfileHeader
         onBack={() => router.back()}
         onMenu={!isSelf ? handleMenu : undefined}
+        onShare={() =>
+          sharePassport({
+            userId: targetId,
+            name: profile.name,
+            coursesPlayed: profile.courses_played,
+            isOwn: isSelf,
+          })
+        }
       />
 
       <ScrollView
@@ -364,7 +378,7 @@ export default function GolferProfileScreen() {
           }}
         >
           {/* Avatar */}
-          <UserAvatar
+          <ExpandableAvatar
             uri={profile.avatar}
             name={profile.name}
             size={88}
@@ -830,170 +844,128 @@ export default function GolferProfileScreen() {
           </Section>
         )}
 
-        {/* ── Recent courses ───────────────────────────────────────────────── */}
-        <PassportFavourites userId={targetId} />
-        <CuratedLists passport userId={targetId} />
-        <PassportActivitySections userId={targetId} />
+        {/* ── Recently played (#24): Course · Club · Location · Country ──── */}
         {recentCourses.length > 0 && (
           <Section label="RECENTLY PLAYED">
-            <View style={{ gap: 8, paddingHorizontal: Spacing.screenH }}>
-              {recentCourses.map((c) => (
-                <TouchableOpacity
+            <View
+              style={{
+                marginHorizontal: Spacing.screenH,
+                backgroundColor: Colors.white,
+                borderRadius: Radius.md,
+                borderWidth: 1,
+                borderColor: Colors.border,
+                overflow: "hidden",
+                ...Shadow.card,
+              }}
+            >
+              {recentCourses.map((c, i) => (
+                <RecentCourseRow
                   key={c.id}
+                  course={c}
+                  last={i === recentCourses.length - 1}
                   onPress={() => router.push(`/course/${c.id}`)}
-                  style={{
-                    backgroundColor: Colors.white,
-                    borderRadius: Radius.md,
-                    padding: 12,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    borderWidth: 1,
-                    borderColor: Colors.border,
-                    ...Shadow.card,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 18,
-                      backgroundColor: Colors.greenLight,
-                      justifyContent: "center",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Flag color={Colors.green} size={15} strokeWidth={1.8} />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: Colors.textPrimary,
-                      }}
-                    >
-                      {c.name}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        color: Colors.textSecondary,
-                        marginTop: 1,
-                      }}
-                    >
-                      {c.city}, {c.country} · {c.course_type}
-                    </Text>
-                  </View>
-                  {c.rating && (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 2,
-                      }}
-                    >
-                      <Star
-                        size={12}
-                        color={Colors.gold}
-                        fill={Colors.gold}
-                        strokeWidth={1.5}
-                      />
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: "700",
-                          color: Colors.gold,
-                        }}
-                      >
-                        {c.rating}
-                      </Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
+                />
               ))}
             </View>
           </Section>
         )}
 
-        {/* ── Achievements ─────────────────────────────────────────────────── */}
-        {achievements.length > 0 && (
-          <Section label={`ACHIEVEMENTS (${achievements.length})`}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="View all achievements"
-              onPress={() => router.push({ pathname: "/passport/achievements", params: { userId: targetId } })}
-              style={{ paddingHorizontal: Spacing.screenH, paddingBottom: 10 }}>
-              <Text style={{ color: Colors.green, fontWeight: "700" }}>View all achievements →</Text>
-            </TouchableOpacity>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ flexGrow: 0 }}
+        {/* ── Golf map (#7) ───────────────────────────────────────────────── */}
+        {passportCounts && (
+          <View style={{ paddingHorizontal: Spacing.screenH, marginTop: 20 }}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${firstName}'s golf map`}
+              onPress={() =>
+                router.push({
+                  pathname: "/(tabs)/explore",
+                  params: {
+                    view: "MAP",
+                    filter: "MINE",
+                    userId: String(targetId),
+                    userName: firstName,
+                    open: String(Date.now()),
+                  },
+                })
+              }
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                backgroundColor: Colors.white,
+                borderRadius: Radius.md,
+                borderWidth: 1,
+                borderColor: Colors.border,
+                padding: 14,
+                ...Shadow.card,
+              }}
             >
               <View
                 style={{
-                  flexDirection: "row",
-                  gap: 10,
-                  paddingHorizontal: Spacing.screenH,
-                  paddingBottom: 4,
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  backgroundColor: Colors.greenLight,
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                {achievements.map((a) => (
-                  <View
-                    key={a.id}
-                    style={{
-                      width: 110,
-                      borderRadius: Radius.md,
-                      padding: 12,
-                      alignItems: "center",
-                      borderWidth: 1,
-                      borderColor: Colors.purpleBorder,
-                      backgroundColor: Colors.purpleLight,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 42,
-                        height: 42,
-                        borderRadius: 21,
-                        backgroundColor: "rgba(107,79,138,0.15)",
-                        borderWidth: 2,
-                        borderColor: Colors.purple,
-                        justifyContent: "center",
-                        alignItems: "center",
-                        marginBottom: 8,
-                      }}
-                    >
-                      <Trophy
-                        color={Colors.purple}
-                        size={19}
-                        strokeWidth={1.6}
-                      />
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: "700",
-                        color: Colors.purple,
-                        textAlign: "center",
-                        lineHeight: 15,
-                      }}
-                    >
-                      {a.name}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 9,
-                        color: Colors.textSecondary,
-                        textAlign: "center",
-                        marginTop: 3,
-                        lineHeight: 13,
-                      }}
-                    >
-                      {a.description}
-                    </Text>
-                  </View>
-                ))}
+                <MapIcon color={Colors.green} size={17} strokeWidth={1.8} />
               </View>
-            </ScrollView>
+              <View style={{ flex: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 14, fontWeight: "700", color: Colors.textPrimary }}
+                >
+                  {firstName}'s Golf Map
+                </Text>
+                <Text
+                  numberOfLines={2}
+                  style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 2 }}
+                >
+                  Played and saved courses on the map
+                </Text>
+              </View>
+              <ChevronRight color={Colors.textMuted} size={18} strokeWidth={1.8} />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <PassportFavourites userId={targetId} />
+
+        {/* ── Passport categories — same layout as your own (#2/#6/#20/#27) ── */}
+        {passportCounts && (
+          <Section label="PASSPORT">
+            <View style={{ paddingHorizontal: Spacing.screenH }}>
+              <PassportSections
+                userId={targetId}
+                isOwn={isSelf}
+                tabs={[
+                  { key: "played", label: "Played Courses", count: passportCounts.played_count, kind: "played" },
+                  { key: "wishlist", label: "Wish List", count: passportCounts.wishlist_count, kind: "wishlist" },
+                  { key: "rounds", label: "Rounds", count: passportCounts.rounds_count, kind: "rounds" },
+                  { key: "reviews", label: "Reviews", count: passportCounts.reviews_count, kind: "reviews" },
+                  {
+                    key: "achievements",
+                    label: "Achievements",
+                    count: achievements.length,
+                    route: { pathname: "/passport/achievements", params: { userId: String(targetId) } },
+                  },
+                  {
+                    key: "lists",
+                    label: "Lists",
+                    count: passportCounts.lists_completed,
+                    route: { pathname: "/lists", params: { userId: String(targetId), name: firstName } },
+                  },
+                  {
+                    key: "connections",
+                    label: "Friends & Follows",
+                    count: profile.friend_count ?? 0,
+                    route: { pathname: "/passport/connections", params: { userId: String(targetId), name: firstName } },
+                  },
+                ]}
+              />
+            </View>
           </Section>
         )}
 
@@ -1025,7 +997,48 @@ export default function GolferProfileScreen() {
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-function ProfileHeader({ onBack, onMenu }) {
+function MetaLine({ label, value }) {
+  if (!value) return null;
+  return (
+    <View style={{ flexDirection: "row", marginTop: 2 }}>
+      <Text style={{ width: 68, fontSize: 11, color: Colors.textMuted, fontWeight: "600" }}>
+        {label}
+      </Text>
+      <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: Colors.textSecondary }}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+/** Recently played (#24): Course, Club, Location (city/town), Country. */
+function RecentCourseRow({ course: c, last, onPress }) {
+  const club = c.club_name && c.club_name.trim() ? c.club_name.trim() : null;
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        flexDirection: "row",
+        alignItems: "center",
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: Colors.border,
+      }}
+    >
+      <View style={{ flex: 1 }}>
+        <MetaLine label="Course" value={c.name} />
+        <MetaLine label="Club" value={club} />
+        <MetaLine label="Location" value={c.city || c.county} />
+        <MetaLine label="Country" value={c.country} />
+      </View>
+      <ChevronRight color={Colors.textMuted} size={16} strokeWidth={1.8} />
+    </TouchableOpacity>
+  );
+}
+
+function ProfileHeader({ onBack, onMenu, onShare }) {
   const insets = useSafeAreaInsets();
   return (
     <View
@@ -1064,17 +1077,32 @@ function ProfileHeader({ onBack, onMenu }) {
       >
         PROFILE
       </Text>
-      {onMenu ? (
-        <TouchableOpacity onPress={onMenu} style={{ padding: 6 }}>
-          <MoreHorizontal
-            color={Colors.textSecondary}
-            size={20}
-            strokeWidth={1.8}
-          />
-        </TouchableOpacity>
-      ) : (
-        <View style={{ width: 36 }} />
-      )}
+      <View style={{ flexDirection: "row", alignItems: "center", minWidth: 36, justifyContent: "flex-end" }}>
+        {onShare ? (
+          <TouchableOpacity
+            onPress={onShare}
+            accessibilityRole="button"
+            accessibilityLabel="Share passport"
+            style={{ padding: 6 }}
+          >
+            <Share2 color={Colors.textSecondary} size={19} strokeWidth={1.8} />
+          </TouchableOpacity>
+        ) : null}
+        {onMenu ? (
+          <TouchableOpacity
+            onPress={onMenu}
+            accessibilityRole="button"
+            accessibilityLabel="More options"
+            style={{ padding: 6 }}
+          >
+            <MoreHorizontal
+              color={Colors.textSecondary}
+              size={20}
+              strokeWidth={1.8}
+            />
+          </TouchableOpacity>
+        ) : null}
+      </View>
     </View>
   );
 }
