@@ -49,6 +49,14 @@
         "EXPO_PUBLIC_PROXY_BASE_URL": "https://anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app"
       }
     },
+    "client-development": {
+      "extends": "development",
+      "env": {
+        "HEATHLAND_CLIENT_PROJECT": "1",
+        "EXPO_PUBLIC_BASE_URL": "https://anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app",
+        "EXPO_PUBLIC_PROXY_BASE_URL": "https://anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app"
+      }
+    },
     "client-testflight": {
       "extends": "testflight",
       "environment": "preview",
