@@ -16,6 +16,7 @@
   <uses-permission android:name="android.permission.VIBRATE"/>
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
   <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove"/>
   <queries>
     <intent>
       <action android:name="android.intent.action.VIEW"/>
@@ -48,9 +49,11 @@
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="https" android:host="anything-all.vercel.app"/>
+        <data android:scheme="https" android:host="anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app"/>
         <data android:pathPrefix="/course/"/>
         <data android:pathPrefix="/feed/"/>
         <data android:pathPrefix="/lists/"/>
+        <data android:pathPrefix="/passport/"/>
       </intent-filter>
     </activity>
   </application>
