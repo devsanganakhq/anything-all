@@ -3,14 +3,6 @@ import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js"
 import { writeAuditLog } from "../security/audit.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
 
-function slugify(str) {
-  return String(str || "")
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
 export function createListsRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
@@ -18,7 +10,9 @@ export function createListsRoutes({ sql }) {
   // GET /api/lists — all curated lists with ordered courses
   app.get("/", async (c) => {
     const lists = await sql(
-      `SELECT id, slug, title, description, display_order, status, created_at
+      `SELECT id, title, description, display_order,
+              COALESCE(is_published, true) AS is_published,
+              created_at, updated_at
        FROM curated_lists
        ORDER BY display_order ASC, id ASC`,
     );
@@ -28,7 +22,7 @@ export function createListsRoutes({ sql }) {
        FROM curated_list_courses clc
        JOIN courses c ON c.id = clc.course_id
        WHERE COALESCE(clc.counts_for_completion, true) = true
-       ORDER BY clc.position ASC`,
+       ORDER BY clc.position ASC, clc.id ASC`,
     );
 
     const byList = new Map();
@@ -44,6 +38,7 @@ export function createListsRoutes({ sql }) {
     return c.json({
       lists: lists.map((l) => ({
         ...l,
+        status: l.is_published ? "published" : "draft",
         courses: byList.get(l.id) || [],
       })),
     });
@@ -54,7 +49,12 @@ export function createListsRoutes({ sql }) {
     const body = await c.req.json().catch(() => ({}));
     const title = String(body.title || "").trim();
     const description = String(body.description || "").trim();
-    const status = body.status === "draft" ? "draft" : "published";
+    const isPublished =
+      body.is_published !== undefined
+        ? Boolean(body.is_published)
+        : body.status === "draft"
+          ? false
+          : true;
     const displayOrder = Number.isFinite(Number(body.display_order))
       ? Number(body.display_order)
       : 0;
@@ -80,21 +80,24 @@ export function createListsRoutes({ sql }) {
 
         const [updated] = await tx(
           `UPDATE curated_lists
-           SET title = $1, description = $2, status = $3, display_order = $4
+           SET title = $1,
+               description = $2,
+               is_published = $3,
+               display_order = $4,
+               updated_at = NOW()
            WHERE id = $5
            RETURNING *`,
-          [title, description, status, displayOrder, existingId],
+          [title, description, isPublished, displayOrder, existingId],
         );
         listRow = updated;
 
         await tx(`DELETE FROM curated_list_courses WHERE list_id = $1`, [existingId]);
       } else {
-        const slug = slugify(body.slug || title) || `list-${Date.now()}`;
         const [inserted] = await tx(
-          `INSERT INTO curated_lists (slug, title, description, status, display_order)
-           VALUES ($1, $2, $3, $4, $5)
+          `INSERT INTO curated_lists (title, description, is_published, display_order)
+           VALUES ($1, $2, $3, $4)
            RETURNING *`,
-          [slug, title, description, status, displayOrder],
+          [title, description, isPublished, displayOrder],
         );
         listRow = inserted;
       }
@@ -113,12 +116,12 @@ export function createListsRoutes({ sql }) {
         targetType: "curated_list",
         targetId: listRow.id,
         previousValue: prev
-          ? { title: prev.title, description: prev.description, status: prev.status }
+          ? { title: prev.title, description: prev.description, is_published: prev.is_published }
           : null,
         newValue: {
           title: listRow.title,
           description: listRow.description,
-          status: listRow.status,
+          is_published: listRow.is_published,
           course_count: courseIds.length,
           course_ids: courseIds,
         },
@@ -129,7 +132,13 @@ export function createListsRoutes({ sql }) {
       return listRow;
     });
 
-    return c.json({ list: result, course_ids: courseIds }, existingId ? 200 : 201);
+    return c.json(
+      {
+        list: { ...result, status: result.is_published ? "published" : "draft" },
+        course_ids: courseIds,
+      },
+      existingId ? 200 : 201,
+    );
   }
 
   app.post("/", (c) => saveList(c, null));
@@ -139,7 +148,7 @@ export function createListsRoutes({ sql }) {
   app.delete("/:id", requireAdmin(sql, { ownerOnly: true }), async (c) => {
     const admin = c.get("admin");
     const id = Number(c.req.param("id"));
-    const rows = await sql(`SELECT id, title, slug FROM curated_lists WHERE id = $1`, [id]);
+    const rows = await sql(`SELECT id, title FROM curated_lists WHERE id = $1`, [id]);
     if (!rows.length) return c.json({ error: "NOT_FOUND" }, 404);
 
     await sql(`DELETE FROM curated_list_courses WHERE list_id = $1`, [id]);

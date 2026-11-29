@@ -92,8 +92,8 @@ async function seedDemoData(sql, encryptionKey) {
 
   // Seed sample curated list
   const [list] = await sql(
-    `INSERT INTO curated_lists (slug, title, description, display_order)
-     VALUES ('top-gbi-links-heathland', 'Top GB&I Links & Heathland', 'Hand-picked championship links and classic heathland venues.', 1)
+    `INSERT INTO curated_lists (title, description, display_order, is_published)
+     VALUES ('Top GB&I Links & Heathland', 'Hand-picked championship links and classic heathland venues.', 1, true)
      RETURNING id`,
   );
   await sql(

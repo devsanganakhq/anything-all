@@ -206,11 +206,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_by_admin_id UUID REFERENCES
 
 CREATE TABLE IF NOT EXISTS curated_lists (
   id            SERIAL PRIMARY KEY,
-  slug          TEXT NOT NULL UNIQUE,
   title         TEXT NOT NULL,
   description   TEXT,
   display_order INTEGER NOT NULL DEFAULT 0,
-  status        TEXT NOT NULL DEFAULT 'active',
+  is_published  BOOLEAN NOT NULL DEFAULT true,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

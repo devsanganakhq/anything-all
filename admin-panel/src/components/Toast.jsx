@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 
 const ToastContext = createContext({ push: () => {} });
@@ -13,14 +13,16 @@ export function ToastProvider({ children }) {
   const push = useCallback(
     (message, tone = "success") => {
       const id = `${Date.now()}-${Math.random()}`;
-      setToasts((prev) => [...prev, { id, message, tone }]);
+      setToasts((prev) => [...prev.slice(-4), { id, message, tone }]);
       setTimeout(() => remove(id), 4500);
     },
     [remove],
   );
 
+  const contextValue = useMemo(() => ({ push }), [push]);
+
   return (
-    <ToastContext.Provider value={{ push }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
       <div className="fixed bottom-5 right-5 z-[60] flex max-w-md flex-col gap-2">
         {toasts.map((t) => (
