@@ -61,7 +61,7 @@ export async function dispatchReportResolutionNotification(tx, report, { resolve
        user_id, from_user_id, notification_type, message,
        course_id, cta_label, target_path, event_key, metadata
      ) VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8::jsonb)
-     ON CONFLICT (event_key) WHERE event_key IS NOT NULL DO NOTHING
+     ON CONFLICT (event_key) WHERE event_key LIKE 'user_report_resolved:%' DO NOTHING
      RETURNING id, notification_type, message, cta_label, target_path`,
     [
       report.reporter_user_id,

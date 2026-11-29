@@ -248,8 +248,8 @@ ALTER TABLE notifications ADD COLUMN IF NOT EXISTS target_path TEXT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS event_key TEXT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
 
-CREATE UNIQUE INDEX IF NOT EXISTS notifications_event_key_uq
-  ON notifications (event_key) WHERE event_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_report_event_key_uq
+  ON notifications (event_key) WHERE event_key LIKE 'user_report_resolved:%';
 
 CREATE TABLE IF NOT EXISTS user_reports (
   id                   SERIAL PRIMARY KEY,
