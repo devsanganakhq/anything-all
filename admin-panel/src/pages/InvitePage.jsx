@@ -63,13 +63,22 @@ export function InvitePage({ onAuthChange }) {
   return (
     <div className="min-h-screen bg-hl-deep flex items-center justify-center p-6">
       <div className="w-full max-w-md rounded-2xl border border-hl-border bg-white p-8 shadow-modal">
-        <div className="mb-6">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-hl-gold">
-            Heathland Links · Admin Invite
+        <div className="mb-6 flex items-center gap-3.5">
+          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-hl-gold/40 bg-hl-deep">
+            <img
+              src="/logo.jpg"
+              alt="Heathland Links"
+              className="h-full w-full object-cover scale-[1.06]"
+            />
           </div>
-          <h1 className="mt-1 font-serif italic text-3xl font-semibold text-hl-ink">
-            Activate Admin Account
-          </h1>
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-hl-gold">
+              Heathland Links · Admin Invite
+            </div>
+            <h1 className="mt-0.5 font-serif italic text-3xl font-semibold text-hl-ink leading-tight">
+              Activate Admin Account
+            </h1>
+          </div>
         </div>
 
         {loading ? (

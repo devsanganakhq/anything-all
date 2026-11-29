@@ -84,10 +84,14 @@ export function Shell({ admin, onLogout, children, countsVersion = 0 }) {
     <div className="flex min-h-screen bg-hl-ivory text-hl-ink">
       {/* Left Navigation Rail */}
       <aside className="fixed inset-y-0 left-0 z-30 flex w-64 flex-col bg-hl-deep text-[#E8E4DC] border-r border-white/5">
-        <div className="px-5 py-6 border-b border-white/10">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-hl-green border border-hl-gold/40 text-hl-gold font-serif italic text-xl font-semibold">
-              H
+        <div className="px-5 py-5 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-hl-gold/35 bg-hl-deep">
+              <img
+                src="/logo.jpg"
+                alt="Heathland Links"
+                className="h-full w-full object-cover scale-[1.06]"
+              />
             </div>
             <div>
               <div className="font-serif italic text-xl leading-none text-white tracking-wide">

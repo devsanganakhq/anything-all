@@ -40,8 +40,12 @@ export function TotpVerifyPage({ admin, onAuthChange, onLogout }) {
     <div className="min-h-screen bg-hl-deep flex items-center justify-center p-6">
       <div className="w-full max-w-md rounded-2xl border border-hl-border bg-white p-8 shadow-modal">
         <div className="text-center mb-6">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-hl-green/10 text-hl-green">
-            <ShieldCheck className="h-6 w-6" />
+          <div className="mx-auto mb-3 h-14 w-14 overflow-hidden rounded-xl border border-hl-gold/40 bg-hl-deep">
+            <img
+              src="/logo.jpg"
+              alt="Heathland Links"
+              className="h-full w-full object-cover scale-[1.06]"
+            />
           </div>
           <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">
             Two-Factor Verification
