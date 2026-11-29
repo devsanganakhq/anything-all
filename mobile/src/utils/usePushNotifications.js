@@ -20,7 +20,11 @@ export function safeNotificationPath(path) {
   if (typeof path !== "string") return null;
   return /^\/(?:course|feed|social|communities|lists)\/\d+(?:\?(?:tab=(?:CHAT|REQUESTS)|postId=\d+(?:&openComments=1)?|openComments=1))?$/.test(path)
     || /^\/achievements\/[a-z0-9-]+$/.test(path)
-    || path === "/friends" || path === "/(tabs)/passport" ? path : null;
+    || path === "/friends"
+    || path === "/(tabs)/passport"
+    || path === "/profile/edit-memberships"
+    ? path
+    : null;
 }
 export async function detachPushToken() {
   const token = registeredToken;

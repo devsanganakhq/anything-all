@@ -78,6 +78,7 @@ import { SHOW_RANKINGS } from "@/constants/courseConstants";
 import { RANKING_COLLECTIONS, ACCENT_HEX } from "@/data/rankingCollections";
 import { CourseImagePlaceholder } from "@/components/CourseImagePlaceholder";
 import { CourseListRow } from "@/components/CourseListRow";
+import { ReportModal } from "@/components/ReportModal";
 import {
   MapCoursePreviewCard,
   markPlayedHref,
@@ -293,6 +294,7 @@ export default function ExploreScreen() {
   const [searchActive, setSearchActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [reportMissingOpen, setReportMissingOpen] = useState(false);
   const debounceRef = useRef(null);
   const searchInputRef = useRef(null);
 
@@ -794,7 +796,7 @@ export default function ExploreScreen() {
                 </Text>
               </View>
             ) : (
-              <View style={{ alignItems: "center", paddingTop: 48 }}>
+              <View style={{ alignItems: "center", paddingTop: 48, paddingHorizontal: 24 }}>
                 <Text
                   style={{
                     fontSize: 14,
@@ -804,6 +806,24 @@ export default function ExploreScreen() {
                 >
                   No courses found for "{debouncedQ}"
                 </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Report a missing course or club"
+                  onPress={() => setReportMissingOpen(true)}
+                  style={{
+                    marginTop: 18,
+                    paddingVertical: 12,
+                    paddingHorizontal: 20,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: Colors.green,
+                    backgroundColor: Colors.white,
+                  }}
+                >
+                  <Text style={{ color: Colors.green, fontWeight: "700", fontSize: 13 }}>
+                    Report a missing course or club?
+                  </Text>
+                </TouchableOpacity>
               </View>
             )
           }
@@ -817,6 +837,32 @@ export default function ExploreScreen() {
               }}
             />
           )}
+          ListFooterComponent={
+            searchResults?.length > 0 ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setReportMissingOpen(true)}
+                style={{ paddingVertical: 18, alignItems: "center" }}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    color: Colors.green,
+                    fontWeight: "600",
+                  }}
+                >
+                  Can't find what you're looking for? Report a missing course or
+                  club
+                </Text>
+              </TouchableOpacity>
+            ) : null
+          }
+        />
+        <ReportModal
+          visible={reportMissingOpen}
+          onClose={() => setReportMissingOpen(false)}
+          reportType="missing_course"
+          defaults={{ courseName: debouncedQ || "" }}
         />
       </View>
     );

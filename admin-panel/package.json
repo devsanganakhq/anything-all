@@ -1,0 +1,38 @@
+{
+  "name": "heathland-links-admin-panel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:server": "node server/index.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "NODE_ENV=production node server/index.js",
+    "migrate": "node scripts/migrate.mjs",
+    "bootstrap-owner": "node scripts/bootstrap-owner.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.900.0",
+    "@hono/node-server": "^1.19.5",
+    "@neondatabase/serverless": "^0.10.4",
+    "hono": "^4.10.6",
+    "lucide-react": "^0.544.0",
+    "papaparse": "^5.5.3",
+    "pg": "^8.16.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-router-dom": "^7.6.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "@vitejs/plugin-react": "^4.5.2",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "vite": "^6.3.3",
+    "vitest": "^3.2.4"
+  }
+}

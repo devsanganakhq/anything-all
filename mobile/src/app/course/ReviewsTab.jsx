@@ -102,21 +102,76 @@ export function ReviewsTab({
             padding: 16,
             backgroundColor: Colors.white,
             borderRadius: Radius.md,
+            borderWidth: 1,
+            borderColor: Colors.border,
             marginBottom: 20,
           }}
         >
+          {/* #25 — Five category scores as real filled progress bars
+              alongside the numeric X.X / 10 score. Bars are clamped to [0, 1]
+              against the 10-point rating scale. */}
           {COURSE_CATEGORIES.map((category) => {
             const row = categoryAverages.find((a) => a.key === category.key);
-            return row ? (
+            if (!row) return null;
+            const score = Math.max(0, Math.min(10, Number(row.average) || 0));
+            const pct = score / 10;
+            return (
               <View key={category.key} style={{ marginBottom: 14 }}>
-                <Text style={{ color: Colors.textPrimary, fontSize: 13 }}>
-                  {category.title}
-                </Text>
-                <Text style={{ color: Colors.green, marginTop: 5 }}>
-                  {Number(row.average).toFixed(1)} / 10
-                </Text>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    marginBottom: 6,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      color: Colors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: "600",
+                    }}
+                  >
+                    {category.title}
+                  </Text>
+                  <Text
+                    style={{
+                      color: Colors.green,
+                      fontSize: 13,
+                      fontWeight: "700",
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    {score.toFixed(1)}
+                    <Text style={{ color: Colors.textMuted, fontWeight: "500" }}>
+                      {" "}/ 10
+                    </Text>
+                  </Text>
+                </View>
+                <View
+                  accessibilityRole="progressbar"
+                  accessibilityLabel={`${category.title} ${score.toFixed(1)} out of 10`}
+                  style={{
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: Colors.ivoryDeep,
+                    overflow: "hidden",
+                  }}
+                >
+                  <View
+                    style={{
+                      width: `${Math.round(pct * 100)}%`,
+                      height: "100%",
+                      backgroundColor: Colors.green,
+                      borderRadius: 4,
+                    }}
+                  />
+                </View>
               </View>
-            ) : null;
+            );
           })}
         </View>
       )}

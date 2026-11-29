@@ -4,7 +4,20 @@ import { AuthModal } from "@/utils/auth/useAuthModal";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
+import { Text, TextInput } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+
+// #21 — cap Android system-font scaling (Largest setting) so tight tiles,
+// badges, chips, and fixed-height buttons stay legible without clipping or
+// overlapping. Individual screens can still opt out with their own prop.
+Text.defaultProps = Text.defaultProps || {};
+if (Text.defaultProps.maxFontSizeMultiplier == null) {
+  Text.defaultProps.maxFontSizeMultiplier = 1.35;
+}
+TextInput.defaultProps = TextInput.defaultProps || {};
+if (TextInput.defaultProps.maxFontSizeMultiplier == null) {
+  TextInput.defaultProps.maxFontSizeMultiplier = 1.35;
+}
 import {
   SafeAreaProvider,
   initialWindowMetrics,
@@ -67,7 +80,9 @@ export default function RootLayout() {
               />
               <Stack.Screen name="profile/edit-club" />
               <Stack.Screen name="profile/edit" />
+              <Stack.Screen name="profile/notifications" />
               <Stack.Screen name="profile/privacy" />
+              <Stack.Screen name="profile/support" />
               <Stack.Screen
                 name="passport/played"
                 options={{ presentation: "card" }}

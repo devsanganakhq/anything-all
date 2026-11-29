@@ -122,6 +122,14 @@ export function regionToZoom(
   return Math.max(0, Math.min(20, zoom));
 }
 
+// A hard cap on the number of markers (clusters + leaves) we hand to the
+// native map at once. Both react-native-maps on iOS and the Google Maps SDK
+// on Android start dropping frames — and, past ~800 annotations, outright
+// crashing the view — when an ultra-dense viewport returns every leaf. Because
+// supercluster already aggregates dense areas, this ceiling only ever trims
+// pathologically zoomed-in regions.
+export const MAX_RENDERED_MARKERS = 400;
+
 export function getMapClusters(index, region) {
   if (!index) return [];
   try {
@@ -129,8 +137,17 @@ export function getMapClusters(index, region) {
     const zoom = regionToZoom(region);
     if (!Number.isFinite(zoom)) return [];
     // Supercluster already reduces dense areas to aggregate markers. Slicing
-    // the remaining leaves here made valid courses disappear at wide zooms.
-    return index.getClusters(bbox, zoom);
+    // the remaining leaves here made valid courses disappear at wide zooms,
+    // so we only trim when the result exceeds the native-map safety ceiling
+    // (ultra-dense zoom-ins) — otherwise we return everything.
+    const features = index.getClusters(bbox, zoom);
+    if (features.length <= MAX_RENDERED_MARKERS) return features;
+    // Prefer clusters (which represent multiple courses) over bare leaves so
+    // information loss on trim is minimal.
+    const clusters = features.filter((f) => f?.properties?.cluster);
+    const leaves = features.filter((f) => !f?.properties?.cluster);
+    const remaining = Math.max(0, MAX_RENDERED_MARKERS - clusters.length);
+    return clusters.concat(leaves.slice(0, remaining));
   } catch {
     return [];
   }

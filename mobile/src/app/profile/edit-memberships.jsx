@@ -42,6 +42,7 @@ import {
   VISIBILITY_LABELS,
 } from "@/components/ClubIcons";
 import { courseDisplayName } from "@/utils/courseDisplayName";
+import { ReportModal } from "@/components/ReportModal";
 
 // ── Visibility cycle order ────────────────────────────────────────────────────
 const VISIBILITY_ORDER = ["private", "friends", "public"];
@@ -79,6 +80,7 @@ export default function EditMembershipsScreen() {
   const [searchVisible, setSearchVisible] = useState(false);
   const debounceRef = useRef(null);
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [reportMissingClubOpen, setReportMissingClubOpen] = useState(false);
 
   const handleQueryChange = (text) => {
     setSearchQuery(text);
@@ -562,6 +564,22 @@ export default function EditMembershipsScreen() {
                     ADD "{debouncedQ.toUpperCase()}"
                   </Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => setReportMissingClubOpen(true)}
+                  style={{ marginTop: 14 }}
+                >
+                  <Text
+                    style={{
+                      color: Colors.green,
+                      fontSize: 13,
+                      fontWeight: "600",
+                      textDecorationLine: "underline",
+                    }}
+                  >
+                    Report a missing club?
+                  </Text>
+                </TouchableOpacity>
               </View>
             )}
           {searchResults.map((course) => {
@@ -631,6 +649,12 @@ export default function EditMembershipsScreen() {
             );
           })}
         </ScrollView>
+        <ReportModal
+          visible={reportMissingClubOpen}
+          onClose={() => setReportMissingClubOpen(false)}
+          reportType="missing_club"
+          defaults={{ clubName: debouncedQ || "" }}
+        />
       </View>
     );
   }

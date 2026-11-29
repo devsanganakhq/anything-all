@@ -202,8 +202,44 @@ export default function MarkPlayedScreen() {
       if (!response.ok) throw Error(result.error || "Unable to save activity");
       return result;
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       invalidateAfter("activity", ...(isList ? ["listReview"] : []));
+      // #9 (Part 2) — if this save completed the final unplayed course of a
+      // curated list, prompt the golfer to write the list-level review right
+      // away ("Do it now") or dismiss ("Do it later").
+      const completed = Array.isArray(result?.round?.completedLists)
+        ? result.round.completedLists
+        : Array.isArray(result?.review?.completedLists)
+          ? result.review.completedLists
+          : Array.isArray(result?.completedLists)
+            ? result.completedLists
+            : [];
+      const [firstList] = completed;
+      if (firstList?.id) {
+        Alert.alert(
+          "List completed!",
+          `You've finished every course in "${firstList.title}". Would you like to write your review of the list now?`,
+          [
+            {
+              text: "Do it later",
+              style: "cancel",
+              onPress: () => router.back(),
+            },
+            {
+              text: "Do it now",
+              onPress: () =>
+                router.replace({
+                  pathname: "/activity/mark-played",
+                  params: {
+                    listId: String(firstList.id),
+                    listTitle: firstList.title,
+                  },
+                }),
+            },
+          ],
+        );
+        return;
+      }
       Alert.alert(
         isEdit || isListEdit
           ? "Changes saved"

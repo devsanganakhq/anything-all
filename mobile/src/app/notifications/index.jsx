@@ -372,7 +372,12 @@ export default function NotificationsScreen() {
               }}
             >
               <Text style={{ fontWeight: "700" }}>
-                {n.from_user_name || "Heathland Links"}
+                {/* #4 — never show the app name as the triggering user; only
+                    true system/admin notifications (no from_user_id) fall
+                    back to the app name. Any missing name on a user-driven
+                    notification shows "Golfer" (matches the API fallback). */}
+                {n.from_user_name ||
+                  (n.from_user_id ? "Golfer" : "Heathland Links")}
               </Text>{" "}
               {notificationMessage(n)}
             </Text>
@@ -381,6 +386,32 @@ export default function NotificationsScreen() {
             >
               {n.time_ago}
             </Text>
+
+            {/* Admin CTA button — e.g. "View course" after a missing_course
+                report resolves, or "Add this club" after missing_club. */}
+            {n.cta_label && safeNotificationPath(n.target_path) ? (
+              <View style={{ flexDirection: "row", marginTop: 10 }}>
+                <View
+                  style={{
+                    backgroundColor: Colors.green,
+                    borderRadius: Radius.sm,
+                    paddingVertical: 8,
+                    paddingHorizontal: 14,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: Colors.ivory,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    {String(n.cta_label).toUpperCase()}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
 
             {/* Inline accept / decline for friend requests */}
             {n.notification_type === "friend_request" &&

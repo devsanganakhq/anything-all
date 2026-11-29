@@ -220,12 +220,35 @@ function InlinePreview({ kind, label, count, userId, isOwn }) {
   );
 }
 
+/**
+ * Recently Played / Played row metadata — four labeled lines, in order:
+ *   Course, Club, Location, Country.  (#24)
+ */
+function MetaLine({ label, value }) {
+  if (!value) return null;
+  return (
+    <View style={{ flexDirection: "row", marginTop: 2 }}>
+      <Text style={{ width: 68, fontSize: 11, color: Colors.textMuted, fontWeight: "600" }}>
+        {label}
+      </Text>
+      <Text
+        numberOfLines={2}
+        ellipsizeMode="tail"
+        style={{ flex: 1, fontSize: 13, color: Colors.textSecondary }}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 function PassportRow({ kind, item, isOwn, last }) {
   const router = useRouter();
   const { title, subtitle } = courseTitle(item);
   const courseId = item.course_id;
   const isReview = kind === "reviews";
   const isRound = kind === "rounds";
+  const isPlayed = kind === "played";
   const location = formatCourseLocation(item);
 
   const open = () => {
@@ -268,28 +291,43 @@ function PassportRow({ kind, item, isOwn, last }) {
         onPress={open}
         style={{ flex: 1, paddingVertical: 11, paddingHorizontal: 12, minHeight: 52 }}
       >
-        <Text
-          numberOfLines={1}
-          style={{ color: Colors.textPrimary, fontSize: 14, fontWeight: "600" }}
-        >
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text numberOfLines={1} style={{ color: Colors.textSecondary, fontSize: 12, marginTop: 1 }}>
-            {subtitle}
-          </Text>
-        ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 3, flexWrap: "wrap" }}>
-          {isReview ? <RatingStars rating={item.rating} size={11} /> : null}
-          <Text numberOfLines={1} style={{ color: Colors.textMuted, fontSize: 12, flexShrink: 1 }}>
-            {isReview || isRound
-              ? [formatDate(item.date_played), item.country].filter(Boolean).join(" · ")
-              : location}
-          </Text>
-          {isRound && item.review_id ? (
-            <Text style={{ color: Colors.green, fontSize: 11, fontWeight: "700" }}>· Reviewed</Text>
-          ) : null}
-        </View>
+        {isPlayed ? (
+          // #24 — strict 4-line format for Recently Played, both on the
+          // current user's passport and on other golfers' passports.
+          <View>
+            <MetaLine label="Course" value={title} />
+            <MetaLine label="Club" value={subtitle || title} />
+            <MetaLine
+              label="Location"
+              value={item.city || item.county || null}
+            />
+            <MetaLine label="Country" value={item.country} />
+          </View>
+        ) : (
+          <>
+            <Text
+              numberOfLines={2}
+              ellipsizeMode="tail"
+              style={{ color: Colors.textPrimary, fontSize: 14, fontWeight: "600" }}
+            >
+              {title}
+            </Text>
+            {subtitle ? (
+              <Text numberOfLines={2} ellipsizeMode="tail" style={{ color: Colors.textSecondary, fontSize: 12, marginTop: 1 }}>
+                {subtitle}
+              </Text>
+            ) : null}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 3, flexWrap: "wrap" }}>
+              {isReview ? <RatingStars rating={item.rating} size={11} /> : null}
+              <Text numberOfLines={1} style={{ color: Colors.textMuted, fontSize: 12, flexShrink: 1 }}>
+                {[formatDate(item.date_played), item.country].filter(Boolean).join(" · ")}
+              </Text>
+              {isRound && item.review_id ? (
+                <Text style={{ color: Colors.green, fontSize: 11, fontWeight: "700" }}>· Reviewed</Text>
+              ) : null}
+            </View>
+          </>
+        )}
       </TouchableOpacity>
       {isOwn && (isReview || isRound) ? (
         <TouchableOpacity

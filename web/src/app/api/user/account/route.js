@@ -123,16 +123,11 @@ export async function DELETE(request) {
         [userId],
       ),
     );
-    queries.push(
-      sql(
-        `UPDATE admin_audit_log SET target_user_id = NULL WHERE target_user_id = $1`,
-        [userId],
-      ),
-    );
-    // Admin audit rows authored by this user cannot keep a NOT NULL admin_user_id
-    queries.push(
-      sql(`DELETE FROM admin_audit_log WHERE admin_user_id = $1`, [userId]),
-    );
+    // admin_audit_log rows that mention this user are preserved intact:
+    // the table is strictly append-only (PostgreSQL trigger
+    // trg_admin_audit_log_immutable), and moderation history must survive
+    // user deletion for compliance. admin_user_id/target_user_id are nullable
+    // FK-free columns, so a deleted users.id leaves the audit row readable.
     queries.push(
       sql(
         `DELETE FROM moderation_notes WHERE target_user_id = $1 OR admin_user_id = $1`,

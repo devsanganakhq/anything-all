@@ -332,7 +332,33 @@ export function activityService(sql) {
         "You can review this course again 30 days after your latest remaining review",
         409,
       );
-    return saved;
+    // #9 Part 2 — surface lists that this action just completed, so the
+    // mobile client can show a "Do it now / Do it later" prompt pointing at
+    // /lists/<id>/reviews. We only return awards freshly created (not
+    // re-activated) in the same second as this transaction AND that include
+    // this course as a completion-counting entry.
+    let completedLists = [];
+    try {
+      completedLists = await query(
+        `SELECT l.id, l.title
+           FROM list_completion_awards a
+           JOIN curated_lists l ON l.id = a.list_id
+          WHERE a.user_id = $1
+            AND a.active = TRUE
+            AND a.created_at > NOW() - INTERVAL '5 seconds'
+            AND EXISTS (
+              SELECT 1 FROM curated_list_courses lc
+               WHERE lc.list_id = l.id
+                 AND lc.course_id = $2
+                 AND lc.counts_for_completion
+            )
+          ORDER BY l.title`,
+        [userId, courseId],
+      );
+    } catch {
+      /* Completion detection is best-effort; never fail the save over it. */
+    }
+    return { ...saved, completedLists };
   }
   async function edit(userId, kind, id, body) {
     id = positiveId(id);
