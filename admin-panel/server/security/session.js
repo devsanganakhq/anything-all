@@ -192,12 +192,18 @@ export function csrfMiddleware(allowedOrigin) {
 
     const origin = c.req.header("origin");
     const referer = c.req.header("referer");
-    if (origin && expectedOrigin && origin !== expectedOrigin) {
+    const host = c.req.header("x-forwarded-host") || c.req.header("host");
+    const proto = c.req.header("x-forwarded-proto") || "https";
+    const allowedOrigins = new Set();
+    if (expectedOrigin) allowedOrigins.add(expectedOrigin);
+    if (host) allowedOrigins.add(`${proto}://${host}`);
+
+    if (origin && allowedOrigins.size > 0 && !allowedOrigins.has(origin)) {
       return c.json({ error: "CSRF_REJECTED", message: "Origin mismatch." }, 403);
     }
-    if (!origin && referer && expectedOrigin) {
+    if (!origin && referer && allowedOrigins.size > 0) {
       try {
-        if (new URL(referer).origin !== expectedOrigin) {
+        if (!allowedOrigins.has(new URL(referer).origin)) {
           return c.json({ error: "CSRF_REJECTED", message: "Referer mismatch." }, 403);
         }
       } catch {
