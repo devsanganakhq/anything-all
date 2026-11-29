@@ -55,10 +55,11 @@
     },
     "client-development": {
       "extends": "development",
+      "environment": "preview",
       "developmentClient": false,
       "android": {
         "buildType": "apk",
-        "gradleCommand": ":app:assembleDebug -PreactNativeArchitectures=arm64-v8a,x86_64"
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64"
       },
       "env": {
         "HEATHLAND_CLIENT_PROJECT": "1",
