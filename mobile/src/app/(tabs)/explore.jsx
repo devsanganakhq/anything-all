@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Heathland Links — Explore / Golf Course Discovery
  *
@@ -42,9 +43,12 @@ import {
 import {
   UK_OVERVIEW_REGION,
   getClusterZoomRegion,
+  inseparableClusterCourseIds,
   quantizeMapRegion,
   regionsEqual,
 } from "@/utils/mapClustering";
+import { ClusterCoursePicker } from "@/components/ClusterCoursePicker";
+import { MapErrorBoundary } from "@/components/MapErrorBoundary";
 import { useMapClusters } from "@/utils/useMapClusters";
 import {
   Search,
@@ -241,6 +245,7 @@ function StatusBadge({ played, wishlisted }) {
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function ExploreScreen() {
+  useRefreshKeysOnFocus(["courses-map", "ranking-collections", "courses"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -250,7 +255,11 @@ export default function ExploreScreen() {
     view: paramView,
     filter: paramFilter,
     open: paramOpen,
+    userId: paramUserId,
+    userName: paramUserName,
   } = useLocalSearchParams();
+  // Another golfer's golf map (#7), opened from their passport.
+  const [mapOwner, setMapOwner] = useState(null);
 
   const [viewMode, setViewMode] = useState(
     paramView === "MAP" ? "MAP" : "LIST",
@@ -269,7 +278,16 @@ export default function ExploreScreen() {
     if (paramView === "MAP" || paramView === "LIST") setViewMode(paramView);
     if (MAP_FILTERS.some((f) => f.key === paramFilter))
       setMapFilter(paramFilter);
-  }, [paramView, paramFilter, paramOpen]);
+    if (paramOpen)
+      setMapOwner(
+        /^\d+$/.test(String(paramUserId || ""))
+          ? { id: String(paramUserId), name: String(paramUserName || "Golfer") }
+          : null,
+      );
+  }, [paramView, paramFilter, paramOpen, paramUserId, paramUserName]);
+  // Another golfer's map has no "all courses" view.
+  const effectiveMapFilter =
+    mapOwner && mapFilter === "ALL" ? "MINE" : mapFilter;
 
   // ── Search state ─────────────────────────────────────────────────────────
   const [searchActive, setSearchActive] = useState(false);
@@ -320,10 +338,16 @@ export default function ExploreScreen() {
     refetch: refetchMap,
     isFetching: mapFetching,
   } = useQuery({
-    queryKey: ["courses-map", mapFilter],
+    // Your own map keeps the ["courses-map", filter] key so the large ALL
+    // dataset is shared with Explore lists instead of loaded twice.
+    queryKey: mapOwner
+      ? ["courses-map", effectiveMapFilter, "user", mapOwner.id]
+      : ["courses-map", effectiveMapFilter],
     queryFn: ({ signal }) =>
-      fetchCoursePages(`/api/courses/map?filter=${mapFilter}`, signal),
-    staleTime: 1000 * 30, // 30 s
+      fetchCoursePages(
+        `/api/courses/map?filter=${effectiveMapFilter}${mapOwner ? `&userId=${mapOwner.id}` : ""}`,
+        signal,
+      ),
   });
   const mapCourses = mapData?.courses ?? [];
   const { clusters, clusterIndex, courseById } = useMapClusters(
@@ -436,9 +460,7 @@ export default function ExploreScreen() {
           prev ? { ...prev, user_wishlisted: result.wishlisted } : prev,
         );
       }
-      qc.invalidateQueries({ queryKey: ["courses-map"] });
-      qc.invalidateQueries({ queryKey: ["passport-stats"] });
-      qc.invalidateQueries({ queryKey: ["passport-wishlist"] });
+      invalidateAfter("wishlist");
     },
   });
 
@@ -462,11 +484,7 @@ export default function ExploreScreen() {
           prev ? { ...prev, user_played: true, user_wishlisted: false } : prev,
         );
       }
-      qc.invalidateQueries({ queryKey: ["courses-map"] });
-      qc.invalidateQueries({ queryKey: ["passport-stats"] });
-      qc.invalidateQueries({ queryKey: ["passport-played"] });
-      qc.invalidateQueries({ queryKey: ["feed"] });
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("activity");
     },
   });
 
@@ -495,14 +513,23 @@ export default function ExploreScreen() {
     });
   }, [slideAnim]);
 
+  const [pickerCourses, setPickerCourses] = useState(null);
   const handleClusterPress = useCallback(
     (feature) => {
       closePreview();
+      // Several courses at one place never split by zooming: choose one (#29).
+      const ids = inseparableClusterCourseIds(clusterIndex, feature);
+      if (ids) {
+        setPickerCourses(
+          ids.map((id) => courseById.get(id) ?? courseById.get(String(id))).filter(Boolean),
+        );
+        return;
+      }
       const region = getClusterZoomRegion(clusterIndex, feature);
       mapRef.current?.animateToRegion(region, 400);
       setMapRegion(quantizeMapRegion(region));
     },
-    [clusterIndex, closePreview],
+    [clusterIndex, closePreview, courseById],
   );
 
   const handleRegionChangeComplete = useCallback((region) => {
@@ -548,7 +575,7 @@ export default function ExploreScreen() {
         );
 
     let fitCoords;
-    if (mapFilter === "ALL") {
+    if (effectiveMapFilter === "ALL") {
       const UK_BBOX = {
         minLat: 49.5,
         maxLat: 61,
@@ -571,7 +598,7 @@ export default function ExploreScreen() {
     if (!fitCoords.length) return;
     const t = setTimeout(() => frameMapToCoords(fitCoords), 400);
     return () => clearTimeout(t);
-  }, [viewMode, mapFilter, mapCourses, paramOpen, frameMapToCoords]);
+  }, [viewMode, effectiveMapFilter, mapCourses, paramOpen, frameMapToCoords]);
 
   // Frame markers when map data arrives. Personal filters follow the user's
   const searchHeader = (
@@ -797,11 +824,18 @@ export default function ExploreScreen() {
 
   // ── MAP VIEW ──────────────────────────────────────────────────────────────
   if (viewMode === "MAP") {
-    const mapFilterDefs = [
-      { key: "ALL", label: "ALL" },
-      { key: "PLAYED", label: "✓ PLAYED" },
-      { key: "WISHLIST", label: "♥ SAVED" },
-    ];
+    const mapFilterDefs = mapOwner
+      ? [
+          { key: "MINE", label: "ALL THEIR COURSES" },
+          { key: "PLAYED", label: "✓ PLAYED" },
+          { key: "WISHLIST", label: "♥ SAVED" },
+        ]
+      : [
+          { key: "ALL", label: "ALL" },
+          { key: "MINE", label: "MY COURSES" },
+          { key: "PLAYED", label: "✓ PLAYED" },
+          { key: "WISHLIST", label: "♥ SAVED" },
+        ];
     return (
       <View style={{ flex: 1 }}>
         {/* Header overlay */}
@@ -815,46 +849,96 @@ export default function ExploreScreen() {
           }}
         >
           {searchHeader}
-          {/* Filter chips */}
-          <View
-            style={{
+          {mapOwner ? (
+            <View
+              style={{
+                marginHorizontal: Spacing.screenH,
+                marginTop: 8,
+                paddingLeft: 14,
+                paddingRight: 6,
+                paddingVertical: 6,
+                borderRadius: Radius.pill,
+                backgroundColor: Colors.green,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                ...Shadow.card,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{ flex: 1, color: Colors.ivory, fontSize: 13, fontWeight: "700" }}
+              >
+                {mapOwner.name}'s golf map
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Back to my golf map"
+                onPress={() => {
+                  setMapOwner(null);
+                  setMapFilter("MINE");
+                }}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: Radius.pill,
+                  backgroundColor: "rgba(255,255,255,0.18)",
+                }}
+              >
+                <Text style={{ color: Colors.ivory, fontSize: 11, fontWeight: "700" }}>
+                  MY MAP
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          {/* Filter chips — scroll horizontally so none clip on narrow screens */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{
               paddingHorizontal: Spacing.screenH,
               paddingTop: 8,
               paddingBottom: 6,
-              flexDirection: "row",
               gap: 8,
             }}
           >
             {mapFilterDefs.map((f) => (
               <TouchableOpacity
                 key={f.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: effectiveMapFilter === f.key }}
                 onPress={() => setMapFilter(f.key)}
                 style={{
                   paddingHorizontal: 16,
                   paddingVertical: 8,
+                  minHeight: 32,
+                  justifyContent: "center",
                   borderRadius: Radius.pill,
                   backgroundColor:
-                    mapFilter === f.key ? Colors.green : Colors.white,
+                    effectiveMapFilter === f.key ? Colors.green : Colors.white,
                   ...Shadow.card,
                 }}
               >
                 <Text
+                  numberOfLines={1}
                   style={{
-                    fontSize: 9,
+                    fontSize: 10,
                     fontWeight: "700",
                     letterSpacing: 0.8,
                     color:
-                      mapFilter === f.key ? Colors.ivory : Colors.textPrimary,
+                      effectiveMapFilter === f.key ? Colors.ivory : Colors.textPrimary,
                   }}
                 >
                   {f.label}
                 </Text>
               </TouchableOpacity>
             ))}
-          </View>
+          </ScrollView>
         </View>
 
         {/* Map */}
+        <MapErrorBoundary>
         <MapView
           ref={mapRef}
           provider={MAP_PROVIDER}
@@ -893,11 +977,20 @@ export default function ExploreScreen() {
             );
           })}
         </MapView>
+        </MapErrorBoundary>
+        <ClusterCoursePicker
+          courses={pickerCourses}
+          onClose={() => setPickerCourses(null)}
+          onSelect={(course) => {
+            setPickerCourses(null);
+            handleMarkerPress(course);
+          }}
+        />
 
         {/* Locate button — personal maps go to your pins; All Courses stays on UK */}
         <TouchableOpacity
           onPress={() => {
-            if (mapFilter !== "ALL") {
+            if (effectiveMapFilter !== "ALL") {
               const played = mapCourses.filter(
                 (c) =>
                   c.user_played &&

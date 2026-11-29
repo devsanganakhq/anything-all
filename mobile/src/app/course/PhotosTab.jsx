@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * PhotosTab — Course detail photos section
  * Carousel · thumbnail grid · upload sheet · moderation-aware
@@ -137,8 +138,7 @@ export function PhotosTab({ courseId, alreadyPlayed, course }) {
     },
     onSuccess: () => {
       setUploadSuccess(true);
-      qc.invalidateQueries({ queryKey: ["course-photos", courseId] });
-      qc.refetchQueries({ queryKey: ["course-photos", courseId] });
+      invalidateAfter("photos");
     },
     onError: (err) => setUploadError(err.message),
   });

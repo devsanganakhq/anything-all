@@ -179,3 +179,34 @@ export function getClusterZoomRegion(index, clusterFeature) {
     });
   }
 }
+
+// Courses this close together (≈150 m) are one place on screen at any zoom:
+// multi-course clubs share their coordinates (817 such groups in the data).
+const SAME_PLACE_DEGREES = 0.0015;
+
+/**
+ * A cluster that zooming can never split (#29) — e.g. a club's several
+ * courses at identical coordinates. Tapping it used to zoom to the maximum
+ * and stop there, so the gold/green pin never opened a course. Returns the
+ * course ids to choose from, or null when zooming in will separate them.
+ */
+export function inseparableClusterCourseIds(index, clusterFeature) {
+  const clusterId = clusterFeature?.properties?.cluster_id;
+  if (!index || clusterId == null) return null;
+  try {
+    const leaves = index.getLeaves(clusterId, 50);
+    if (!leaves.length) return null;
+    const [lng0, lat0] = leaves[0].geometry.coordinates;
+    const samePlace = leaves.every(
+      (leaf) =>
+        Math.abs(leaf.geometry.coordinates[0] - lng0) < SAME_PLACE_DEGREES &&
+        Math.abs(leaf.geometry.coordinates[1] - lat0) < SAME_PLACE_DEGREES,
+    );
+    const expansionZoom = index.getClusterExpansionZoom(clusterId);
+    if (samePlace || expansionZoom > CLUSTER_OPTIONS.maxZoom)
+      return leaves.map((leaf) => leaf.properties.courseId);
+    return null;
+  } catch {
+    return null;
+  }
+}

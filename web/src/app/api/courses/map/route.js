@@ -21,6 +21,7 @@
 import sql from "@/app/api/utils/sql";
 import { courseScope, boundedInteger } from "@/app/api/utils/courses/scope";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { activities } from "@/app/api/utils/activity/http";
 
 // Generate Uploadcare thumbnail URL
 function ucThumb(url, size = 400) {
@@ -47,6 +48,18 @@ export async function GET(request) {
   try {
     userId = await getSessionUserId(request);
   } catch {}
+
+  // ?userId=<golfer> shows another golfer's golf map (#7): their played /
+  // saved pins, under the same privacy rule as the rest of their passport.
+  const ownerParam = searchParams.get("userId");
+  if (ownerParam) {
+    const owner = Number(ownerParam);
+    if (!Number.isSafeInteger(owner) || owner < 1)
+      return Response.json({ error: "Invalid userId" }, { status: 400 });
+    if (owner !== userId && !(await activities.canViewPassport(userId, owner)))
+      return Response.json({ error: "Passport is private" }, { status: 403 });
+    userId = owner;
+  }
 
   // A guest has no played/saved courses, so any personal filter is empty
   // rather than "every course".

@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Edit Club Memberships
  * - Search & select Home Club
@@ -134,8 +135,7 @@ export default function EditMembershipsScreen() {
       setSearchVisible(false);
       setSearchQuery("");
       setDebouncedQ("");
-      qc.invalidateQueries({ queryKey: ["user-memberships"] });
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("memberships");
     },
   });
 
@@ -147,8 +147,7 @@ export default function EditMembershipsScreen() {
         body: JSON.stringify({ membershipId }),
       }).then((r) => r.json()),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["user-memberships"] });
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("memberships");
     },
   });
 
@@ -159,7 +158,7 @@ export default function EditMembershipsScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ membershipId, visibility }),
       }).then((r) => r.json()),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["user-memberships"] }),
+    onSuccess: () => invalidateAfter("memberships"),
   });
 
   const reorderMutation = useMutation({
@@ -169,7 +168,7 @@ export default function EditMembershipsScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reorder }),
       }).then((r) => r.json()),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["user-memberships"] }),
+    onSuccess: () => invalidateAfter("memberships"),
   });
 
   // ── Handlers ────────────────────────────────────────────────────────────────

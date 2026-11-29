@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useRef } from "react";
 import {
   View,
@@ -44,8 +45,7 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
       });
       if (res.ok) {
         setText("");
-        queryClient.invalidateQueries({ queryKey: ["comments", post.id] });
-        queryClient.invalidateQueries({ queryKey: ["feed", filter] });
+        invalidateAfter("feed");
         setTimeout(() => flatRef.current?.scrollToEnd({ animated: true }), 300);
       }
     } catch (e) {

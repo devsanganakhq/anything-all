@@ -1,3 +1,4 @@
+import { deleteUploadedObjects } from "@/app/api/utils/upload";
 import { photoUrls as validatePhotos } from "@/app/api/utils/activity/validation";
 import { notifyCommunity } from "@/app/api/utils/createNotification";
 import { communityAccess } from "@/app/api/utils/communityAccess";
@@ -148,5 +149,64 @@ export async function POST(request, { params }) {
   } catch (error) {
     console.error("Posts POST error:", error);
     return Response.json({ error: error.message }, { status: 500 });
+  }
+}
+
+/**
+ * DELETE /api/communities/:id/posts  — delete a post (author, or community admin/moderator)
+ * Body: { postId }
+ * The post is soft-deleted and its text, images and comment images are
+ * cleared; uploaded files are removed from storage (#8).
+ */
+export async function DELETE(request, { params }) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+  const communityId = parseInt(params.id, 10);
+  let postId;
+  try {
+    postId = Number((await request.json())?.postId);
+  } catch {
+    postId = NaN;
+  }
+  if (!Number.isSafeInteger(communityId) || !Number.isSafeInteger(postId) || postId < 1)
+    return Response.json({ error: "postId required" }, { status: 400 });
+
+  try {
+    const [post] = await sql(
+      `SELECT cp.user_id, cp.photo_urls,
+         EXISTS(SELECT 1 FROM community_members m WHERE m.community_id=$2 AND m.user_id=$3
+           AND m.role IN ('admin','moderator')) AS is_mod
+       FROM community_posts cp WHERE cp.id=$1 AND cp.community_id=$2 AND cp.is_deleted=false`,
+      [postId, communityId, userId],
+    );
+    if (!post) return Response.json({ error: "Post not found" }, { status: 404 });
+    if (post.user_id !== userId && !post.is_mod)
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+
+    const comments = await sql(
+      `SELECT image_urls FROM community_post_comments WHERE post_id=$1`,
+      [postId],
+    );
+    await sql.transaction([
+      sql(
+        `UPDATE community_posts SET is_deleted=true, title=NULL, body='', photo_urls='{}', updated_at=NOW()
+         WHERE id=$1 AND community_id=$2`,
+        [postId, communityId],
+      ),
+      sql(`UPDATE community_post_comments SET image_urls='[]'::jsonb WHERE post_id=$1`, [postId]),
+      sql(`DELETE FROM notifications WHERE community_post_id=$1`, [postId]),
+    ]);
+    await deleteUploadedObjects([
+      ...(post.photo_urls || []),
+      ...comments.flatMap((c) => (Array.isArray(c.image_urls) ? c.image_urls : [])),
+    ]);
+    return Response.json({ success: true });
+  } catch (error) {
+    console.error("Posts DELETE error:", { code: error.code });
+    return Response.json({ error: "Unable to delete post" }, { status: 500 });
   }
 }

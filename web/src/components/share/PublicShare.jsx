@@ -3,14 +3,20 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 export default function PublicShare({ kind }) {
   const params = useParams(),
-    id = params.id || params.postId;
+    id = params.id || params.postId || params.userId;
   const [data, setData] = useState(null),
     [error, setError] = useState("");
   useEffect(() => {
     const c = new AbortController();
     setData(null);
     setError("");
-    fetch(`/api/${kind === "course" ? "courses" : kind}/${id}`, {
+    const api =
+      kind === "course"
+        ? `/api/courses/${id}`
+        : kind === "passport"
+          ? `/api/social/profile/${id}`
+          : `/api/${kind}/${id}`;
+    fetch(api, {
       signal: c.signal,
     })
       .then(async (r) => {
@@ -28,9 +34,23 @@ export default function PublicShare({ kind }) {
       });
     return () => c.abort();
   }, [id, kind]);
-  const item = data?.course || data?.post || data?.list;
+  const item = data?.course || data?.post || data?.list || data?.profile;
+  const passportLine =
+    kind === "passport" && item && !item.private
+      ? [
+          item.home_club,
+          item.courses_played != null && `${item.courses_played} courses played`,
+          item.countries_played != null && `${item.countries_played} countries`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
   const title =
-    kind === "course"
+    kind === "passport"
+      ? item?.name
+        ? `${item.name}'s Golf Passport`
+        : "Golf Passport"
+      : kind === "course"
       ? [item?.club_name, item?.name]
           .filter(Boolean)
           .filter((v, i, a) => a.indexOf(v) === i)
@@ -58,8 +78,17 @@ export default function PublicShare({ kind }) {
                 {[item.county, item.country].filter(Boolean).join(", ")}
               </p>
             )}
+            {kind === "passport" && (
+              <p className="mb-5">
+                {item.private
+                  ? "This passport is private. Open it in the app to send a friend request."
+                  : passportLine}
+              </p>
+            )}
             <p className="whitespace-pre-wrap mb-6">
-              {item.caption || item.description || ""}
+              {kind === "passport"
+                ? item.bio || ""
+                : item.caption || item.description || ""}
             </p>
           </>
         )}

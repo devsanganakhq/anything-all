@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 /**
  * Feed post detail — opened from like/comment notifications.
@@ -84,8 +85,7 @@ export default function FeedPostScreen() {
       return res.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["feed-post", id] });
-      qc.invalidateQueries({ queryKey: ["feed"] });
+      invalidateAfter("feed");
       closeReactionPicker();
     },
     onError: () => closeReactionPicker(),

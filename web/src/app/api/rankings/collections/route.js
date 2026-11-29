@@ -224,8 +224,10 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+          'rating' AS rank_metric, ROUND(c.community_rating::numeric, 1) AS rank_value,
           ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST) AS position
         FROM public.courses c
+        WHERE c.community_rating > 0
         ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST
         LIMIT $1`,
       [preview],
@@ -236,9 +238,11 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          ROW_NUMBER() OVER (ORDER BY c.played_count DESC NULLS LAST) AS position
+          'rounds' AS rank_metric, c.played_count AS rank_value,
+          ROW_NUMBER() OVER (ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST) AS position
         FROM public.courses c
-        ORDER BY c.played_count DESC NULLS LAST
+        WHERE c.played_count > 0
+        ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST
         LIMIT $1`,
       [preview],
     );
@@ -248,15 +252,16 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          COUNT(pc.id)::int AS recent_plays,
-          ROW_NUMBER() OVER (ORDER BY COUNT(pc.id) DESC) AS position
+          COUNT(r.id)::int AS recent_plays,
+          'recent_rounds' AS rank_metric, COUNT(r.id)::int AS rank_value,
+          ROW_NUMBER() OVER (ORDER BY COUNT(r.id) DESC, c.community_rating DESC NULLS LAST, c.id) AS position
         FROM public.courses c
-        INNER JOIN public.played_courses pc
-          ON pc.course_id = c.id
-         AND COALESCE(pc.date_played, pc.created_at::date)
-               >= (CURRENT_DATE - INTERVAL '7 days')
+        INNER JOIN public.course_rounds r
+          ON r.course_id = c.id
+         AND r.date_played >= (CURRENT_DATE - INTERVAL '7 days')
+         AND r.date_played <= CURRENT_DATE
         GROUP BY c.id
-        ORDER BY COUNT(pc.id) DESC
+        ORDER BY COUNT(r.id) DESC, c.community_rating DESC NULLS LAST, c.id
         LIMIT $1`,
       [preview],
     );

@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useCallback, useEffect } from "react";
 import {
   View,
@@ -151,7 +152,7 @@ export default function EditProfileScreen() {
       return json;
     },
     onSuccess: (_, overridePhotoUrl) => {
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("profile");
       // Only navigate back when saving the full form (not photo-only saves)
       if (overridePhotoUrl === undefined) router.back();
     },

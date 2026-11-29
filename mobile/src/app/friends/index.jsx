@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Friends screen
  * Tabs: My Friends · Requests (inbound + outbound) · Following
@@ -37,10 +38,11 @@ import { useOpenUserProfile } from "@/utils/openUserProfile";
 const TABS = [
   { key: "friends", label: "FRIENDS" },
   { key: "requests", label: "REQUESTS" },
-  { key: "following", label: "FOLLOWING" },
+  { key: "following", label: "FOLLOWS" }, // followers + following (#28)
 ];
 
 export default function FriendsScreen() {
+  useRefreshKeysOnFocus(["friends", "social"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -130,8 +132,7 @@ export default function FriendsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["friends"] });
-      qc.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -144,7 +145,7 @@ export default function FriendsScreen() {
       });
       if (!r.ok) throw new Error("Failed");
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["friends"] }),
+    onSuccess: () => invalidateAfter("friendship"),
   });
 
   const followMutation = useMutation({
@@ -158,7 +159,7 @@ export default function FriendsScreen() {
       return r.json();
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["social", "connections"] }),
+      invalidateAfter("follow"),
   });
 
   const cancelRequestMutation = useMutation({
@@ -169,7 +170,7 @@ export default function FriendsScreen() {
         body: JSON.stringify({ friendId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["friends", "pending"] }),
+    onSuccess: () => invalidateAfter("friendship"),
   });
 
   // ── Actions ──────────────────────────────────────────────────────────────────

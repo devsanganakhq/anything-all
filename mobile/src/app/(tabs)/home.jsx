@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 /**
  * Home — Heathland Links Activity Feed
@@ -41,6 +42,7 @@ import {
 } from "@/components/Home/FeedStates";
 
 export default function HomeScreen() {
+  useRefreshKeysOnFocus(["feed", "user-profile", "notifications"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -59,7 +61,6 @@ export default function HomeScreen() {
       if (!r.ok) throw new Error("Profile failed");
       return r.json();
     },
-    staleTime: 300_000,
   });
   const firstName = profileData?.profile?.first_name || "Golfer";
   const hour = new Date().getHours();
@@ -185,7 +186,7 @@ export default function HomeScreen() {
         body: JSON.stringify({ postId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed", filter] }),
+    onSuccess: () => invalidateAfter("feed"),
   });
 
   // ── Delete ───────────────────────────────────────────────────────────────
@@ -193,7 +194,7 @@ export default function HomeScreen() {
     mutationFn: async (postId) => {
       await fetch(`/api/feed/${postId}`, { method: "DELETE" });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed", filter] }),
+    onSuccess: () => invalidateAfter("feed"),
   });
 
   // ── Actions ──────────────────────────────────────────────────────────────

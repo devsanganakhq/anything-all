@@ -1,3 +1,5 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
+import { sharePassport } from "@/utils/sharePassport";
 import React from "react";
 import {
   View,
@@ -38,6 +40,7 @@ import { HomeClubIcon, MemberClubIcon } from "@/components/ClubIcons";
 import { UserAvatar } from "@/components/UserAvatar";
 
 export default function ProfileScreen() {
+  useRefreshKeysOnFocus(["user-profile", "passport-stats", "social-profile"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { signOut } = useAuth();
@@ -83,8 +86,7 @@ export default function ProfileScreen() {
             }
           : old,
       );
-      queryClient.invalidateQueries({ queryKey: ["social-profile"] });
-      queryClient.invalidateQueries({ queryKey: ["feed"] });
+      invalidateAfter("profile");
     },
     onError: (error) => Alert.alert("Privacy settings", error.message),
   });
@@ -536,11 +538,15 @@ export default function ProfileScreen() {
 
           {/* Share Button */}
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Share your golf passport"
             onPress={() =>
-              Alert.alert(
-                "Coming Soon",
-                "Shareable Passport cards are on the roadmap — stay tuned.",
-              )
+              sharePassport({
+                userId: profile.id,
+                name: profile.name,
+                coursesPlayed: profile.courses_played,
+                isOwn: true,
+              })
             }
             style={{
               marginTop: 18,

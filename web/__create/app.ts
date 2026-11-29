@@ -88,7 +88,7 @@ export function createApp() {
         details: [
           {
             appID: `${team}.com.heathlandlinks.app`,
-            paths: ["/course/*", "/feed/*", "/lists/*"],
+            paths: ["/course/*", "/feed/*", "/lists/*", "/passport/*"],
           },
         ],
       },

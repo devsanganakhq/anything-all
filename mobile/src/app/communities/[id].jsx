@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import {
   PhotoAttachments,
   AttachedPhotos,
@@ -64,6 +65,7 @@ const POST_TYPES = [
 ];
 
 export default function CommunityDetailScreen() {
+  useRefreshKeysOnFocus(["community-detail", "community-posts", "community-members", "community-chat"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -169,7 +171,6 @@ export default function CommunityDetailScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    staleTime: 5 * 60 * 1000,
   });
 
   const community = detailData?.community ?? null;
@@ -242,8 +243,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
     },
   });
 
@@ -258,9 +258,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-join-requests", commId] });
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["community-members", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -275,9 +273,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
-      qc.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateAfter("community");
     },
   });
 
@@ -301,7 +297,7 @@ export default function CommunityDetailScreen() {
       setPostPhotos([]);
       setPostTitle("");
       setComposerOpen(false);
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -317,7 +313,7 @@ export default function CommunityDetailScreen() {
     },
     onSuccess: () => {
       setReactionTarget(null);
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -334,10 +330,7 @@ export default function CommunityDetailScreen() {
     onSuccess: () => {
       setCommentText("");
       setCommentPhotos([]);
-      qc.invalidateQueries({
-        queryKey: ["community-comments", commId, expandedPost],
-      });
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -354,7 +347,7 @@ export default function CommunityDetailScreen() {
     onSuccess: () => {
       setChatText("");
       setChatPhotos([]);
-      qc.invalidateQueries({ queryKey: ["community-chat", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -365,12 +358,37 @@ export default function CommunityDetailScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messageId }),
       });
-      if (!r.ok) throw new Error("Failed");
+      if (!r.ok) throw new Error("Unable to delete message");
       return r.json();
     },
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["community-chat", commId] }),
+    onSuccess: () => invalidateAfter("community"),
+    onError: (e) => Alert.alert("Unable to delete", e.message),
   });
+
+  const deletePostMutation = useMutation({
+    mutationFn: async (postId) => {
+      const r = await fetch(`/api/communities/${commId}/posts`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      });
+      if (!r.ok) throw new Error("Unable to delete post");
+      return r.json();
+    },
+    onSuccess: () => invalidateAfter("community"),
+    onError: (e) => Alert.alert("Unable to delete", e.message),
+  });
+
+  // #8: deleting your own message or post (and its images) is confirmed first.
+  const confirmDelete = (what, onConfirm) =>
+    Alert.alert(
+      `Delete ${what}?`,
+      `This removes the ${what} and any photos in it for everyone. This cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: onConfirm },
+      ],
+    );
 
   const reportMutation = useMutation({
     mutationFn: async ({ postId, reportedUserId, reason }) => {
@@ -415,7 +433,8 @@ export default function CommunityDetailScreen() {
       opts.push({
         text: "Delete Message",
         style: "destructive",
-        onPress: () => deleteChatMutation.mutate(msg.id),
+        onPress: () =>
+          confirmDelete("message", () => deleteChatMutation.mutate(msg.id)),
       });
     }
     opts.push({ text: "Cancel", style: "cancel" });
@@ -433,7 +452,8 @@ export default function CommunityDetailScreen() {
       opts.push({
         text: "Delete Post",
         style: "destructive",
-        onPress: () => {},
+        onPress: () =>
+          confirmDelete("post", () => deletePostMutation.mutate(post.id)),
       });
     }
     opts.push({
@@ -2120,9 +2140,7 @@ export default function CommunityDetailScreen() {
                   );
                   if (!response.ok)
                     throw Error("Unable to update notifications");
-                  qc.invalidateQueries({
-                    queryKey: ["community-detail", commId],
-                  });
+                  invalidateAfter("community");
                 } catch (e) {
                   Alert.alert("Unable to update", e.message);
                 }

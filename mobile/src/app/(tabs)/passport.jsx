@@ -1,4 +1,5 @@
-import { PassportActivitySection } from "@/components/PassportActivitySections";
+import { useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
+import { PassportSections } from "@/components/PassportSections";
 import { CuratedLists } from "@/components/CuratedLists";
 import { PassportFavourites } from "@/components/PassportFavourites";
 /**
@@ -102,11 +103,11 @@ function memberSinceLabel(profile) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 export default function PassportScreen() {
+  useRefreshKeysOnFocus(["passport-stats", "passport-inline", "user-profile", "curated-lists", "passport-favourites", "leaderboard", "user-memberships", "passport-achievements"]);
   const insets = useRef(useSafeAreaInsets()).current;
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
   const [lbTab, setLbTab] = useState("OVERALL");
-  const [passportTab, setPassportTab] = useState("played");
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["passport-stats"],
@@ -125,7 +126,6 @@ export default function PassportScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    staleTime: 1000 * 60 * 5,
   });
 
   const lbScope =
@@ -578,25 +578,18 @@ export default function PassportScreen() {
         {/* ── PASSPORT SECTIONS ───────────────────────────────────────────── */}
         <View style={{ marginHorizontal: Spacing.screenH, marginTop: 22 }}>
           <SectionHeader label="MY PASSPORT" icon={BookOpen} inline />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, marginTop: 12 }} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
-            {SECTIONS.map((s) => (
-              <TouchableOpacity key={s.label} accessibilityRole="tab"
-                accessibilityState={{ selected: passportTab === s.kind }}
-                onPress={() => s.kind ? setPassportTab(s.kind) : s.route && router.push(s.route)}
-                style={{ minHeight: 44, paddingHorizontal: 13, borderRadius: Radius.md,
-                  justifyContent: "center", borderWidth: 1,
-                  borderColor: passportTab === s.kind ? Colors.green : Colors.border,
-                  backgroundColor: passportTab === s.kind ? Colors.green : Colors.white }}>
-                <Text style={{ fontSize: 12, fontWeight: "700",
-                  color: passportTab === s.kind ? Colors.ivory : Colors.textPrimary }}>
-                  {s.label} {s.count != null ? `(${s.count})` : ""}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-          <PassportActivitySection kind={passportTab}
-            label={SECTIONS.find((s) => s.kind === passportTab)?.label || "Played Courses"} />
+          <View style={{ marginTop: 12 }}>
+            <PassportSections
+              isOwn
+              tabs={SECTIONS.filter((s) => s.kind || s.route).map((s) => ({
+                key: s.kind || s.label,
+                label: s.label,
+                count: s.count,
+                kind: s.kind,
+                route: s.route,
+              }))}
+            />
+          </View>
         </View>
 
         {/* ── BY COUNTRY breakdown ─────────────────────────────────────────── */}

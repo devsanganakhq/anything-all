@@ -58,7 +58,28 @@ export function CourseListLogo({ url, label, size = LOGO_SIZE }) {
   );
 }
 
+/**
+ * Ranked community lists (#30) carry rank_metric / rank_value:
+ *   rating         → "#1 · 4.9/5"
+ *   rounds         → "#1 · 142 rounds"
+ *   recent_rounds  → "#1 · 18 rounds" (last 7 days)
+ */
+export function formatRankMetric(item) {
+  if (!item?.rank_metric || item.position == null) return null;
+  const value = Number(item.rank_value);
+  if (!Number.isFinite(value)) return null;
+  const n = Math.round(value);
+  const metric =
+    item.rank_metric === "rating"
+      ? `${value.toFixed(1)}/5`
+      : item.rank_metric === "recent_rounds"
+        ? `${n} ${n === 1 ? "round" : "rounds"} · 7 days`
+        : `${n} ${n === 1 ? "round" : "rounds"}`;
+  return { position: Number(item.position), metric };
+}
+
 export function CourseListRow({ item, onPress, showRating = false }) {
+  const rank = formatRankMetric(item);
   const { title, subtitle } = courseDisplayName(item);
   const location =
     [item.county, item.country].filter(Boolean).join(", ") ||
@@ -162,7 +183,28 @@ export function CourseListRow({ item, onPress, showRating = false }) {
         </Text>
       </View>
 
-      {showRating && item.community_rating > 0 ? (
+      {rank ? (
+        <View
+          accessibilityLabel={`Ranked ${rank.position}, ${rank.metric}`}
+          style={{ alignItems: "flex-end", flexShrink: 0, maxWidth: 96 }}
+        >
+          <Text style={{ fontSize: 15, fontWeight: "800", color: Colors.green }}>
+            #{rank.position}
+          </Text>
+          <Text
+            numberOfLines={2}
+            style={{
+              fontSize: 11,
+              fontWeight: "600",
+              color: Colors.textSecondary,
+              textAlign: "right",
+              marginTop: 1,
+            }}
+          >
+            {rank.metric}
+          </Text>
+        </View>
+      ) : showRating && item.community_rating > 0 ? (
         <Text
           style={{
             fontSize: 13,

@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 import * as Device from "expo-device";
@@ -98,12 +99,12 @@ export function usePushNotifications() {
     register();
     const appState = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        queryClient.invalidateQueries({ queryKey: ["notifications"] });
+        invalidateAfter("notifications");
         register();
       }
     });
     const received = Notifications.addNotificationReceivedListener(() =>
-      queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+      invalidateAfter("notifications", "friendship", "community", "feed"),
     );
     const open = (response) => {
       const path = safeNotificationPath(

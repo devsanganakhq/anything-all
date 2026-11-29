@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, TouchableOpacity } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CuratedLists } from "@/components/CuratedLists";
 import { Colors, Spacing } from "@/constants/theme";
@@ -8,6 +8,7 @@ import { Colors, Spacing } from "@/constants/theme";
 export default function ListsIndex() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { userId, name } = useLocalSearchParams();
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory, paddingTop: insets.top + 12 }}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back"
@@ -15,8 +16,10 @@ export default function ListsIndex() {
         <Text style={{ color: Colors.green, fontWeight: "700" }}>← Back</Text>
       </TouchableOpacity>
       <Text style={{ color: Colors.textPrimary, fontSize: 26, fontWeight: "700",
-        paddingHorizontal: Spacing.screenH, marginVertical: 18 }}>Heathland Links Lists</Text>
-      <CuratedLists scrollable />
+        paddingHorizontal: Spacing.screenH, marginVertical: 18 }}>
+        {userId && name ? `${name}'s lists` : "Heathland Links Lists"}
+      </Text>
+      <CuratedLists scrollable userId={userId} />
     </View>
   );
 }

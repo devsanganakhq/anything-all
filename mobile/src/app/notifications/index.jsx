@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { safeNotificationPath } from "@/utils/usePushNotifications";
 /**
  * Notifications screen
@@ -128,6 +129,7 @@ function notificationMessage(n) {
 }
 
 export default function NotificationsScreen() {
+  useRefreshKeysOnFocus(["notifications"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -151,7 +153,7 @@ export default function NotificationsScreen() {
         body: JSON.stringify({ notificationId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+    onSuccess: () => invalidateAfter("notifications"),
   });
 
   const respondMutation = useMutation({
@@ -173,8 +175,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["friends"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -196,8 +197,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
     },
   });
 
@@ -219,8 +219,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: (_data, variables) => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
       if (variables.action === "accept" && variables.communityId) {
         router.push(`/communities/${variables.communityId}`);
       }

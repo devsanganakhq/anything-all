@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState } from "react";
 import {
   View,
@@ -55,7 +56,7 @@ export function PassportFavourites({ userId, editable = false }) {
       if (!r.ok) throw Error(j.error);
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["passport-favourites"] });
+      invalidateAfter("favourites");
       setSlot(null);
     },
     onError: (e) => Alert.alert("Unable to save", e.message),

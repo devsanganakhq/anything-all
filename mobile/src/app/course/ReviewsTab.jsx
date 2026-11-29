@@ -9,7 +9,7 @@ import {
   Modal,
   Pressable,
 } from "react-native";
-import { Star, CalendarDays, PenLine, X } from "lucide-react-native";
+import { Star, PenLine, CalendarDays, X } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { Colors, Radius, Shadow } from "@/constants/theme";
@@ -45,13 +45,16 @@ export function ReviewsTab({
   courseId,
   courseName,
   categoryAverages = [],
+  reviewCount,
+  focusReviewId,
+  onReviewLayout,
 }) {
   const router = useRouter();
   const currentUserId = useAuthStore((state) => state.auth?.user?.id);
   const [lightbox, setLightbox] = useState(null);
   return (
     <>
-      {/* Rating summary */}
+      {/* Rating summary (#25/#26): score, fractional stars, review count. */}
       {reviews.length > 0 && (
         <View
           style={{
@@ -59,101 +62,37 @@ export function ReviewsTab({
             borderRadius: Radius.lg,
             borderWidth: 1,
             borderColor: Colors.border,
-            padding: 18,
+            paddingVertical: 18,
+            paddingHorizontal: 20,
             marginBottom: 16,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 18,
             ...Shadow.card,
           }}
         >
-          <View style={{ alignItems: "center" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
             <Text
               style={{
                 fontSize: 48,
                 fontWeight: "800",
                 color: Colors.textPrimary,
-                lineHeight: 52,
+                lineHeight: 54,
               }}
             >
               {rating > 0 ? rating.toFixed(1) : "—"}
             </Text>
-            <View style={{ flexDirection: "row", gap: 2, marginTop: 4 }}>
-              {[1, 2, 3, 4, 5].map((s) => (
-                <Star
-                  key={s}
-                  size={12}
-                  color={Colors.gold}
-                  fill={s <= Math.round(rating) ? Colors.gold : "transparent"}
-                  strokeWidth={1.5}
-                />
-              ))}
+            <View style={{ flexShrink: 1 }}>
+              <RatingStars rating={rating} size={26} gap={4} />
             </View>
-            <Text
-              style={{
-                fontSize: 11,
-                color: Colors.textMuted,
-                marginTop: 4,
-              }}
-            >
-              {reviews.length} {reviews.length === 1 ? "review" : "reviews"}
-            </Text>
           </View>
-          <View style={{ flex: 1, gap: 5 }}>
-            {[5, 4, 3, 2, 1].map((star) => {
-              const count = reviews.filter((r) => r.rating === star).length;
-              const pct =
-                reviews.length > 0 ? (count / reviews.length) * 100 : 0;
-              return (
-                <View
-                  key={star}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 7,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: Colors.textMuted,
-                      width: 8,
-                    }}
-                  >
-                    {star}
-                  </Text>
-                  <View
-                    style={{
-                      flex: 1,
-                      height: 6,
-                      backgroundColor: Colors.ivoryDeep,
-                      borderRadius: 3,
-                      overflow: "hidden",
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: `${pct}%`,
-                        height: "100%",
-                        backgroundColor: Colors.gold,
-                        borderRadius: 3,
-                      }}
-                    />
-                  </View>
-                  <Text
-                    style={{
-                      fontSize: 10,
-                      color: Colors.textMuted,
-                      width: 20,
-                      textAlign: "right",
-                    }}
-                  >
-                    {count}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
+          <Text
+            style={{
+              fontSize: 13,
+              color: Colors.textSecondary,
+              marginTop: 6,
+            }}
+          >
+            Based on {reviewCount ?? reviews.length}{" "}
+            {(reviewCount ?? reviews.length) === 1 ? "review" : "reviews"}
+          </Text>
         </View>
       )}
 
@@ -184,18 +123,29 @@ export function ReviewsTab({
       <SectionLabel icon={Star} label="MEMBER REVIEWS" />
 
       {reviews.length > 0 ? (
-        <View style={{ gap: 12, marginBottom: 24 }}>
+        <View
+          onLayout={(e) => onReviewLayout?.(null, e.nativeEvent.layout.y)}
+          style={{ gap: 12, marginBottom: 24 }}
+        >
           {reviews.map((rev) => {
             const photos = photosForReview(rev);
             return (
               <View
                 key={rev.id}
+                onLayout={
+                  String(rev.id) === String(focusReviewId)
+                    ? (e) => onReviewLayout?.(e.nativeEvent.layout.y)
+                    : undefined
+                }
                 style={{
                   backgroundColor: Colors.white,
                   borderRadius: Radius.lg,
                   padding: 15,
-                  borderWidth: 1,
-                  borderColor: Colors.border,
+                  borderWidth: String(rev.id) === String(focusReviewId) ? 2 : 1,
+                  borderColor:
+                    String(rev.id) === String(focusReviewId)
+                      ? Colors.gold
+                      : Colors.border,
                   ...Shadow.card,
                 }}
               >
