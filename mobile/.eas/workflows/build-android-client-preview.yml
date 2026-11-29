@@ -1,0 +1,14 @@
+name: Build Android client-preview APK
+
+on:
+  push:
+    branches: ['dev/heathland-20-requirements-20261110']
+
+jobs:
+  build_android_preview:
+    name: Build Android client-preview APK
+    type: build
+    environment: preview
+    params:
+      platform: android
+      profile: client-preview
