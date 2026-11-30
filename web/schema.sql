@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS courses (
   website TEXT,
   course_image_url TEXT,
   course_status TEXT NOT NULL DEFAULT 'active',
+  is_hidden BOOLEAN NOT NULL DEFAULT false,
   is_claimed BOOLEAN NOT NULL DEFAULT false,
   community_rating NUMERIC,
   played_count INTEGER NOT NULL DEFAULT 0,

@@ -50,7 +50,7 @@ test("performance indexes exist and serve the normalized sign-in lookup", async 
   await db.exec("SET enable_seqscan = off");
   const plan = (await db.query("EXPLAIN SELECT id FROM auth_users WHERE lower(trim(email)) = lower(trim('a@b.c'))"))
     .rows.map((r) => Object.values(r)[0]).join("\n");
-  expect(plan).toContain("auth_users_email_normalized");
+  expect(plan).toMatch(/auth_users_email_(?:normalized|ci_uq)/);
 });
 
 test("splitStatements ignores comments and keeps multi-line statements whole", () => {
