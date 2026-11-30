@@ -103,6 +103,12 @@ export default function CommunitiesScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
+    // Always refetch on mount so returning here after joining a community
+    // (#8) or posting inside one (#11) shows the updated My Groups list and
+    // the fresh "X this week" post count — the default stale-while-revalidate
+    // behaviour sometimes left the previous snapshot visible for seconds.
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 
   const communities = data?.communities ?? [];
@@ -119,7 +125,12 @@ export default function CommunitiesScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    onSuccess: () => invalidateAfter("community"),
+    onSuccess: async () => {
+      // Force an immediate refetch of both tabs (My Groups + Discover) so the
+      // newly-joined community lands in My Groups without a tab switch (#8).
+      await invalidateAfter("community");
+      qc.refetchQueries({ queryKey: ["communities"], type: "active" });
+    },
   });
 
   // ── Render card ───────────────────────────────────────────────────────────

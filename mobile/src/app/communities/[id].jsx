@@ -334,6 +334,25 @@ export default function CommunityDetailScreen() {
     },
   });
 
+  // #9 — mute as a real mutation with optimistic-style invalidation so the
+  // "Mute" / "Unmute" label updates the instant the server confirms.
+  const muteMutation = useMutation({
+    mutationFn: async (nextMuted) => {
+      const r = await fetch(`/api/communities/${commId}/mute`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ muted: nextMuted }),
+      });
+      if (!r.ok) throw new Error("Unable to update notifications");
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
+      invalidateAfter("community");
+    },
+    onError: (e) => Alert.alert("Unable to update", e.message),
+  });
+
   const sendChatMutation = useMutation({
     mutationFn: async (text) => {
       const r = await fetch(`/api/communities/${commId}/chat`, {
@@ -844,28 +863,36 @@ export default function CommunityDetailScreen() {
               );
             })}
 
-            {/* Add reaction */}
+            {/* Add reaction — always a plain "+" so it never mirrors the
+                user's current reaction emoji (which looked like a duplicate
+                of the summary chip, #10). Picker opens on tap. */}
             {isMember && (
               <TouchableOpacity
                 onPress={() =>
                   setReactionTarget(reactionTarget === post.id ? null : post.id)
                 }
+                accessibilityLabel={
+                  post.my_reaction ? "Change your reaction" : "Add a reaction"
+                }
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 3,
-                  paddingHorizontal: 8,
+                  paddingHorizontal: 10,
                   paddingVertical: 4,
                   borderRadius: Radius.pill,
                   borderWidth: 1,
                   borderColor: Colors.border,
                 }}
               >
-                <Text style={{ fontSize: 11 }}>
-                  {post.my_reaction
-                    ? (REACTION_TYPES.find((x) => x.key === post.my_reaction)
-                        ?.emoji ?? "👍")
-                    : "+"}
+                <Text
+                  style={{
+                    fontSize: 14,
+                    lineHeight: 16,
+                    color: Colors.textSecondary,
+                  }}
+                >
+                  +
                 </Text>
               </TouchableOpacity>
             )}
@@ -2128,27 +2155,35 @@ export default function CommunityDetailScreen() {
 
           {isMember && (
             <TouchableOpacity
-              onPress={async () => {
-                try {
-                  const response = await fetch(
-                    `/api/communities/${commId}/mute`,
-                    {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ muted: !community.muted }),
-                    },
-                  );
-                  if (!response.ok)
-                    throw Error("Unable to update notifications");
-                  invalidateAfter("community");
-                } catch (e) {
-                  Alert.alert("Unable to update", e.message);
-                }
+              onPress={() => muteMutation.mutate(!community.muted)}
+              disabled={muteMutation.isPending}
+              accessibilityRole="button"
+              accessibilityLabel={
+                community.muted
+                  ? "Unmute community notifications"
+                  : "Mute community notifications"
+              }
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: Radius.pill,
+                borderWidth: 1,
+                borderColor: community.muted ? Colors.green : Colors.border,
+                backgroundColor: community.muted
+                  ? Colors.greenLight
+                  : Colors.white,
+                opacity: muteMutation.isPending ? 0.6 : 1,
               }}
-              style={{ padding: 10 }}
             >
-              <Text style={{ color: Colors.green }}>
-                {community.muted ? "Unmute" : "Mute"}
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "700",
+                  letterSpacing: 1,
+                  color: community.muted ? Colors.green : Colors.textSecondary,
+                }}
+              >
+                {community.muted ? "MUTED" : "MUTE"}
               </Text>
             </TouchableOpacity>
           )}

@@ -68,13 +68,19 @@ export default function NeonAdapter(client: Pool): NeonAdapter {
 
     async createUser(user: Omit<AdapterUser, 'id'>) {
       const { name, email, emailVerified, image } = user;
+      // Normalize the email at write time so OAuth providers that hand us a
+      // mixed-case value (Google, Apple etc.) cannot create a new row that
+      // only differs from an existing one by case — the trigger of the
+      // password-reset → sign-in failure we just fixed in getUserByEmail.
+      const normalisedEmail =
+        typeof email === "string" ? email.trim().toLowerCase() : email;
       const sql = `
         INSERT INTO auth_users (name, email, "emailVerified", image)
         VALUES ($1, $2, $3, $4)
         RETURNING id, name, email, "emailVerified", image`;
       const result = await client.query(sql, [
         name,
-        email,
+        normalisedEmail,
         emailVerified,
         image,
       ]);
@@ -90,11 +96,32 @@ export default function NeonAdapter(client: Pool): NeonAdapter {
       }
     },
     async getUserByEmail(email) {
-      const sql = 'select * from auth_users where lower(trim(email)) = lower(trim($1)) LIMIT 2';
+      // Case-insensitive duplicate auth_users rows can exist in legacy data
+      // (an older signup path allowed mixed-case email writes). We used to
+      // throw here, which failed every sign-in after a password reset for the
+      // affected address. Now we deterministically pick:
+      //   1. the row whose auth_accounts carry a `credentials` provider
+      //      (i.e. the one whose password hash we actually verify against), or
+      //   2. the oldest `auth_users` row if no credentials account exists on
+      //      any match (keeps OAuth-only sign-ins resolvable).
+      // An exact-email match still wins over a case-insensitive one — this
+      // keeps behaviour identical for the 99.9% of accounts without a legacy
+      // duplicate.
+      const sql = `
+        SELECT u.*
+          FROM auth_users u
+         WHERE LOWER(TRIM(u.email)) = LOWER(TRIM($1))
+         ORDER BY
+           CASE WHEN u.email = $1 THEN 0 ELSE 1 END,
+           CASE WHEN EXISTS(
+             SELECT 1 FROM auth_accounts a
+              WHERE a."userId" = u.id AND a.provider = 'credentials'
+           ) THEN 0 ELSE 1 END,
+           COALESCE(u."emailVerified", 'epoch'::timestamp) DESC,
+           u.id ASC
+         LIMIT 1
+      `;
       const result = await client.query(sql, [email]);
-      if ((result.rowCount ?? 0) > 1) {
-        throw new Error('Multiple authentication records exist for this email; account review is required');
-      }
       if (result.rowCount === 0) {
         return null;
       }

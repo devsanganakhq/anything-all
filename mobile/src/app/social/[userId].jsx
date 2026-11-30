@@ -959,8 +959,15 @@ export default function GolferProfileScreen() {
                   },
                   {
                     key: "connections",
+                    // The connections screen has FRIENDS / REQUESTS / FOLLOWS
+                    // tabs — the chip must count all three relationship kinds,
+                    // not just accepted friendships (otherwise a golfer with
+                    // followers but no friends looked connection-less).
                     label: "Friends & Follows",
-                    count: profile.friend_count ?? 0,
+                    count:
+                      (profile.friend_count ?? 0) +
+                      (profile.follower_count ?? 0) +
+                      (profile.following_count ?? 0),
                     route: { pathname: "/passport/connections", params: { userId: String(targetId), name: firstName } },
                   },
                 ]}

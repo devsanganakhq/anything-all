@@ -208,7 +208,10 @@ export function ReportModal({
             backgroundColor: Colors.white,
             borderTopLeftRadius: Radius.xl,
             borderTopRightRadius: Radius.xl,
-            maxHeight: SHEET_MAX_H,
+            // Explicit height (not just maxHeight) — on Android the inner
+            // ScrollView collapsed to zero because its parent had no height
+            // or flex to grow against, leaving only the header strip (#7).
+            height: SHEET_MAX_H,
             overflow: "hidden",
           }}
         >

@@ -28,6 +28,10 @@ import {
   courseDisplayName,
   formatCourseLocation,
 } from "@/utils/courseDisplayName";
+import {
+  CourseListLogo,
+  resolveCourseLogoUrl,
+} from "@/components/CourseListRow";
 
 const COURSE_TYPE_COLOR = {
   Links: Colors.green,
@@ -83,19 +87,31 @@ export default function PlayedCoursesScreen() {
           ...Shadow.card,
         }}
       >
-        {/* Green tick */}
-        <View
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            backgroundColor: Colors.greenLight,
-            justifyContent: "center",
-            alignItems: "center",
-            flexShrink: 0,
-          }}
-        >
-          <CheckCircle color={Colors.green} size={20} strokeWidth={1.8} />
+        {/* Club logo (HL fallback when no club logo is set) — matches
+            CourseListRow so Played Courses stops showing a bare green tick. */}
+        <View style={{ position: "relative" }}>
+          <CourseListLogo
+            url={resolveCourseLogoUrl(item)}
+            label={item.name || item.club_name}
+            size={44}
+          />
+          <View
+            style={{
+              position: "absolute",
+              right: -2,
+              bottom: -2,
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: Colors.green,
+              borderWidth: 2,
+              borderColor: Colors.white,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <CheckCircle color={Colors.ivory} size={10} strokeWidth={2.5} />
+          </View>
         </View>
 
         <View style={{ flex: 1 }}>
