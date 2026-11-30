@@ -1,9 +1,6 @@
 name: Build Android client-preview APK
 
-on:
-  push:
-    branches: ['dev/heathland-20-requirements-20261110']
-
+# Paused on push while monthly Android build quota is exhausted; run manually when quota resets.
 jobs:
   build_android_preview:
     name: Build Android client-preview APK

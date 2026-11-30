@@ -1,0 +1,14 @@
+name: Build iOS client-simulator
+
+on:
+  push:
+    branches: ['dev/heathland-20-requirements-20261110']
+
+jobs:
+  build_ios_simulator:
+    name: Build iOS client-simulator
+    type: build
+    environment: preview
+    params:
+      platform: ios
+      profile: client-simulator
