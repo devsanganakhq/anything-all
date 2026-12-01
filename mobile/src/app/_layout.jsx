@@ -13,6 +13,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/utils/queryClient";
 import { PostHogAppShell } from "@/utils/PostHogAppShell";
 import { SplashFade } from "@/components/SplashFade";
+import { AppAlertHost } from "@/components/AppAlertHost";
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
@@ -88,6 +89,7 @@ export default function RootLayout() {
               />
             </Stack>
             <AuthModal />
+            <AppAlertHost />
             <SplashFade />
           </PostHogAppShell>
         </GestureHandlerRootView>
