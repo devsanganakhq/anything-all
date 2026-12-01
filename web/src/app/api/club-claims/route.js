@@ -73,7 +73,7 @@ export async function POST(request) {
 
   try {
     const course = await sql(
-      `SELECT id, hl_club_id FROM courses WHERE id = $1 LIMIT 1`,
+      `SELECT id, hl_club_id FROM courses WHERE id = $1 AND COALESCE(is_hidden, false) = false LIMIT 1`,
       [courseId],
     );
     if (!course.length) {

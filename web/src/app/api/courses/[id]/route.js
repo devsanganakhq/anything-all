@@ -24,7 +24,7 @@ export async function GET(request, { params }) {
 
   try {
     const course = await sql`
-      SELECT * FROM courses WHERE id = ${id}
+      SELECT * FROM courses WHERE id = ${id} AND COALESCE(is_hidden, false) = false
     `;
 
     if (course.length === 0) {

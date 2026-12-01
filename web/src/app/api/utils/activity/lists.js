@@ -24,13 +24,13 @@ export function listService(sql) {
   async function collections(userId = null) {
     return sql(
       `SELECT l.*,
-   (SELECT COUNT(*)::int FROM curated_list_courses WHERE list_id=l.id AND counts_for_completion) AS total,
-   (SELECT COUNT(*)::int FROM curated_list_courses lc JOIN played_courses pc ON pc.course_id=lc.course_id AND pc.user_id=$1 WHERE lc.list_id=l.id AND lc.counts_for_completion) AS played,
+   (SELECT COUNT(*)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS total,
+   (SELECT COUNT(*)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id JOIN played_courses pc ON pc.course_id=lc.course_id AND pc.user_id=$1 WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS played,
    (SELECT AVG(rating) FROM list_reviews WHERE list_id=l.id AND hidden_at IS NULL) AS rating,
-   (SELECT COUNT(DISTINCT pc.user_id)::int FROM curated_list_courses lc JOIN played_courses pc ON pc.course_id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion) AS started,
-   (SELECT COUNT(*)::int FROM (SELECT pc.user_id FROM curated_list_courses lc JOIN played_courses pc ON pc.course_id=lc.course_id
-     WHERE lc.list_id=l.id AND lc.counts_for_completion GROUP BY pc.user_id
-     HAVING COUNT(*)=(SELECT COUNT(*) FROM curated_list_courses WHERE list_id=l.id AND counts_for_completion)) complete) AS completed
+   (SELECT COUNT(DISTINCT pc.user_id)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id JOIN played_courses pc ON pc.course_id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS started,
+   (SELECT COUNT(*)::int FROM (SELECT pc.user_id FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id JOIN played_courses pc ON pc.course_id=lc.course_id
+     WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false) GROUP BY pc.user_id
+     HAVING COUNT(*)=(SELECT COUNT(*) FROM curated_list_courses lc2 LEFT JOIN courses c2 ON c2.id=lc2.course_id WHERE lc2.list_id=l.id AND lc2.counts_for_completion AND (c2.id IS NULL OR COALESCE(c2.is_hidden,false)=false))) complete) AS completed
    FROM curated_lists l WHERE l.is_published ORDER BY started DESC,l.display_order,l.id`,
       [userId],
     );
@@ -47,7 +47,7 @@ export function listService(sql) {
    lc.counts_for_completion,lc.source_metadata,p.id IS NOT NULL AS user_played,
    w.id IS NOT NULL AND p.id IS NULL AS user_wishlisted FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id
    LEFT JOIN played_courses p ON p.course_id=lc.course_id AND p.user_id=$2
-   LEFT JOIN wishlist w ON w.course_id=lc.course_id AND w.user_id=$2 WHERE lc.list_id=$1 ORDER BY lc.position`,
+   LEFT JOIN wishlist w ON w.course_id=lc.course_id AND w.user_id=$2 WHERE lc.list_id=$1 AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false) ORDER BY lc.position`,
       [id, userId],
     );
     const reviews = await sql(

@@ -220,3 +220,43 @@ test("feed posts removed by moderation (deleted_at IS NOT NULL) are hidden from 
   });
   expect(removedRes.status).toBe(404);
 });
+
+test("hidden courses (is_hidden = true) are excluded from list, detail, collections, and club claims", async () => {
+  const { GET: getCoursesList } = await import("@/app/api/courses/list/route");
+  const { GET: getCourseDetail } = await import("@/app/api/courses/[id]/route");
+  const { GET: getCollections } = await import("@/app/api/rankings/collections/route");
+  const { POST: postClaim } = await import("@/app/api/club-claims/route");
+
+  const ins = await state.db.query(
+    `INSERT INTO courses (id, name, club_name, country, community_rating, played_count, is_hidden)
+     VALUES (2, 'Secret Links', 'Hidden Club', 'Scotland', 4.9, 50, true) RETURNING id`,
+  );
+  const hiddenId = ins.rows[0].id;
+
+  const listRes = await getCoursesList(req("courses/list?q=Secret", null, "GET"));
+  expect(listRes.status).toBe(200);
+  const listRows = await listRes.json();
+  expect(listRows.map((c) => c.id)).not.toContain(hiddenId);
+
+  const detailRes = await getCourseDetail(req(`courses/${hiddenId}`, null, "GET"), {
+    params: { id: String(hiddenId) },
+  });
+  expect(detailRes.status).toBe(404);
+
+  const colRes = await getCollections(req("rankings/collections", null, "GET"));
+  expect(colRes.status).toBe(200);
+  const colData = await colRes.json();
+  const allColIds = (colData.collections || [])
+    .filter((c) => !c.is_destinations)
+    .flatMap((c) => (c.courses || []).map((x) => x.id));
+  expect(allColIds).not.toContain(hiddenId);
+
+  const claimRes = await postClaim(
+    req("club-claims", {
+      courseId: hiddenId,
+      contactName: "Test",
+      contactEmail: "test@example.test",
+    }),
+  );
+  expect(claimRes.status).toBe(404);
+});
