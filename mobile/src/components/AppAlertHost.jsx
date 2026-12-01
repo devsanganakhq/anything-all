@@ -203,7 +203,11 @@ export function AppAlertHost() {
     activePresenter = present;
     try {
       Alert.alert = (title, message, buttons, options) => {
-        present({ title, message, buttons, options });
+        // Go through activePresenter so a dialog opened from inside a button
+        // handler (Post Options -> Report / Delete) is seen by
+        // dismissWithAction's interceptor. Calling present() directly made it
+        // think nothing replaced the menu, so it closed the new dialog too.
+        (activePresenter || present)({ title, message, buttons, options });
       };
     } catch {
       // If Alert.alert is non-writable in an exotic runtime, fail silently.

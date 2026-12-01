@@ -407,7 +407,13 @@ export function CoursePhotoCarousel({
         getLiked={getLiked}
         getLikeCount={getLikeCount}
         onLike={handleLike}
-        onReport={openReport}
+        onReport={(photoId) => {
+          // The report sheet is its own Modal. A second Modal cannot open on
+          // top of the full-screen gallery (iOS ignores it, Android hides it
+          // behind), so close the gallery first, then show the sheet.
+          setGalleryOpen(false);
+          setTimeout(() => openReport(photoId), 400);
+        }}
       />
 
       {/* ── Report reason picker ──────────────────────────────────────────── */}
