@@ -10,7 +10,7 @@ import { createNotification } from "@/app/api/utils/createNotification";
 export async function POST(request, { params }) {
   let userId;
   try {
-    userId = await getSessionUserId();
+    userId = await getSessionUserId(request);
   } catch {
     return Response.json({ error: "Not authenticated" }, { status: 401 });
   }
@@ -27,7 +27,7 @@ export async function POST(request, { params }) {
 
   try {
     const post = await sql(
-      `SELECT id, user_id, community_id FROM community_posts WHERE id=$1`,
+      `SELECT id, user_id, community_id FROM community_posts WHERE id=$1 AND is_deleted=false`,
       [postId],
     );
     if (!post.length)

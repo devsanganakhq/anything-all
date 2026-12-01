@@ -72,6 +72,8 @@ beforeAll(async () => {
       "",
     ),
   );
+  await state.db.exec(readFileSync("migrations/20261017_activity.sql", "utf8"));
+  await state.db.exec(readFileSync("migrations/20261129_review_rounds.sql", "utf8"));
   await state.db.exec(
     "INSERT INTO users(id,email,password,first_name,last_name) VALUES(1,'one@example.test','x','One','Golfer'),(2,'two@example.test','x','Two','Golfer');" +
       "INSERT INTO courses(id,name,club_name,country) VALUES(1,'North','Club One','England');",
@@ -189,4 +191,32 @@ test("admin_audit_log is append-only (self-delete must not UPDATE or DELETE it)"
   await expect(
     state.db.query(`UPDATE admin_audit_log SET target_user_id = NULL WHERE target_user_id = 1`),
   ).rejects.toThrow(/append-only/);
+});
+
+test("feed posts removed by moderation (deleted_at IS NOT NULL) are hidden from feed and post detail", async () => {
+  const { GET: getFeed } = await import("@/app/api/feed/route");
+  const { GET: getPost } = await import("@/app/api/feed/[postId]/route");
+
+  const kept = await state.db.query(
+    `INSERT INTO feed_posts (author_id, post_type, caption, is_private)
+     VALUES (1, 'played_course', 'Active post stays visible', false) RETURNING id`,
+  );
+  const removed = await state.db.query(
+    `INSERT INTO feed_posts (author_id, post_type, caption, is_private, deleted_at, removal_reason)
+     VALUES (1, 'played_course', 'Removed post must disappear', false, NOW(), 'spam') RETURNING id`,
+  );
+  const keptId = kept.rows[0].id;
+  const removedId = removed.rows[0].id;
+
+  const feedRes = await getFeed(req("feed?filter=all", null, "GET"));
+  expect(feedRes.status).toBe(200);
+  const feedData = await feedRes.json();
+  const ids = (feedData.posts || []).map((p) => p.id);
+  expect(ids).toContain(keptId);
+  expect(ids).not.toContain(removedId);
+
+  const removedRes = await getPost(req(`feed/${removedId}`, null, "GET"), {
+    params: { postId: String(removedId) },
+  });
+  expect(removedRes.status).toBe(404);
 });

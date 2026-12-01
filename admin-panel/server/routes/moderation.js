@@ -321,16 +321,33 @@ export function createModerationRoutes({ sql }) {
     await sql.transaction(async (tx) => {
       const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
       if (action === "remove" && report.post_id) {
-        await tx(`UPDATE community_posts SET is_deleted = true, updated_at = NOW() WHERE id = $1`, [
-          report.post_id,
-        ]);
+        const updated = await tx(
+          `UPDATE community_posts
+           SET is_deleted = true, updated_at = NOW()
+           WHERE id = $1 AND is_deleted = false
+           RETURNING community_id`,
+          [report.post_id],
+        );
+        if (updated.length && updated[0].community_id) {
+          await tx(
+            `UPDATE communities SET post_count = GREATEST(0, COALESCE(post_count, 0) - 1) WHERE id = $1`,
+            [updated[0].community_id],
+          );
+        }
+        await tx(
+          `UPDATE community_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE post_id = $4 AND status = 'open'`,
+          [nextStatus, admin.id, note, report.post_id],
+        );
+      } else {
+        await tx(
+          `UPDATE community_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE id = $4`,
+          [nextStatus, admin.id, note, reportId],
+        );
       }
-      await tx(
-        `UPDATE community_reports
-         SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
-         WHERE id = $4`,
-        [nextStatus, admin.id, note, reportId],
-      );
       await writeAuditLog(tx, {
         admin,
         action:
@@ -375,6 +392,14 @@ export function createModerationRoutes({ sql }) {
         await tx(
           `UPDATE course_reviews SET deleted_at = COALESCE(deleted_at, NOW()), updated_at = NOW() WHERE id = $1`,
           [report.review_id],
+        );
+        await tx(
+          `UPDATE feed_posts
+           SET deleted_at = COALESCE(deleted_at, NOW()),
+               removed_by_admin_id = $1,
+               removal_reason = $2
+           WHERE metadata->>'course_review_id' = $3::text`,
+          [admin.id, note || report.reason, String(report.review_id)],
         );
         await tx(
           `UPDATE courses

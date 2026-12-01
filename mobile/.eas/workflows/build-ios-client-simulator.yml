@@ -1,9 +1,6 @@
 name: Build iOS client-simulator
 
-on:
-  push:
-    branches: ['dev/heathland-20-requirements-20261110']
-
+# Paused on push after simulator build succeeded so backend/admin pushes don't burn iOS build quota.
 jobs:
   build_ios_simulator:
     name: Build iOS client-simulator

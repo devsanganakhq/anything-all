@@ -289,6 +289,9 @@ CREATE TABLE IF NOT EXISTS feed_posts (
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   is_private BOOLEAN NOT NULL DEFAULT false,
   is_sponsored BOOLEAN NOT NULL DEFAULT false,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ
 );
