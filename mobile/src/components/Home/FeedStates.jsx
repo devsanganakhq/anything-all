@@ -3,66 +3,9 @@ import { View, Text, TouchableOpacity, Animated } from "react-native";
 import { Colors, Radius, Shadow } from "@/constants/theme";
 
 export function EmptyState({ filter, router }) {
-  if (filter === "clubs") {
-    return (
-      <View
-        style={{
-          flex: 1,
-          alignItems: "center",
-          paddingTop: 64,
-          paddingHorizontal: 32,
-        }}
-      >
-        <Text style={{ fontSize: 52, marginBottom: 18 }}>🏌️</Text>
-        <Text
-          style={{
-            fontSize: 22,
-            fontWeight: "300",
-            fontStyle: "italic",
-            color: Colors.textPrimary,
-            textAlign: "center",
-            marginBottom: 8,
-          }}
-        >
-          Clubs are coming soon
-        </Text>
-        <Text
-          style={{
-            fontSize: 14,
-            color: Colors.textSecondary,
-            textAlign: "center",
-            lineHeight: 22,
-            marginBottom: 30,
-          }}
-        >
-          Club updates will appear here soon. In the meantime, explore other
-          courses to keep your feed growing.
-        </Text>
-        <TouchableOpacity
-          onPress={() => router.push("/(tabs)/explore")}
-          style={{
-            backgroundColor: Colors.green,
-            paddingHorizontal: 30,
-            paddingVertical: 14,
-            borderRadius: Radius.pill,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 10,
-              fontWeight: "800",
-              letterSpacing: 1.5,
-              color: Colors.ivory,
-            }}
-          >
-            EXPLORE OTHER COURSES
-          </Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
   const msgs = {
+    clubs:
+      "Activity from friends and public golfers at your home and away clubs appears here. Add your clubs on your profile.",
     friends:
       "Add friends to see their rounds, reviews and activity here.",
     communities:

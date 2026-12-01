@@ -78,7 +78,7 @@ export function formatRankMetric(item) {
   return { position: Number(item.position), metric };
 }
 
-export function CourseListRow({ item, onPress, showRating = false, badge }) {
+export function CourseListRow({ item, onPress, showRating = false, badge, namesOnly = false }) {
   const rank = formatRankMetric(item);
   const { title, subtitle } = courseDisplayName(item);
   const location =
@@ -159,7 +159,7 @@ export function CourseListRow({ item, onPress, showRating = false, badge }) {
             {subtitle}
           </Text>
         ) : null}
-        {location ? (
+        {location && !namesOnly ? (
           <Text
             style={{
               fontSize: 13,
@@ -171,17 +171,19 @@ export function CourseListRow({ item, onPress, showRating = false, badge }) {
             {location}
           </Text>
         ) : null}
-        <Text
-          style={{
-            fontSize: 12,
-            fontWeight: "600",
-            color: Colors.textMuted,
-            marginTop: 3,
-          }}
-          numberOfLines={2}
-        >
-          {holesPar}
-        </Text>
+        {namesOnly ? null : (
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: "600",
+              color: Colors.textMuted,
+              marginTop: 3,
+            }}
+            numberOfLines={2}
+          >
+            {holesPar}
+          </Text>
+        )}
         {badge ? (
           <View
             style={{

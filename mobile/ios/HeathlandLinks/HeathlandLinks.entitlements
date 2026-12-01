@@ -5,6 +5,6 @@
 	<key>aps-environment</key>
 	<string>development</string>
 	<key>com.apple.developer.associated-domains</key>
-	<array><string>applinks:anything-all.vercel.app</string></array>
+	<array><string>applinks:anything-all.vercel.app</string><string>applinks:anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app</string></array>
 </dict>
 </plist>

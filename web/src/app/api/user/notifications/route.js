@@ -26,6 +26,7 @@ export async function GET(request) {
           n.community_post_id,
           n.message,
           n.target_path,
+          n.cta_label,
           af.course_id AS activity_course_id,
           a.slug AS achievement_slug,
           (SELECT f.id FROM feed_posts f WHERE f.author_id=af.user_id
@@ -35,7 +36,13 @@ export async function GET(request) {
           COUNT(*) FILTER (WHERE n.read_at IS NULL) OVER()::int AS unread_total,
 
           -- From user (safe — no email)
-          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer')  AS from_user_name,
+          -- System messages have no sender name (the app shows Heathland Links).
+          -- Other types keep a person fallback, even if that account was deleted.
+          CASE WHEN n.from_user_id IS NULL
+                 AND (n.notification_type LIKE 'report\\_%' OR n.notification_type = 'list_review_reminder')
+               THEN NULL
+               ELSE COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer')
+          END AS from_user_name,
           u.profile_photo_url                  AS from_user_photo,
 
           -- Community name (if any)

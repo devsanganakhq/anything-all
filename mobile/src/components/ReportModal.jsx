@@ -453,7 +453,7 @@ export function ReportModal({
                       color: Colors.ivory,
                     }}
                   >
-                    SUBMIT
+                    {reportType === "app_issue" ? "REPORT" : "SUBMIT"}
                   </Text>
                 )}
               </TouchableOpacity>

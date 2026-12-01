@@ -93,13 +93,11 @@ export default function HomeScreen() {
     queryFn: ({ pageParam }) => fetchFeedPage({ pageParam, filter }),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
-    enabled: filter !== "clubs",
   });
 
   const posts = useMemo(
-    () =>
-      filter === "clubs" ? [] : (data?.pages.flatMap((p) => p.posts) ?? []),
-    [data, filter],
+    () => data?.pages.flatMap((p) => p.posts) ?? [],
+    [data],
   );
 
   // ── Reaction picker animation ────────────────────────────────────────────
@@ -308,9 +306,6 @@ export default function HomeScreen() {
     );
 
   const ListEmpty = () => {
-    if (filter === "clubs") {
-      return <EmptyState filter={filter} router={router} />;
-    }
     if (isLoading) return <LoadingState />;
     if (isError) return <ErrorState onRetry={refetch} />;
     return <EmptyState filter={filter} router={router} />;

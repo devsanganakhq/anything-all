@@ -182,6 +182,14 @@ export function activityService(sql) {
           );
     const metadataKey = kind === "review" ? "course_review_id" : "round_id";
     const textField = kind === "review" ? "review_text" : "comments";
+    const awardedBefore = new Set(
+      (
+        await query(
+          "SELECT list_id FROM list_completion_awards WHERE user_id=$1 AND active",
+          [userId],
+        )
+      ).map((row) => row.list_id),
+    );
     let results;
     try {
       results = await sql.transaction([
@@ -332,31 +340,37 @@ export function activityService(sql) {
         "You can review this course again 30 days after your latest remaining review",
         409,
       );
-    // #9 Part 2 — surface lists that this action just completed, so the
-    // mobile client can show a "Do it now / Do it later" prompt pointing at
-    // /lists/<id>/reviews. We only return awards freshly created (not
-    // re-activated) in the same second as this transaction AND that include
-    // this course as a completion-counting entry.
+    // #9 — lists this save has just completed and that still need a review:
+    // the app prompts straight away, and a reminder stays under notifications.
     let completedLists = [];
     try {
-      completedLists = await query(
-        `SELECT l.id, l.title
-           FROM list_completion_awards a
-           JOIN curated_lists l ON l.id = a.list_id
-          WHERE a.user_id = $1
-            AND a.active = TRUE
-            AND a.created_at > NOW() - INTERVAL '5 seconds'
-            AND EXISTS (
-              SELECT 1 FROM curated_list_courses lc
-               WHERE lc.list_id = l.id
-                 AND lc.course_id = $2
-                 AND lc.counts_for_completion
-            )
-          ORDER BY l.title`,
-        [userId, courseId],
-      );
-    } catch {
-      /* Completion detection is best-effort; never fail the save over it. */
+      completedLists = (
+        await query(
+          `SELECT l.id, l.title
+             FROM list_completion_awards a
+             JOIN curated_lists l ON l.id = a.list_id
+            WHERE a.user_id = $1 AND a.active AND l.is_published
+              AND NOT EXISTS (SELECT 1 FROM list_reviews r
+                               WHERE r.user_id = $1 AND r.list_id = l.id)
+            ORDER BY l.title`,
+          [userId],
+        )
+      ).filter((list) => !awardedBefore.has(list.id));
+      for (const list of completedLists)
+        await query(
+          `INSERT INTO notifications(user_id,notification_type,message,target_path,event_key)
+           VALUES($1,'list_review_reminder',$2,$3,$4)
+           ON CONFLICT(user_id,event_key) DO NOTHING`,
+          [
+            userId,
+            `You completed "${list.title}". Leave a review of the list for other golfers to see.`,
+            `/lists/${list.id}`,
+            `list-review:${list.id}`,
+          ],
+        );
+    } catch (error) {
+      // The activity is already saved; never fail it over the prompt.
+      console.error("List completion prompt failed", { code: error.code });
     }
     return { ...saved, completedLists };
   }

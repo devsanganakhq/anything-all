@@ -203,7 +203,7 @@ export default function MarkPlayedScreen() {
       return result;
     },
     onSuccess: (result) => {
-      invalidateAfter("activity", ...(isList ? ["listReview"] : []));
+      invalidateAfter("activity", "notifications", ...(isList ? ["listReview"] : []));
       // #9 (Part 2) — if this save completed the final unplayed course of a
       // curated list, prompt the golfer to write the list-level review right
       // away ("Do it now") or dismiss ("Do it later").
@@ -232,7 +232,8 @@ export default function MarkPlayedScreen() {
                   pathname: "/activity/mark-played",
                   params: {
                     listId: String(firstList.id),
-                    listTitle: firstList.title,
+                    courseName: firstList.title,
+                    mode: "review",
                   },
                 }),
             },

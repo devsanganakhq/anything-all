@@ -271,6 +271,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   feed_post_id INTEGER,
   community_post_id INTEGER,
   message TEXT,
+  cta_label TEXT,
   read_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -116,10 +116,8 @@ export default function ListDetail() {
                         marginTop: 4,
                       }}
                     >
-                      Based on {data.rating_count ?? data.completed ?? 0}{" "}
-                      {(data.rating_count ?? data.completed ?? 0) === 1
-                        ? "review"
-                        : "reviews"}
+                      Based on {data.reviewCount}{" "}
+                      {data.reviewCount === 1 ? "review" : "reviews"}
                     </Text>
                   </View>
                 </View>
@@ -140,6 +138,7 @@ export default function ListDetail() {
                   <CourseListRow
                     item={c}
                     badge={c.user_played ? "✓ PLAYED" : null}
+                    namesOnly
                     onPress={() => router.push(`/course/${c.id}`)}
                   />
                 ) : (
