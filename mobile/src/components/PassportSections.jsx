@@ -17,6 +17,7 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
@@ -225,10 +226,11 @@ function InlinePreview({ kind, label, count, userId, isOwn }) {
  *   Course, Club, Location, Country.  (#24)
  */
 function MetaLine({ label, value }) {
+  const { fontScale } = useWindowDimensions();
   if (!value) return null;
   return (
     <View style={{ flexDirection: "row", marginTop: 2 }}>
-      <Text style={{ width: 68, fontSize: 11, color: Colors.textMuted, fontWeight: "600" }}>
+      <Text style={{ width: 68 * Math.min(Math.max(fontScale, 1), 1.8), fontSize: 11, color: Colors.textMuted, fontWeight: "600" }}>
         {label}
       </Text>
       <Text
@@ -319,7 +321,7 @@ function PassportRow({ kind, item, isOwn, last }) {
             ) : null}
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 3, flexWrap: "wrap" }}>
               {isReview ? <RatingStars rating={item.rating} size={11} /> : null}
-              <Text numberOfLines={1} style={{ color: Colors.textMuted, fontSize: 12, flexShrink: 1 }}>
+              <Text numberOfLines={2} style={{ color: Colors.textMuted, fontSize: 12, flexShrink: 1 }}>
                 {[formatDate(item.date_played), item.country].filter(Boolean).join(" · ")}
               </Text>
               {isRound && item.review_id ? (

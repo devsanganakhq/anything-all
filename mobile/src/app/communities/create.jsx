@@ -241,7 +241,7 @@ export default function CreateCommunityScreen() {
         {/* Description */}
         <FieldLabel>DESCRIPTION</FieldLabel>
         <TextInput
-          style={[inputStyle, { height: 100, textAlignVertical: "top" }]}
+          style={[inputStyle, { minHeight: 100, textAlignVertical: "top" }]}
           placeholder="Describe what your community is about and who it's for."
           placeholderTextColor={Colors.textMuted}
           value={description}

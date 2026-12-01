@@ -147,7 +147,7 @@ export default function CommunitiesScreen() {
         activeOpacity={0.9}
       >
         {/* Cover image + gradient */}
-        <View style={{ height: 130, backgroundColor: Colors.green }}>
+        <View style={{ minHeight: 130, backgroundColor: Colors.green }}>
           {c.cover_photo_url ? (
             <Image
               source={{ uri: c.cover_photo_url }}
@@ -172,7 +172,7 @@ export default function CommunitiesScreen() {
               bottom: 0,
               left: 0,
               right: 0,
-              height: 80,
+              height: "75%",
               background: undefined,
               backgroundColor: "transparent",
             }}
@@ -213,7 +213,7 @@ export default function CommunitiesScreen() {
                     color: Colors.ivory,
                     lineHeight: 20,
                   }}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {c.name}
                 </Text>

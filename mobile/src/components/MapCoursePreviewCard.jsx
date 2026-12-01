@@ -279,7 +279,7 @@ export function MapCoursePreviewCard({
                 fontSize: 11.5,
                 color: Colors.textSecondary,
               }}
-              numberOfLines={1}
+              numberOfLines={2}
               ellipsizeMode="tail"
             >
               {subtitleParts.join(" · ") || "View club details"}
@@ -337,7 +337,7 @@ export function MapCoursePreviewCard({
                 accessibilityRole="button"
                 style={{
                   paddingHorizontal: 13,
-                  height: 30,
+                  minHeight: 30,
                   borderRadius: Radius.pill,
                   backgroundColor: Colors.green,
                   flexDirection: "row",

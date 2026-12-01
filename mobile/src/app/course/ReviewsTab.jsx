@@ -127,7 +127,7 @@ export function ReviewsTab({
                   }}
                 >
                   <Text
-                    numberOfLines={1}
+                    numberOfLines={2}
                     style={{
                       flex: 1,
                       color: Colors.textPrimary,

@@ -107,7 +107,7 @@ export default function PassportConnections() {
           <ChevronLeft color={Colors.green} size={20} strokeWidth={1.8} />
         </TouchableOpacity>
         <Text
-          numberOfLines={1}
+          numberOfLines={2}
           style={{ flex: 1, fontSize: 18, fontWeight: "700", color: Colors.textPrimary }}
         >
           {name ? `${name}'s friends & follows` : "Friends & follows"}
@@ -197,11 +197,11 @@ export default function PassportConnections() {
               >
                 <UserAvatar uri={item.avatar} name={item.name} size={40} />
                 <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: Colors.textPrimary }}>
+                  <Text numberOfLines={2} style={{ fontSize: 14, fontWeight: "600", color: Colors.textPrimary }}>
                     {item.name || "Golfer"}
                   </Text>
                   {item.home_club ? (
-                    <Text numberOfLines={1} style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 1 }}>
+                    <Text numberOfLines={2} style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 1 }}>
                       {item.home_club}
                     </Text>
                   ) : null}

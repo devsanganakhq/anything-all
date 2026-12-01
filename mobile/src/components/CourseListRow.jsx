@@ -4,7 +4,7 @@
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
-import { Colors, Radius, Shadow } from "@/constants/theme";
+import { Colors, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/theme";
 import {
   courseDisplayName,
   formatCourseHolesPar,
@@ -78,7 +78,7 @@ export function formatRankMetric(item) {
   return { position: Number(item.position), metric };
 }
 
-export function CourseListRow({ item, onPress, showRating = false }) {
+export function CourseListRow({ item, onPress, showRating = false, badge }) {
   const rank = formatRankMetric(item);
   const { title, subtitle } = courseDisplayName(item);
   const location =
@@ -122,6 +122,7 @@ export function CourseListRow({ item, onPress, showRating = false }) {
             }}
           >
             <Text
+              maxFontSizeMultiplier={TIGHT_FONT_SCALE}
               style={{
                 fontSize: 9,
                 fontWeight: "800",
@@ -153,7 +154,7 @@ export function CourseListRow({ item, onPress, showRating = false }) {
               color: Colors.textSecondary,
               marginTop: 2,
             }}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {subtitle}
           </Text>
@@ -165,7 +166,7 @@ export function CourseListRow({ item, onPress, showRating = false }) {
               color: Colors.textSecondary,
               marginTop: 3,
             }}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {location}
           </Text>
@@ -177,10 +178,33 @@ export function CourseListRow({ item, onPress, showRating = false }) {
             color: Colors.textMuted,
             marginTop: 3,
           }}
-          numberOfLines={1}
+          numberOfLines={2}
         >
           {holesPar}
         </Text>
+        {badge ? (
+          <View
+            style={{
+              alignSelf: "flex-start",
+              backgroundColor: Colors.green,
+              borderRadius: 999,
+              paddingHorizontal: 8,
+              paddingVertical: 2,
+              marginTop: 5,
+            }}
+          >
+            <Text
+              style={{
+                color: Colors.ivory,
+                fontSize: 10,
+                fontWeight: "700",
+                letterSpacing: 0.4,
+              }}
+            >
+              {badge}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {rank ? (

@@ -89,10 +89,10 @@ export function ClusterCoursePicker({ courses, onSelect, onClose }) {
                   }}
                 />
                 <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: Colors.textPrimary }}>
+                  <Text numberOfLines={2} style={{ fontSize: 14, fontWeight: "600", color: Colors.textPrimary }}>
                     {club && subtitle ? subtitle : title}
                   </Text>
-                  <Text numberOfLines={1} style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 1 }}>
+                  <Text numberOfLines={2} style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 1 }}>
                     {course.user_played ? "Played" : course.user_wishlisted ? "On your wish list" : [course.city, course.country].filter(Boolean).join(", ")}
                   </Text>
                 </View>

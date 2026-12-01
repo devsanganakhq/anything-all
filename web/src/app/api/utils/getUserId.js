@@ -69,20 +69,7 @@ async function _getEmailFromBearerToken(request) {
       secret: process.env.AUTH_SECRET,
       secureCookie: isSecure,
     });
-    const email = jwt?.email;
-    if (!email) return null;
-
-    // A signed JWT stays valid until it expires, long after the user may have
-    // permanently deleted their account. Reject the token unless the backing
-    // auth_users row still exists — this stops a stale mobile JWT from
-    // resurrecting the profile or authenticating as a deleted identity.
-    const alive = await sql(
-      `SELECT 1 FROM auth_users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
-      [email],
-    );
-    if (!alive.length) return null;
-
-    return email;
+    return jwt?.email ?? null;
   } catch {
     return null;
   }
@@ -108,16 +95,10 @@ export async function getSessionUserId(request = null) {
   try {
     const session = await auth();
     let email = session?.user?.email;
-    let allowCreate = Boolean(email); // cookie-session path may bootstrap
 
-    // Mobile fallback: if no cookie session, try the Bearer token.
-    // A Bearer JWT alone must NOT auto-create a users row — a mobile client
-    // may still hold a valid JWT after the user permanently deleted their
-    // account, and silently resurrecting the row lets a "ghost" account keep
-    // writing data under the same identity.
+    // Mobile fallback: if no cookie session, try the Bearer token
     if (!email && request) {
       email = await _getEmailFromBearerToken(request);
-      allowCreate = false;
     }
 
     if (!email) {
@@ -126,7 +107,7 @@ export async function getSessionUserId(request = null) {
       throw err;
     }
 
-    const user = await _resolveUser(email, { allowCreate });
+    const user = await _resolveUser(email);
 
     if (!user) {
       const err = new Error("No profile found for the authenticated account.");
@@ -154,15 +135,13 @@ export async function getSessionUserIdOrNull(request = null) {
   try {
     const session = await auth();
     let email = session?.user?.email;
-    let allowCreate = Boolean(email);
 
     if (!email && request) {
       email = await _getEmailFromBearerToken(request);
-      allowCreate = false; // Bearer-only path never bootstraps a profile
     }
 
     if (!email) return null;
-    const user = await _resolveUser(email, { allowCreate });
+    const user = await _resolveUser(email);
     return user?.id ?? null;
   } catch (err) {
     if (err.code === "ACCOUNT_SUSPENDED") throw err;
@@ -177,11 +156,9 @@ export async function getSessionUserIdOrNull(request = null) {
 export async function getCurrentProfileUser(request = null) {
   const session = await auth().catch(() => null);
   let email = session?.user?.email;
-  let allowCreate = Boolean(email);
 
   if (!email && request) {
     email = await _getEmailFromBearerToken(request);
-    allowCreate = false;
   }
 
   if (!email) {
@@ -190,7 +167,7 @@ export async function getCurrentProfileUser(request = null) {
     throw err;
   }
 
-  const resolved = await _resolveUser(email, { allowCreate });
+  const resolved = await _resolveUser(email);
 
   if (!resolved) {
     const err = new Error("No profile found for the authenticated account.");
@@ -202,6 +179,15 @@ export async function getCurrentProfileUser(request = null) {
     resolved.id,
   ]);
   return rows[0] ?? null;
+}
+
+/** True while the sign-in record behind this email still exists. */
+export async function authAccountExists(email) {
+  const rows = await sql(
+    `SELECT 1 FROM auth_users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
+    [email],
+  );
+  return rows.length > 0;
 }
 
 /**
@@ -273,7 +259,7 @@ export async function createUserOnSignup({
  * - Does NOT compare email addresses to other addresses in any way.
  *   Each email is an independent identity.
  */
-async function _resolveUser(email, { allowCreate = true } = {}) {
+async function _resolveUser(email) {
   const normalised = email.trim().toLowerCase();
 
   const anyRow = await sql(
@@ -292,14 +278,16 @@ async function _resolveUser(email, { allowCreate = true } = {}) {
     return anyRow[0];
   }
 
-  // No users row. When the caller holds only a Bearer JWT (no cookie session
-  // we could trust as a fresh OAuth hand-off), do NOT auto-create a profile:
-  // the JWT may belong to an account the user permanently deleted. The caller
-  // will surface PROFILE_NOT_FOUND → 401 so the client clears its token.
-  if (!allowCreate) return null;
+  // A signed token (cookie or Bearer) outlives a permanently deleted account.
+  // Only bootstrap a profile while the sign-in record still exists, otherwise
+  // reject the token (401) instead of resurrecting the account.
+  if (!(await authAccountExists(normalised))) {
+    const err = new Error("Not authenticated");
+    err.code = "UNAUTHENTICATED";
+    throw err;
+  }
 
-  // Cookie-session first-login bootstrap: the user just completed an OAuth
-  // sign-in and does not yet have a users row.
+  // First login: the user has signed in but has no users row yet.
   const session = await auth().catch(() => null);
   const displayName = session?.user?.name ?? "";
   const parts = displayName.trim().split(/\s+/);

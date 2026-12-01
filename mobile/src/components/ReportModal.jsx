@@ -386,7 +386,7 @@ export function ReportModal({
                   />
                   <FieldLabel>Notes (optional)</FieldLabel>
                   <TextInput
-                    style={[inputStyle, { height: 100, textAlignVertical: "top" }]}
+                    style={[inputStyle, { minHeight: 100, textAlignVertical: "top" }]}
                     value={form.description}
                     onChangeText={(v) => setField("description", v)}
                     multiline
@@ -407,7 +407,7 @@ export function ReportModal({
                   />
                   <FieldLabel required>Describe the issue</FieldLabel>
                   <TextInput
-                    style={[inputStyle, { height: 140, textAlignVertical: "top" }]}
+                    style={[inputStyle, { minHeight: 140, textAlignVertical: "top" }]}
                     value={form.description}
                     onChangeText={(v) => setField("description", v)}
                     multiline

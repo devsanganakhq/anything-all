@@ -52,7 +52,7 @@ export function ExpandableAvatar({ uri, name, ...avatarProps }) {
             <ZoomablePhoto uri={uri} width={width} height={height} />
             {name ? (
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 style={{
                   position: "absolute",
                   bottom: insets.bottom + 24,

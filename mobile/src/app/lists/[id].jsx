@@ -137,36 +137,11 @@ export default function ListDetail() {
             {data.courses.map((c) => (
               <View key={c.entry_id || c.id}>
                 {c.id ? (
-                  <View style={{ position: "relative" }}>
-                    <CourseListRow
-                      item={c}
-                      onPress={() => router.push(`/course/${c.id}`)}
-                    />
-                    {c.user_played ? (
-                      <View
-                        style={{
-                          position: "absolute",
-                          top: 10,
-                          right: 10,
-                          backgroundColor: Colors.green,
-                          borderRadius: 999,
-                          paddingHorizontal: 8,
-                          paddingVertical: 2,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            color: Colors.ivory,
-                            fontSize: 10,
-                            fontWeight: "700",
-                            letterSpacing: 0.4,
-                          }}
-                        >
-                          ✓ PLAYED
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
+                  <CourseListRow
+                    item={c}
+                    badge={c.user_played ? "✓ PLAYED" : null}
+                    onPress={() => router.push(`/course/${c.id}`)}
+                  />
                 ) : (
                   <Text
                     style={{

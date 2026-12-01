@@ -106,9 +106,7 @@ export function BottomActionBar({
               letterSpacing: 1.2,
               color: Colors.ivory,
             }}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            numberOfLines={2}
           >
             REVIEW COURSE
           </Text>
@@ -119,8 +117,8 @@ export function BottomActionBar({
           onPress={() => handleMarkPlayed("round")}
           style={{ flex: 1, backgroundColor: Colors.success, paddingVertical: 14, borderRadius: 8, alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 10, fontWeight: "700", color: Colors.ivory, letterSpacing: 1 }}
-            numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          <Text style={{ fontSize: 10, fontWeight: "700", color: Colors.ivory, letterSpacing: 1, textAlign: "center" }}
+            numberOfLines={2}>
             RECORD ROUND
           </Text>
         </TouchableOpacity>
@@ -160,7 +158,7 @@ export function BottomActionBar({
               letterSpacing: 1.2,
               color: wishlisted ? Colors.ivory : Colors.purple,
             }}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {wishlisted ? "SAVED" : "ADD TO WISHLIST"}
           </Text>

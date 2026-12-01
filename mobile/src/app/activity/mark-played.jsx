@@ -420,7 +420,7 @@ export default function MarkPlayedScreen() {
                         now: scores[category.key],
                       }}
                     />
-                    <Text style={{ color: Colors.green, width: 38 }}>
+                    <Text style={{ color: Colors.green, minWidth: 38 }}>
                       {scores[category.key]}/10
                     </Text>
                   </View>
@@ -524,7 +524,7 @@ export default function MarkPlayedScreen() {
               borderWidth: 1,
               borderColor: Colors.border,
               color: Colors.textPrimary,
-              height: 110,
+              minHeight: 110,
               textAlignVertical: "top",
               fontSize: 14,
               marginBottom: 28,

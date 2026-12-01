@@ -421,7 +421,7 @@ export default function ProfileScreen() {
                         fontWeight: "700",
                         color: Colors.green,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {homeClub.club_name}
                     </Text>
@@ -477,7 +477,7 @@ export default function ProfileScreen() {
                         fontWeight: "600",
                         color: Colors.textPrimary,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {m.club_name}
                     </Text>

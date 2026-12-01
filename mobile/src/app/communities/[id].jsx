@@ -1964,7 +1964,14 @@ export default function CommunityDetailScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
       {/* ── Cover header ────────────────────────────────────────────────── */}
-      <View style={{ height: 180 + insets.top, backgroundColor: Colors.green }}>
+      <View
+        style={{
+          minHeight: 180 + insets.top,
+          paddingTop: insets.top + 54,
+          justifyContent: "flex-end",
+          backgroundColor: Colors.green,
+        }}
+      >
         {community.cover_photo_url && (
           <Image
             source={{ uri: community.cover_photo_url }}
@@ -2017,12 +2024,7 @@ export default function CommunityDetailScreen() {
 
         {/* Community name + info on cover */}
         <View
-          style={{
-            position: "absolute",
-            bottom: 16,
-            left: Spacing.screenH,
-            right: Spacing.screenH,
-          }}
+          style={{ paddingHorizontal: Spacing.screenH, paddingBottom: 16 }}
         >
           <View
             style={{

@@ -283,7 +283,7 @@ export default function EditMembershipsScreen() {
                 fontWeight: "700",
                 color: Colors.textPrimary,
               }}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {m.club_name}
             </Text>
@@ -627,7 +627,7 @@ export default function EditMembershipsScreen() {
                       fontWeight: "700",
                       color: Colors.textPrimary,
                     }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {title}
                   </Text>
@@ -638,7 +638,7 @@ export default function EditMembershipsScreen() {
                         color: Colors.textSecondary,
                         marginTop: 1,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {[subtitle, location].filter(Boolean).join(" · ")}
                     </Text>

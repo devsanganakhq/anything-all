@@ -128,7 +128,7 @@ export default function PlayedCoursesScreen() {
                     fontWeight: "700",
                     color: Colors.textPrimary,
                   }}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {title}
                 </Text>
@@ -139,7 +139,7 @@ export default function PlayedCoursesScreen() {
                       color: Colors.textSecondary,
                       marginTop: 2,
                     }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {subtitle}
                   </Text>
@@ -159,7 +159,7 @@ export default function PlayedCoursesScreen() {
                   />
                   <Text
                     style={{ fontSize: 11, color: Colors.textSecondary }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {location}
                   </Text>

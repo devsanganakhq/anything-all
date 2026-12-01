@@ -18,6 +18,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -475,7 +476,7 @@ export default function GolferProfileScreen() {
                         fontWeight: "700",
                         color: Colors.green,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {homeClub.club_name}
                     </Text>
@@ -528,7 +529,7 @@ export default function GolferProfileScreen() {
                         fontWeight: "600",
                         color: Colors.textPrimary,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {m.club_name}
                     </Text>
@@ -833,7 +834,7 @@ export default function GolferProfileScreen() {
                         color: Colors.textSecondary,
                         textAlign: "center",
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {mf.name.split(" ")[0]}
                     </Text>
@@ -914,7 +915,7 @@ export default function GolferProfileScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   style={{ fontSize: 14, fontWeight: "700", color: Colors.textPrimary }}
                 >
                   {firstName}'s Golf Map
@@ -1005,13 +1006,14 @@ export default function GolferProfileScreen() {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 function MetaLine({ label, value }) {
+  const { fontScale } = useWindowDimensions();
   if (!value) return null;
   return (
     <View style={{ flexDirection: "row", marginTop: 2 }}>
-      <Text style={{ width: 68, fontSize: 11, color: Colors.textMuted, fontWeight: "600" }}>
+      <Text style={{ width: 68 * Math.min(Math.max(fontScale, 1), 1.8), fontSize: 11, color: Colors.textMuted, fontWeight: "600" }}>
         {label}
       </Text>
-      <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: Colors.textSecondary }}>
+      <Text numberOfLines={2} style={{ flex: 1, fontSize: 12, color: Colors.textSecondary }}>
         {value}
       </Text>
     </View>

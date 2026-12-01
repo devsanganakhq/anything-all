@@ -474,7 +474,7 @@ export function ClaimClubModal({ visible, onClose, course }) {
 
               <FieldLabel>Additional notes</FieldLabel>
               <TextInput
-                style={[inputStyle, { height: 90, textAlignVertical: "top" }]}
+                style={[inputStyle, { minHeight: 90, textAlignVertical: "top" }]}
                 value={form.notes}
                 onChangeText={(v) => setField("notes", v)}
                 multiline

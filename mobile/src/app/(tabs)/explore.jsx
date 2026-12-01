@@ -77,6 +77,7 @@ import {
   Radius,
   Shadow,
   TAB_BAR_CLEARANCE,
+  TIGHT_FONT_SCALE,
 } from "@/constants/theme";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 import { RANKING_COLLECTIONS, ACCENT_HEX } from "@/data/rankingCollections";
@@ -794,7 +795,7 @@ export default function ExploreScreen() {
             backgroundColor: Colors.ivoryDeep,
             borderRadius: Radius.md,
             paddingHorizontal: 14,
-            height: 44,
+            minHeight: 44,
             borderWidth: 1,
             borderColor: Colors.green,
           }}
@@ -843,7 +844,7 @@ export default function ExploreScreen() {
               viewMode === "MAP" ? Colors.white : Colors.ivoryDeep,
             borderRadius: Radius.md,
             paddingHorizontal: 14,
-            height: 44,
+            minHeight: 44,
             borderWidth: 1,
             borderColor: Colors.border,
             ...(viewMode === "MAP" ? Shadow.float : {}),
@@ -1079,7 +1080,7 @@ export default function ExploreScreen() {
               borderRadius: Radius.pill,
               paddingLeft: 14,
               paddingRight: 5,
-              height: 46,
+              minHeight: 46,
               borderWidth: 1,
               borderColor: Colors.border,
               ...Shadow.float,
@@ -1092,7 +1093,7 @@ export default function ExploreScreen() {
                 flex: 1,
                 flexDirection: "row",
                 alignItems: "center",
-                height: "100%",
+                alignSelf: "stretch",
                 paddingRight: 8,
               }}
             >
@@ -1188,7 +1189,7 @@ export default function ExploreScreen() {
           >
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 style={{
                   fontSize: 19,
                   fontWeight: "400",
@@ -1492,6 +1493,7 @@ export default function ExploreScreen() {
             />
             <Text
               numberOfLines={1}
+              maxFontSizeMultiplier={TIGHT_FONT_SCALE}
               style={{
                 fontSize: 9,
                 fontWeight: "700",
@@ -2248,7 +2250,7 @@ function CourseCard({ item, imgIndex, onPress }) {
       <View style={{ paddingTop: 8, paddingHorizontal: 2 }}>
         <Text
           style={{ fontSize: 13, fontWeight: "700", color: Colors.textPrimary }}
-          numberOfLines={1}
+          numberOfLines={2}
         >
           {title}
         </Text>
@@ -2259,7 +2261,7 @@ function CourseCard({ item, imgIndex, onPress }) {
               color: Colors.textSecondary,
               marginTop: 2,
             }}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {subtitle}
           </Text>
@@ -2306,7 +2308,7 @@ function DestinationCard({ dest, onPress }) {
       onPress={onPress}
       style={{
         width: "47%",
-        height: 90,
+        minHeight: 90,
         borderRadius: Radius.lg,
         overflow: "hidden",
         backgroundColor: Colors.green,

@@ -24,7 +24,7 @@ export function StickyHeader({
         opacity: stickyHeaderOpacity,
         backgroundColor: Colors.green,
         paddingTop: insets.top,
-        height: insets.top + STICKY_HEADER_H,
+        minHeight: insets.top + STICKY_HEADER_H,
         flexDirection: "row",
         alignItems: "flex-end",
         paddingHorizontal: Spacing.screenH,
@@ -46,7 +46,7 @@ export function StickyHeader({
           color: Colors.ivory,
           fontStyle: "italic",
         }}
-        numberOfLines={1}
+        numberOfLines={2}
       >
         {courseName}
       </Text>

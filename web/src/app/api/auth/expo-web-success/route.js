@@ -17,7 +17,7 @@ export async function GET(request) {
 		}),
 	]);
 
-	if (!jwt) {
+	if (!jwt || (await ensureAppUserFromJwt(jwt))?.revoked) {
 		return new Response(
 			`
 			<html>
@@ -45,8 +45,6 @@ export async function GET(request) {
 			}
 		);
 	}
-
-	await ensureAppUserFromJwt(jwt);
 
 	const message = {
 		type: 'AUTH_SUCCESS',

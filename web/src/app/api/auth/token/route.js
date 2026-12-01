@@ -17,7 +17,7 @@ export async function GET(request) {
 		}),
 	]);
 
-	if (!jwt) {
+	if (!jwt || (await ensureAppUserFromJwt(jwt))?.revoked) {
 		return new Response(JSON.stringify({ error: 'Unauthorized' }), {
 			status: 401,
 			headers: {
@@ -26,8 +26,6 @@ export async function GET(request) {
 			},
 		});
 	}
-
-	await ensureAppUserFromJwt(jwt);
 
 	return new Response(
 		JSON.stringify({

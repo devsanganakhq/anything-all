@@ -60,7 +60,7 @@ export function CommunityBlock({ post, md }) {
         >
           <Users color={Colors.purple} size={13} strokeWidth={1.8} />
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             style={{
               flexShrink: 1,
               fontSize: 10,

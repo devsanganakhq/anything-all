@@ -564,7 +564,7 @@ export default function EditProfileScreen() {
           {/* ── Bio ── */}
           <Field label="BIO">
             <TextInput
-              style={[inputStyle, { height: 100, textAlignVertical: "top" }]}
+              style={[inputStyle, { minHeight: 100, textAlignVertical: "top" }]}
               placeholder="A little about your golf…"
               placeholderTextColor={Colors.textMuted}
               value={bio}
