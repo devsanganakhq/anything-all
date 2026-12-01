@@ -9,7 +9,7 @@ import {
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { Colors } from "@/constants/theme";
 
 export default function IntroScreen() {
@@ -18,7 +18,7 @@ export default function IntroScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.green }}>
-      <StatusBar style="light" />
+      <ScreenStatusBar style="light" />
       <ImageBackground
         source={{
           uri: "https://images.unsplash.com/photo-1590732503206-89686008b49e?q=80&w=1200&auto=format&fit=crop",

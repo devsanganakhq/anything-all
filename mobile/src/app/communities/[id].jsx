@@ -1,3 +1,4 @@
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import {
   PhotoAttachments,
@@ -1963,6 +1964,7 @@ export default function CommunityDetailScreen() {
   // ── Main render ───────────────────────────────────────────────────────────
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
+      <ScreenStatusBar style="light" />
       {/* ── Cover header ────────────────────────────────────────────────── */}
       <View
         style={{

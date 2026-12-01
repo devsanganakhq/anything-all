@@ -497,6 +497,26 @@ test("country pagination searches the full scope and treats Hawaii as a USA regi
   expect(r.status).toBe(200);
   expect(Array.isArray(await r.json())).toBe(true);
 });
+test("golf map totals include courses without a map location", async () => {
+  await sql(
+    "INSERT INTO users(id,email,password) VALUES(900,'map-totals@example.test','x')",
+  );
+  await sql(`INSERT INTO courses(id,name,country,latitude,longitude) VALUES
+    (9001,'Mapped','Scotland',56,-3),(9002,'Unmapped','Wales',NULL,NULL),(9003,'Saved','England',52,-1)`);
+  await sql(
+    "INSERT INTO played_courses(user_id,course_id,date_played) VALUES(900,9001,'2026-01-01'),(900,9002,'2026-01-02')",
+  );
+  await sql("INSERT INTO wishlist(user_id,course_id) VALUES(900,9003),(900,9001)");
+  const previous = state.viewer;
+  state.viewer = 900;
+  const map = await import("@/app/api/courses/map/route");
+  const body = await (await map.GET(req("courses/map?filter=MINE"))).json();
+  expect(body.summary).toEqual({ played: 2, saved: 1, countries: 2 });
+  expect(body.courses.map((c) => c.id).sort()).toEqual([9001, 9003]);
+  const all = await (await map.GET(req("courses/map?filter=ALL&limit=1"))).json();
+  expect(all.summary).toBeUndefined();
+  state.viewer = previous;
+});
 test("account deletion is atomic and removes activity aggregates and credentials", async () => {
   state.viewer = 3;
   await activities.create(3, "round", {

@@ -13,7 +13,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  Settings,
   Edit2,
   Share2,
   Shield,
@@ -246,11 +245,16 @@ export default function ProfileScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: Colors.ivory,
+        paddingTop: insets.top,
+      }}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingTop: insets.top,
           paddingBottom: insets.bottom + 100,
         }}
       >
@@ -275,13 +279,6 @@ export default function ProfileScreen() {
           >
             PROFILE
           </Text>
-          <TouchableOpacity>
-            <Settings
-              color={Colors.textSecondary}
-              size={19}
-              strokeWidth={1.6}
-            />
-          </TouchableOpacity>
         </View>
 
         {/* Profile Card */}

@@ -3,9 +3,8 @@
  * Option C bespoke status pins with selected halo, and concentric clusters.
  */
 import React, { useEffect, useState } from "react";
-import { View, Text, Platform } from "react-native";
+import { View, Text, Platform, PixelRatio } from "react-native";
 import { Marker, PROVIDER_GOOGLE } from "react-native-maps";
-import { Check, Heart } from "lucide-react-native";
 import { Colors } from "@/constants/theme";
 import { getClusterStyle } from "@/utils/mapClustering";
 
@@ -15,24 +14,9 @@ export const MAP_PROVIDER =
     : undefined;
 
 export const MARKER = {
-  played: {
-    bg: "#2C6E49",
-    border: "#F5F1EB",
-    halo: "rgba(44, 110, 73, 0.28)",
-    outerHalo: "rgba(44, 110, 73, 0.14)",
-  },
-  wishlisted: {
-    bg: "#C9A84C",
-    border: "#F5F1EB",
-    halo: "rgba(201, 168, 76, 0.34)",
-    outerHalo: "rgba(201, 168, 76, 0.16)",
-  },
-  unplayed: {
-    bg: "#1B3828",
-    border: "#F5F1EB",
-    halo: "rgba(27, 56, 40, 0.26)",
-    outerHalo: "rgba(27, 56, 40, 0.12)",
-  },
+  played: { bg: "#2C6E49", border: "#F5F1EB" },
+  wishlisted: { bg: "#C9A84C", border: "#F5F1EB" },
+  unplayed: { bg: "#1B3828", border: "#F5F1EB" },
 };
 
 export function getMarkerStyle(course) {
@@ -161,32 +145,31 @@ function clusterMarkerPropsEqual(prev, next) {
   );
 }
 
+// Teardrop pins are ready-made images: nothing has to be snapshotted from a
+// view, so they cannot be clipped, and the tip sits exactly on the course.
+const PIN_IMAGES = {
+  unplayed: require("../../assets/images/pins/pin-unplayed.png"),
+  unplayedSelected: require("../../assets/images/pins/pin-unplayed-selected.png"),
+  played: require("../../assets/images/pins/pin-played.png"),
+  playedSelected: require("../../assets/images/pins/pin-played-selected.png"),
+  saved: require("../../assets/images/pins/pin-saved.png"),
+  savedSelected: require("../../assets/images/pins/pin-saved-selected.png"),
+};
+const PIN_HEIGHT = 36; // logical size of the images above
+const PIN_HEIGHT_SELECTED = 49;
+
 /**
- * Bespoke Heathland Links heritage pin used on Explore map and list maps.
- * - Played: fairway green (#2C6E49) badge with ivory checkmark
- * - Saved/Wishlist: heritage gold (#C9A84C) badge with ivory heart
- * - Unplayed: deep forest (#1B3828) pin with crisp ivory core dot
- * - Selected: soft concentric double halo ring for clear active focus
- *
- * Android only snapshots custom marker views while tracksViewChanges is true.
+ * Course pin used on the Explore map and list maps.
+ * Played: fairway green with a tick. Saved: heritage gold with a heart.
+ * Unplayed: deep forest with an ivory dot. Selected: the same pin, larger.
  */
 export const CourseMarker = React.memo(function CourseMarker({
   course,
   selected = false,
   onPress,
 }) {
-  const style = getMarkerStyle(course);
-  const [tracksViewChanges, setTracksViewChanges] = useState(true);
-  const isPlayed = !!course?.user_played;
-  const isSaved = !isPlayed && !!course?.user_wishlisted;
   const lat = Number(course?.latitude);
   const lng = Number(course?.longitude);
-
-  useEffect(() => {
-    setTracksViewChanges(true);
-    const t = setTimeout(() => setTracksViewChanges(false), 450);
-    return () => clearTimeout(t);
-  }, [isPlayed, isSaved, selected, course?.id]);
 
   if (
     !Number.isFinite(lat) ||
@@ -197,19 +180,15 @@ export const CourseMarker = React.memo(function CourseMarker({
     return null;
   }
 
-  const coreSize = selected
-    ? isPlayed || isSaved
-      ? 28
-      : 22
-    : isPlayed || isSaved
-      ? 22
-      : 14;
-  const midRingSize = selected ? coreSize + 10 : 0;
-  const outerRingSize = selected ? coreSize + 20 : coreSize + 8;
+  const isPlayed = !!course.user_played;
+  const isSaved = !isPlayed && !!course.user_wishlisted;
+  const status = isPlayed ? "played" : isSaved ? "saved" : "unplayed";
+  const height = selected ? PIN_HEIGHT_SELECTED : PIN_HEIGHT;
 
   return (
     <Marker
       coordinate={{ latitude: lat, longitude: lng }}
+      image={PIN_IMAGES[selected ? `${status}Selected` : status]}
       onPress={(e) => {
         // iOS also fires MapView.onPress unless stopped — that races preview open/close and can crash.
         e?.stopPropagation?.();
@@ -217,92 +196,26 @@ export const CourseMarker = React.memo(function CourseMarker({
       }}
       stopPropagation
       zIndex={selected ? 999 : isPlayed ? 20 : isSaved ? 15 : 5}
-      tracksViewChanges={tracksViewChanges}
-      anchor={{ x: 0.5, y: 0.5 }}
-    >
-      <View
-        collapsable={false}
-        style={{
-          width: outerRingSize,
-          height: outerRingSize,
-          borderRadius: outerRingSize / 2,
-          backgroundColor: selected ? style.outerHalo : "transparent",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <View
-          collapsable={false}
-          style={{
-            width: selected ? midRingSize : coreSize,
-            height: selected ? midRingSize : coreSize,
-            borderRadius: (selected ? midRingSize : coreSize) / 2,
-            backgroundColor: selected ? style.halo : "transparent",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <View
-            collapsable={false}
-            style={{
-              width: coreSize,
-              height: coreSize,
-              borderRadius: coreSize / 2,
-              backgroundColor: style.bg,
-              borderWidth: selected ? 2.2 : 1.8,
-              borderColor: style.border,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            {isPlayed ? (
-              <Check
-                size={selected ? 14 : 11}
-                color={Colors.ivory}
-                strokeWidth={3}
-              />
-            ) : isSaved ? (
-              <Heart
-                size={selected ? 12 : 10}
-                color={Colors.ivory}
-                fill={Colors.ivory}
-                strokeWidth={2}
-              />
-            ) : (
-              <View
-                style={{
-                  width: selected ? 6 : 4,
-                  height: selected ? 6 : 4,
-                  borderRadius: 4,
-                  backgroundColor: Colors.ivory,
-                }}
-              />
-            )}
-          </View>
-        </View>
-      </View>
-    </Marker>
+      anchor={{ x: 0.5, y: 1 }} // Google Maps: the tip of the pin
+      centerOffset={{ x: 0, y: -height / 2 }} // Apple Maps equivalent
+    />
   );
 }, courseMarkerPropsEqual);
 
+// On Android with the new architecture react-native-maps draws a custom marker
+// view into a 100 x 100 px bitmap. A larger view is cut off on the right and
+// bottom, and a smaller one is placed off-centre, so the badge is laid out in a
+// box of exactly that size.
+const ANDROID_MARKER_BOX =
+  Platform.OS === "android" ? Math.floor(100 / PixelRatio.get()) : null;
+
 function clusterSize(pointCount) {
-  if (pointCount >= 100) return 44;
-  if (pointCount >= 25) return 38;
-  if (pointCount >= 10) return 34;
-  return 30;
+  const size =
+    pointCount >= 100 ? 40 : pointCount >= 25 ? 36 : pointCount >= 10 ? 33 : 30;
+  return ANDROID_MARKER_BOX ? Math.min(size, ANDROID_MARKER_BOX) : size;
 }
 
-function clusterHaloColor(bg) {
-  if (bg === "#2C6E49") return "rgba(44, 110, 73, 0.22)";
-  if (bg === "#C9A84C") return "rgba(201, 168, 76, 0.26)";
-  return "rgba(27, 56, 40, 0.22)";
-}
-
-/**
- * Concentric double-ring heritage cluster badge for grouped course pins.
- * Android marker bitmaps clip edge/border pixels unless the snapshot
- * view is larger than the circle and marked non-collapsable.
- */
+/** Round number badge for grouped courses. */
 export const ClusterMarker = React.memo(function ClusterMarker({
   feature,
   onPress,
@@ -322,12 +235,6 @@ export const ClusterMarker = React.memo(function ClusterMarker({
     return () => clearTimeout(t);
   }, [pointCount, lat, lng]);
 
-  if (!coords) return null;
-  const style = getClusterStyle(feature.properties);
-  const coreSize = clusterSize(pointCount);
-  const haloSize = coreSize + 12;
-  const outerPad = haloSize + 8;
-
   if (
     !Number.isFinite(lat) ||
     !Number.isFinite(lng) ||
@@ -336,6 +243,10 @@ export const ClusterMarker = React.memo(function ClusterMarker({
   ) {
     return null;
   }
+
+  const style = getClusterStyle(feature.properties);
+  const size = clusterSize(pointCount);
+  const box = ANDROID_MARKER_BOX ?? size;
 
   return (
     <Marker
@@ -352,52 +263,38 @@ export const ClusterMarker = React.memo(function ClusterMarker({
       <View
         collapsable={false}
         style={{
-          width: outerPad,
-          height: outerPad,
+          width: box,
+          height: box,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "transparent",
         }}
       >
         <View
           collapsable={false}
           style={{
-            width: haloSize,
-            height: haloSize,
-            borderRadius: haloSize / 2,
-            backgroundColor: clusterHaloColor(style.bg),
-            alignItems: "center",
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: style.bg,
+            borderWidth: 1.8,
+            borderColor: Colors.ivory,
             justifyContent: "center",
+            alignItems: "center",
           }}
         >
-          <View
-            collapsable={false}
+          <Text
             style={{
-              width: coreSize,
-              height: coreSize,
-              borderRadius: coreSize / 2,
-              backgroundColor: style.bg,
-              borderWidth: 1.8,
-              borderColor: Colors.ivory,
-              justifyContent: "center",
-              alignItems: "center",
-              overflow: "hidden",
+              fontSize: pointCount >= 100 ? 10 : 12,
+              fontWeight: "700",
+              color: Colors.ivory,
+              textAlign: "center",
+              includeFontPadding: false,
             }}
+            numberOfLines={1}
+            allowFontScaling={false}
           >
-            <Text
-              style={{
-                fontSize: pointCount >= 100 ? 11 : 12,
-                fontWeight: "700",
-                color: Colors.ivory,
-                textAlign: "center",
-                includeFontPadding: false,
-              }}
-              numberOfLines={1}
-              allowFontScaling={false}
-            >
-              {pointCount >= 1000 ? "999+" : pointCount}
-            </Text>
-          </View>
+            {pointCount >= 1000 ? "999+" : pointCount}
+          </Text>
         </View>
       </View>
     </Marker>

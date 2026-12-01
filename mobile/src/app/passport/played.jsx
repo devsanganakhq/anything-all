@@ -1,3 +1,4 @@
+import { toCalendarDate } from "@/utils/calendarDate";
 import { useLocalSearchParams } from "expo-router";
 import { RatingStars } from "@/components/RatingStars";
 /**
@@ -187,7 +188,7 @@ export default function PlayedCoursesScreen() {
                   strokeWidth={1.8}
                 />
                 <Text style={{ fontSize: 10, color: Colors.textMuted }}>
-                  {new Date(item.date_played).toLocaleDateString("en-GB", {
+                  {toCalendarDate(item.date_played).toLocaleDateString("en-GB", {
                     day: "numeric",
                     month: "short",
                     year: "numeric",

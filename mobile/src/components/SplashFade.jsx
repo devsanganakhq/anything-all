@@ -7,10 +7,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, StyleSheet } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 
 const LOGO = require("../../assets/images/splash-logo.png");
 const BACKGROUND = "#091811";
-const LOGO_SIZE = 240; // must equal imageWidth in app.json
+const LOGO_SIZE = 184; // must equal imageWidth in app.json
 
 export function SplashFade() {
   const opacity = useRef(new Animated.Value(1)).current;
@@ -51,6 +52,7 @@ export function SplashFade() {
         },
       ]}
     >
+      <StatusBar style="light" />
       <Animated.Image
         source={LOGO}
         resizeMode="contain"

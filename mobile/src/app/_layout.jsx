@@ -1,3 +1,4 @@
+import { StatusBar } from "expo-status-bar";
 import { usePushNotifications } from "@/utils/usePushNotifications";
 import { useAuth } from "@/utils/auth/useAuth";
 import { AuthModal } from "@/utils/auth/useAuthModal";
@@ -34,6 +35,8 @@ export default function RootLayout() {
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <GestureHandlerRootView style={{ flex: 1 }}>
           <PostHogAppShell>
+            {/* Default for light screens; dark screens use ScreenStatusBar. */}
+            <StatusBar style="dark" />
             <Stack
               screenOptions={{ headerShown: false }}
               initialRouteName="index"

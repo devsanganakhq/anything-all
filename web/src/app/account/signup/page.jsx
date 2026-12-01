@@ -1,6 +1,7 @@
 import { useState } from "react";
 import useAuth from "@/utils/useAuth";
 import PasswordField from "../PasswordField";
+import { signUpErrorMessage, validateSignUp } from "./messages";
 
 export default function SignUpPage() {
   const [email, setEmail] = useState("");
@@ -14,25 +15,32 @@ export default function SignUpPage() {
   const onSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    if (!email || !password) {
-      setError("Please enter your email and password.");
+    const invalid = validateSignUp(email, password);
+    if (invalid) {
+      setError(invalid);
       return;
     }
     setLoading(true);
     try {
-      await signUpWithCredentials({
-        email,
+      // redirect: false keeps the golfer on this page when sign-up is refused;
+      // otherwise the auth system sends them to the sign-in screen.
+      const result = await signUpWithCredentials({
+        email: email.trim().toLowerCase(),
         password,
         name,
         callbackUrl: "/api/auth/token",
-        redirect: true,
+        redirect: false,
       });
+      if (result?.url && !result.error) {
+        window.location.assign(result.url);
+        return;
+      }
+      setError(signUpErrorMessage(result?.error));
     } catch (err) {
-      setError("Something went wrong. Please try again.");
-      setLoading(false);
+      setError(signUpErrorMessage());
     }
+    setLoading(false);
   };
-
   return (
     <div
       style={{

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
+import BrandedPage from "./BrandedPage";
 export default function PublicShare({ kind }) {
   const params = useParams(),
     id = params.id || params.postId || params.userId;
@@ -61,9 +62,7 @@ export default function PublicShare({ kind }) {
           ? "A post from " + item.author_name
           : "Heathland Links";
   return (
-    <main className="min-h-screen bg-[#F5F1EB] p-6 flex items-center justify-center">
-      <article className="max-w-xl w-full bg-white rounded-2xl border p-8 text-[#1B3828]">
-        <p className="text-xs tracking-widest mb-5">HEATHLAND LINKS</p>
+    <BrandedPage>
         <h1 className="text-3xl mb-4">{title || "Heathland Links"}</h1>
         {error ? (
           <p role="status" className="mb-5">
@@ -104,7 +103,6 @@ export default function PublicShare({ kind }) {
         >
           Sign in
         </a>
-      </article>
-    </main>
+    </BrandedPage>
   );
 }

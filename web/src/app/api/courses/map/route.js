@@ -246,9 +246,28 @@ export async function GET(request) {
       };
     });
 
+    // Golf map totals count every course the golfer has played or saved,
+    // including those without a map location, so they match the passport.
+    let summary;
+    if (userId && filter === "MINE" && offset === 0) {
+      const [totals] = await sql(
+        `SELECT
+          (SELECT COUNT(DISTINCT course_id)::int FROM played_courses WHERE user_id = $1::int) AS played,
+          (SELECT COUNT(DISTINCT w.course_id)::int FROM wishlist w
+            WHERE w.user_id = $1::int AND NOT EXISTS (SELECT 1 FROM played_courses p
+              WHERE p.user_id = w.user_id AND p.course_id = w.course_id)) AS saved,
+          (SELECT COUNT(DISTINCT CASE WHEN c.country IN ('USA','United States','United States of America') THEN 'USA' ELSE c.country END)::int
+            FROM played_courses p JOIN courses c ON c.id = p.course_id
+            WHERE p.user_id = $1::int AND c.country IS NOT NULL) AS countries`,
+        [userId],
+      );
+      summary = totals;
+    }
+
     const nextOffset = offset + courses.length;
     return Response.json({
       courses,
+      summary,
       total,
       hasMore: nextOffset < total,
       nextOffset: nextOffset < total ? nextOffset : null,

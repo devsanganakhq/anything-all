@@ -30,7 +30,6 @@ import {
   MessageSquare,
   Users,
   Flag,
-  Settings,
   TrendingUp,
   BookOpen,
   Map,
@@ -38,7 +37,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { Colors, Spacing, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/theme";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 import { HomeClubIcon, MemberClubIcon } from "@/components/ClubIcons";
 import { Alert } from "react-native";
@@ -319,11 +318,16 @@ export default function PassportScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: Colors.ivory,
+        paddingTop: insets.top,
+      }}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingTop: insets.top,
           paddingBottom: insets.bottom + 110,
         }}
       >
@@ -348,13 +352,6 @@ export default function PassportScreen() {
           >
             MY GOLF PASSPORT
           </Text>
-          <TouchableOpacity>
-            <Settings
-              color={Colors.textSecondary}
-              size={19}
-              strokeWidth={1.6}
-            />
-          </TouchableOpacity>
         </View>
 
         {/* ── Profile hero ───────────────────────────────────────────────── */}
@@ -966,6 +963,8 @@ function HeroStat({ label, value, large, gold }) {
         {value}
       </Text>
       <Text
+        // Capped so a long word is never split across lines.
+        maxFontSizeMultiplier={TIGHT_FONT_SCALE}
         style={{
           fontSize: 7,
           fontWeight: "700",

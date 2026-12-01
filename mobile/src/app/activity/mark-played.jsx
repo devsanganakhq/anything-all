@@ -1,3 +1,4 @@
+import { todayDateString } from "@/utils/calendarDate";
 import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { ACTIVITY_ACTIONS } from "@/constants/courseConstants";
@@ -104,9 +105,7 @@ export default function MarkPlayedScreen() {
 
   const [rating, setRating] = useState(0);
   const [reviewText, setReviewText] = useState("");
-  const [datePlayed, setDatePlayed] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [datePlayed, setDatePlayed] = useState(() => todayDateString());
 
   // Photo upload state
   const [selectedPhotos, setSelectedPhotos] = useState([]); // [{uri, caption}]

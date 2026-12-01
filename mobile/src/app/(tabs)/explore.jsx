@@ -49,6 +49,14 @@ import {
   regionsEqual,
 } from "@/utils/mapClustering";
 import { ClusterCoursePicker } from "@/components/ClusterCoursePicker";
+import { StatusBar } from "expo-status-bar";
+import { useIsFocused } from "@react-navigation/native";
+import {
+  courseCoords,
+  golfMapStats,
+  pickFramingCoords,
+} from "@/utils/mapFraming";
+import { todayDateString } from "@/utils/calendarDate";
 import { MapErrorBoundary } from "@/components/MapErrorBoundary";
 import { useMapClusters } from "@/utils/useMapClusters";
 import {
@@ -165,6 +173,15 @@ const MAP_EMPTY_COPY = {
     body: "Save courses to your wish list to plan your next round.",
   },
 };
+
+function coursesOfTerrain(courses, terrain) {
+  if (!terrain) return courses;
+  return courses.filter((c) =>
+    String(c.course_type || "")
+      .toLowerCase()
+      .includes(terrain),
+  );
+}
 
 function ExploreMapLegend({ bottom }) {
   return (
@@ -285,6 +302,7 @@ export default function ExploreScreen() {
   const router = useRouter();
   const qc = useQueryClient();
   const mapRef = useRef(null);
+  const isFocused = useIsFocused();
 
   const {
     view: paramView,
@@ -388,36 +406,42 @@ export default function ExploreScreen() {
         signal,
       ),
   });
-  const mapCourses = mapData?.courses ?? [];
+  const mapCourses = useMemo(() => mapData?.courses ?? [], [mapData]);
 
   // Optional terrain filter (Links / Heathland / Parkland) for Option C map pills
-  const visibleMapCourses = useMemo(() => {
-    if (!terrainFilter) return mapCourses;
-    const needle = terrainFilter.toLowerCase();
-    return mapCourses.filter((c) =>
-      String(c.course_type || "")
-        .toLowerCase()
-        .includes(needle),
-    );
-  }, [mapCourses, terrainFilter]);
+  const visibleMapCourses = useMemo(
+    () => coursesOfTerrain(mapCourses, terrainFilter),
+    [mapCourses, terrainFilter],
+  );
+  // Only offer a terrain chip when courses of that type exist: most courses
+  // have no type yet, and an always-empty filter looks like a broken map.
+  const terrainChips = useMemo(
+    () =>
+      TERRAIN_CHIPS.filter(
+        (t) =>
+          t.key === terrainFilter ||
+          coursesOfTerrain(mapCourses, t.key).length > 0,
+      ),
+    [mapCourses, terrainFilter],
+  );
 
-  // Live Golf Passport Atlas stats (Played · Saved · Countries) for the Deep Forest ribbon
-  const passportMapStats = useMemo(() => {
-    let played = 0;
-    let saved = 0;
-    const countries = new Set();
-    for (const c of mapCourses) {
-      if (c.user_played) {
-        played += 1;
-        if (c.country) countries.add(String(c.country).trim());
-      } else if (c.user_wishlisted) {
-        saved += 1;
-        if (c.country) countries.add(String(c.country).trim());
-      }
-    }
-    return { played, saved, countries: countries.size };
-  }, [mapCourses]);
-
+  // Totals come from the golfer's whole map, whichever filter is showing. Same
+  // query key as the "My Map" filter, so the two share one request.
+  const { data: ownedMapData } = useQuery({
+    queryKey: mapOwner
+      ? ["courses-map", "MINE", "user", mapOwner.id]
+      : ["courses-map", "MINE"],
+    queryFn: ({ signal }) =>
+      fetchCoursePages(
+        `/api/courses/map?filter=MINE${mapOwner ? `&userId=${mapOwner.id}` : ""}`,
+        signal,
+      ),
+    enabled: viewMode === "MAP",
+  });
+  const passportMapStats = useMemo(
+    () => golfMapStats(ownedMapData?.courses, ownedMapData?.summary),
+    [ownedMapData],
+  );
   // Cached user profile id for the Passport Share button on the Deep Forest ribbon
   const { data: userProfileData } = useQuery({
     queryKey: ["user-profile"],
@@ -551,7 +575,7 @@ export default function ExploreScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           courseId,
-          datePlayed: new Date().toISOString().split("T")[0],
+          datePlayed: todayDateString(),
         }),
       });
       if (!res.ok) throw new Error("Failed");
@@ -682,47 +706,60 @@ export default function ExploreScreen() {
     });
   }, []);
 
-  // Frame markers when map data arrives. Personal filters follow the user's
-  // pins (played first); All Courses still prefers the UK/Ireland overview.
-  useEffect(() => {
-    if (viewMode !== "MAP" || mapCourses.length === 0) return;
-    const withCoords = (courses) =>
-      courses
-        .map((c) => ({
-          latitude: Number(c.latitude),
-          longitude: Number(c.longitude),
-        }))
-        .filter(
-          (c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude),
+  // What the camera shows for a set of courses: personal filters follow the
+  // golfer's pins (played first); All prefers the UK/Ireland overview.
+  const framingCoords = useCallback(
+    (courses) => {
+      if (effectiveMapFilter === "ALL") {
+        const all = courseCoords(courses);
+        const local = all.filter(
+          (c) =>
+            c.latitude >= 49.5 &&
+            c.latitude <= 61 &&
+            c.longitude >= -11 &&
+            c.longitude <= 2.2,
         );
+        return local.length ? local : pickFramingCoords(all);
+      }
+      const played = courseCoords(courses.filter((c) => c.user_played));
+      return pickFramingCoords(played.length ? played : courseCoords(courses));
+    },
+    [effectiveMapFilter],
+  );
 
-    let fitCoords;
-    if (effectiveMapFilter === "ALL") {
-      const UK_BBOX = {
-        minLat: 49.5,
-        maxLat: 61,
-        minLng: -11,
-        maxLng: 2.2,
-      };
-      const all = withCoords(mapCourses);
-      const localCoords = all.filter(
-        (c) =>
-          c.latitude >= UK_BBOX.minLat &&
-          c.latitude <= UK_BBOX.maxLat &&
-          c.longitude >= UK_BBOX.minLng &&
-          c.longitude <= UK_BBOX.maxLng,
-      );
-      fitCoords = localCoords.length ? localCoords : all;
-    } else {
-      const played = withCoords(mapCourses.filter((c) => c.user_played));
-      fitCoords = played.length ? played : withCoords(mapCourses);
-    }
-    if (!fitCoords.length) return;
-    const t = setTimeout(() => frameMapToCoords(fitCoords), 400);
+  // Frame the pins once per view (filter or golfer). Data reloads, such as the
+  // one after saving a course, must leave the camera where the user put it.
+  const framedKey = useRef(null);
+  useEffect(() => {
+    if (viewMode !== "MAP" || searchActive || mapCourses.length === 0) return;
+    const key = `${effectiveMapFilter}|${mapOwner?.id ?? ""}|${paramOpen ?? ""}`;
+    if (framedKey.current === key) return;
+    const t = setTimeout(() => {
+      if (!mapRef.current) return;
+      framedKey.current = key;
+      frameMapToCoords(framingCoords(mapCourses));
+    }, 400);
     return () => clearTimeout(t);
-  }, [viewMode, effectiveMapFilter, mapCourses, paramOpen, frameMapToCoords]);
+  }, [
+    viewMode,
+    searchActive,
+    effectiveMapFilter,
+    mapOwner?.id,
+    mapCourses,
+    paramOpen,
+    framingCoords,
+    frameMapToCoords,
+  ]);
 
-  // Frame markers when map data arrives. Personal filters follow the user's
+  // A course card belongs to the view it was opened in.
+  useEffect(() => {
+    setSelectedCourse(null);
+  }, [effectiveMapFilter, mapOwner?.id, terrainFilter, activeRegionKey]);
+
+  // Heights of the bottom cards, so the map controls can sit above them.
+  const [courseCardHeight, setCourseCardHeight] = useState(0);
+  const [emptyCardHeight, setEmptyCardHeight] = useState(0);
+
   const searchHeader = (
     <View
       style={{
@@ -1004,15 +1041,28 @@ export default function ExploreScreen() {
         ];
 
     const isSatellite = mapStyleMode === "hybrid";
-    const emptyCopy = MAP_EMPTY_COPY[effectiveMapFilter];
+    const emptyCopy =
+      terrainFilter && mapCourses.length > 0
+        ? {
+            title: `No ${terrainFilter} courses here`,
+            body: "Try another filter to see more courses.",
+          }
+        : MAP_EMPTY_COPY[effectiveMapFilter];
     const showEmptyMapCard =
       !mapFetching &&
-      effectiveMapFilter !== "ALL" &&
       visibleMapCourses.length === 0 &&
       Boolean(emptyCopy);
+    const bottomCardHeight = selectedCourse
+      ? courseCardHeight
+      : showEmptyMapCard
+        ? emptyCardHeight
+        : 0;
 
     return (
       <View style={{ flex: 1, backgroundColor: "#C4D7E0" }}>
+        {isFocused ? (
+          <StatusBar style={isSatellite ? "light" : "dark"} />
+        ) : null}
         {/* Full-bleed Edge-to-Edge Heritage Golf Atlas / Satellite Map */}
         <MapErrorBoundary>
           <MapView
@@ -1020,7 +1070,7 @@ export default function ExploreScreen() {
             provider={MAP_PROVIDER}
             style={{ flex: 1 }}
             mapType={mapStyleMode}
-            initialRegion={UK_OVERVIEW_REGION}
+            initialRegion={mapRegion}
             customMapStyle={
               MAP_PROVIDER === PROVIDER_GOOGLE && !isSatellite
                 ? MAP_STYLE
@@ -1399,16 +1449,23 @@ export default function ExploreScreen() {
             })}
 
             {/* Terrain Filter Pills (Links / Heathland / Parkland) */}
-            {TERRAIN_CHIPS.map((t) => {
+            {terrainChips.map((t) => {
               const active = terrainFilter === t.key;
               return (
                 <TouchableOpacity
                   key={t.key}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  onPress={() =>
-                    setTerrainFilter((prev) => (prev === t.key ? null : t.key))
-                  }
+                  onPress={() => {
+                    const next = terrainFilter === t.key ? null : t.key;
+                    setTerrainFilter(next);
+                    setActiveRegionKey(null);
+                    // Show where the matching courses are.
+                    if (next)
+                      frameMapToCoords(
+                        framingCoords(coursesOfTerrain(mapCourses, next)),
+                      );
+                  }}
                   style={{
                     paddingHorizontal: 13,
                     paddingVertical: 7,
@@ -1454,9 +1511,7 @@ export default function ExploreScreen() {
             position: "absolute",
             right: Spacing.screenH,
             bottom:
-              insets.bottom +
-              TAB_BAR_CLEARANCE +
-              (selectedCourse ? 124 : showEmptyMapCard ? 104 : 12),
+              insets.bottom + TAB_BAR_CLEARANCE + bottomCardHeight + 12,
             backgroundColor: "rgba(245, 241, 235, 0.96)",
             borderRadius: 16,
             borderWidth: 1,
@@ -1518,23 +1573,7 @@ export default function ExploreScreen() {
             onPress={() => {
               setActiveRegionKey(null);
               if (effectiveMapFilter !== "ALL") {
-                const played = visibleMapCourses.filter(
-                  (c) =>
-                    c.user_played &&
-                    Number.isFinite(Number(c.latitude)) &&
-                    Number.isFinite(Number(c.longitude)),
-                );
-                const source = played.length ? played : visibleMapCourses;
-                const coords = source
-                  .map((c) => ({
-                    latitude: Number(c.latitude),
-                    longitude: Number(c.longitude),
-                  }))
-                  .filter(
-                    (c) =>
-                      Number.isFinite(c.latitude) &&
-                      Number.isFinite(c.longitude),
-                  );
+                const coords = framingCoords(visibleMapCourses);
                 if (coords.length) {
                   frameMapToCoords(coords);
                   return;
@@ -1557,6 +1596,7 @@ export default function ExploreScreen() {
         {/* Empty Personal Map Hint Card (only if filter has 0 courses) */}
         {showEmptyMapCard && !selectedCourse ? (
           <View
+            onLayout={(e) => setEmptyCardHeight(e.nativeEvent.layout.height)}
             style={{
               position: "absolute",
               bottom: insets.bottom + TAB_BAR_CLEARANCE,
@@ -1590,6 +1630,7 @@ export default function ExploreScreen() {
         {/* Option C Compact Floating Course Action Card */}
         {selectedCourse && (
           <Animated.View
+            onLayout={(e) => setCourseCardHeight(e.nativeEvent.layout.height)}
             style={{
               position: "absolute",
               bottom: insets.bottom + TAB_BAR_CLEARANCE,
@@ -1988,7 +2029,8 @@ function SectionLabel({ label, subtitle, onViewAll }) {
         marginBottom: 14,
       }}
     >
-      <View>
+      {/* flex: 1 keeps a long subtitle from pushing "View all" off screen */}
+      <View style={{ flex: 1, marginRight: 10 }}>
         <Text
           style={{
             fontSize: 9,

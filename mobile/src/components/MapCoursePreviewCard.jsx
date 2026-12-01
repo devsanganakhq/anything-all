@@ -100,6 +100,7 @@ export function MapCoursePreviewCard({
               country={course.country}
               height={78}
               compact
+              logoOnly
             />
           )}
         </View>

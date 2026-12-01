@@ -22,7 +22,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertTriangle } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { StatusBar } from "expo-status-bar";
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { Colors, Spacing } from "@/constants/theme";
 import {
   HERO_HEIGHT,
@@ -363,7 +363,7 @@ export default function CourseDetailScreen() {
           alignItems: "center",
         }}
       >
-        <StatusBar style="light" />
+        <ScreenStatusBar style="dark" />
         <Text style={{ color: Colors.textSecondary, fontSize: 13 }}>
           Loading course…
         </Text>
@@ -382,7 +382,7 @@ export default function CourseDetailScreen() {
           paddingHorizontal: 32,
         }}
       >
-        <StatusBar style="dark" />
+        <ScreenStatusBar style="dark" />
         <AlertTriangle color={Colors.textMuted} size={32} strokeWidth={1.5} />
         <Text
           style={{
@@ -443,7 +443,7 @@ export default function CourseDetailScreen() {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
-      <StatusBar style="light" />
+      <ScreenStatusBar style="light" />
 
       {/* ── Floating controls (fade out as hero scrolls away) ─────────────── */}
       <FloatingControls

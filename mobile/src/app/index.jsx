@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { useRouter, usePathname } from "expo-router";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { useAuth } from "@/utils/auth/useAuth";
 
 // ── Official Welcome Screen artwork — do NOT regenerate or replace ──
@@ -36,7 +36,7 @@ export default function WelcomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: "#0e1e15" }}>
-      <StatusBar style="light" />
+      <ScreenStatusBar style="light" />
 
       {/* Production artwork — fills screen edge-to-edge, nothing cropped */}
       <Image

@@ -90,7 +90,7 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-logo.png",
-          "imageWidth": 240,
+          "imageWidth": 184,
           "resizeMode": "contain",
           "backgroundColor": "#091811"
         }

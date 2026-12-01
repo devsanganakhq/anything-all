@@ -3,7 +3,7 @@
  *
  * Default club/course banner when no approved photo is available.
  * Real club banners always win; this only renders when those are missing.
- * The default photo sits behind the same name / location text as before.
+ * The default logo sits above the name / location text.
  *
  * Props:
  *   courseName         string   — displayed course name
@@ -15,7 +15,7 @@
  *   contentBottomInset number   — lifts text above overlapping hero chrome
  */
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text } from "react-native";
 import { Image } from "expo-image";
 
 export const DEFAULT_COURSE_BANNER = require("../../assets/images/default-course-banner.jpg");
@@ -28,6 +28,7 @@ export function CourseImagePlaceholder({
   style,
   compact = false,
   contentBottomInset = 0,
+  logoOnly = false, // no text, for thumbnails that sit beside a title
 }) {
   const locationStr = [county, country].filter(Boolean).join(", ");
   const basePad = compact ? 10 : 16;
@@ -45,32 +46,22 @@ export function CourseImagePlaceholder({
         style,
       ]}
     >
+      {/* The banner logo takes the space above the text, never behind it. */}
       <Image
         source={DEFAULT_COURSE_BANNER}
-        style={StyleSheet.absoluteFillObject}
+        style={{ flex: 1, alignSelf: "stretch" }}
         contentFit="contain"
         contentPosition="center"
         transition={200}
       />
 
-      {/* Readability scrim over the photo */}
+      {/* Bottom text block. Thumbnails show the logo alone. */}
+      {logoOnly ? null : (
       <View
         style={{
-          ...StyleSheet.absoluteFillObject,
-          backgroundColor: "rgba(14,30,21,0.45)",
-        }}
-        pointerEvents="none"
-      />
-
-      {/* Bottom text block — same content as before */}
-      <View
-        style={{
-          position: "absolute",
-          bottom: 0,
-          left: 0,
-          right: 0,
+          alignSelf: "stretch",
           paddingHorizontal: compact ? 12 : 18,
-          paddingTop: compact ? 20 : 36,
+          paddingTop: 4,
           paddingBottom: basePad + contentBottomInset,
         }}
       >
@@ -125,6 +116,7 @@ export function CourseImagePlaceholder({
           </Text>
         )}
       </View>
+      )}
     </View>
   );
 }

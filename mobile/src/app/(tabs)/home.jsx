@@ -62,7 +62,10 @@ export default function HomeScreen() {
       return r.json();
     },
   });
-  const firstName = profileData?.profile?.first_name || "Golfer";
+  // Blank while loading, so the greeting never flashes a stand-in name.
+  const firstName = profileData
+    ? profileData.profile?.first_name || "Golfer"
+    : "";
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";

@@ -43,7 +43,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { Colors, Spacing, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/theme";
 import { HomeClubIcon, MemberClubIcon } from "@/components/ClubIcons";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useOpenUserProfile } from "@/utils/openUserProfile";
@@ -1125,6 +1125,10 @@ function StatPill({ label, value }) {
         {value}
       </Text>
       <Text
+        // One line, shrunk to fit: a word must never split across lines.
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        maxFontSizeMultiplier={TIGHT_FONT_SCALE}
         style={{
           fontSize: 8,
           fontWeight: "700",

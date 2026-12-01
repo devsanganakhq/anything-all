@@ -1,3 +1,4 @@
+import { toCalendarDate } from "@/utils/calendarDate";
 import { RatingStars } from "@/components/RatingStars";
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
@@ -159,7 +160,7 @@ export function CourseBlock({ post, onCoursePress }) {
         <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
           <Text style={{ fontSize: 11, color: Colors.textMuted }}>
             Played{" "}
-            {new Date(post.date_played).toLocaleDateString("en-GB", {
+            {toCalendarDate(post.date_played).toLocaleDateString("en-GB", {
               day: "numeric",
               month: "long",
               year: "numeric",
