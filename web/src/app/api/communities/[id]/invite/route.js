@@ -17,7 +17,7 @@ async function requireAdmin(communityId, userId) {
 }
 
 export async function POST(request, { params }) {
-  const adminId = await getSessionUserId();
+  const adminId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
   const { userId: inviteeId } = await request.json();
   const inviteeUserId = parseInt(inviteeId, 10);

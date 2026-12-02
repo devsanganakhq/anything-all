@@ -10,7 +10,7 @@ import { ensureCommunityInvitesTable } from "@/app/api/utils/ensureCommunityInvi
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
 
 export async function POST(request, { params }) {
-  const userId = await getSessionUserId();
+  const userId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
   const { inviteId, action } = await request.json();
 

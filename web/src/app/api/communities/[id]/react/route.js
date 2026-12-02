@@ -48,7 +48,15 @@ export async function POST(request, { params }) {
           `DELETE FROM community_reactions WHERE post_id=$1 AND user_id=$2`,
           [postId, userId],
         );
-        return Response.json({ reacted: false });
+        // Return refreshed totals so the client doesn't need an extra refetch
+        // to update the reaction chip count.
+        const totals = await sql(
+          `SELECT reaction_type, COUNT(*)::int AS count
+            FROM community_reactions WHERE post_id=$1
+            GROUP BY reaction_type`,
+          [postId],
+        );
+        return Response.json({ reacted: false, reactionType: null, totals });
       } else {
         // Change type
         await sql(

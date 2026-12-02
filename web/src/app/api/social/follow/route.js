@@ -88,8 +88,12 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const followeeId = searchParams.get("followeeId");
   const followeeType = searchParams.get("followeeType") || "user";
-  if (!followeeId)
-    return Response.json({ error: "followeeId required" }, { status: 400 });
+  const validTypes = ["user", "club", "course", "community"];
+  if (!followeeId || !validTypes.includes(followeeType))
+    return Response.json(
+      { error: "followeeId and valid followeeType required" },
+      { status: 400 },
+    );
   try {
     const row = await sql(
       `SELECT EXISTS(SELECT 1 FROM follows WHERE follower_id=$1 AND followee_type=$2 AND followee_id=$3) AS following`,

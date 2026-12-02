@@ -412,7 +412,7 @@ export default function CommunityDetailScreen() {
 
   const reportMutation = useMutation({
     mutationFn: async ({ postId, reportedUserId, reason }) => {
-      await fetch("/api/communities/report", {
+      const res = await fetch("/api/communities/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -422,9 +422,20 @@ export default function CommunityDetailScreen() {
           reason,
         }),
       });
+      // A 4xx or 5xx used to still trigger the success alert, hiding failed
+      // reports from moderators.
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Could not send the report.");
+      }
     },
     onSuccess: () =>
       Alert.alert("Reported", "Thank you — our moderators will review this."),
+    onError: (err) =>
+      Alert.alert(
+        "Couldn't report this",
+        err.message || "Please try again in a moment.",
+      ),
   });
 
   // ── Actions ───────────────────────────────────────────────────────────────

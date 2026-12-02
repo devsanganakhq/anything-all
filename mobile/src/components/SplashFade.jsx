@@ -1,17 +1,16 @@
 /**
- * Entry loading screen (#1). The native splash shows the transparent
- * high-resolution HL logo on #091811 (app.json → expo-splash-screen). This
- * overlay matches it pixel-for-pixel, so hiding the native splash is
- * invisible, then fades and gently scales the logo out into the app.
+ * Entry loading screen (#1). The native splash covers the screen with the
+ * Heathland Links brand image (HL monogram + wordmark + tagline) on #091811
+ * (app.json → expo-splash-screen). This overlay matches it pixel-for-pixel,
+ * so hiding the native splash is invisible, then fades gently into the app.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, StyleSheet } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 
-const LOGO = require("../../assets/images/splash-logo.png");
+const SPLASH = require("../../assets/images/splash-logo.png");
 const BACKGROUND = "#091811";
-const LOGO_SIZE = 184; // must equal imageWidth in app.json
 
 export function SplashFade() {
   const opacity = useRef(new Animated.Value(1)).current;
@@ -25,11 +24,11 @@ export function SplashFade() {
       Animated.timing(opacity, {
         toValue: 0,
         duration: 420,
-        delay: 180,
+        delay: 220,
         useNativeDriver: true,
       }),
       Animated.timing(scale, {
-        toValue: 1.08,
+        toValue: 1.04,
         duration: 600,
         useNativeDriver: true,
       }),
@@ -44,8 +43,6 @@ export function SplashFade() {
         StyleSheet.absoluteFill,
         {
           backgroundColor: BACKGROUND,
-          alignItems: "center",
-          justifyContent: "center",
           opacity,
           zIndex: 1000,
           elevation: 1000,
@@ -54,9 +51,12 @@ export function SplashFade() {
     >
       <StatusBar style="light" />
       <Animated.Image
-        source={LOGO}
-        resizeMode="contain"
-        style={{ width: LOGO_SIZE, height: LOGO_SIZE, transform: [{ scale }] }}
+        source={SPLASH}
+        resizeMode="cover"
+        style={[
+          StyleSheet.absoluteFill,
+          { transform: [{ scale }] },
+        ]}
       />
     </Animated.View>
   );

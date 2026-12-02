@@ -13,7 +13,7 @@ import { addCommunityMember } from "@/app/api/utils/addCommunityMember";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
 
 export async function POST(request) {
-  const userId = await getSessionUserId();
+  const userId = await getSessionUserId(request);
   const { communityId, action = "join" } = await request.json();
   if (!communityId)
     return Response.json({ error: "communityId required" }, { status: 400 });

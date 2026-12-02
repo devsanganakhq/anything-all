@@ -241,8 +241,12 @@ export function createPeopleRoutes({ sql, mailer = null }) {
         `DELETE FROM course_reviews WHERE user_id = $1`,
         `DELETE FROM course_photo_reports WHERE reported_by_user_id = $1`,
         `DELETE FROM course_photo_likes WHERE user_id = $1`,
-        `UPDATE course_photos SET approved_by = NULL WHERE approved_by = $1`,
-        `UPDATE course_photos SET rejected_by = NULL WHERE rejected_by = $1`,
+        // The `approved_by` / `rejected_by` columns don't exist on
+        // `course_photos` in this schema; the admin who moderated a photo
+        // lives in `moderated_by_admin_id` and references `admin_accounts`,
+        // not the users table, so there is nothing to clear here. Leaving
+        // the old UPDATEs in used to abort the whole delete transaction
+        // with "column does not exist".
         `DELETE FROM course_photos WHERE user_id = $1`,
         `DELETE FROM community_reports WHERE reporter_id = $1 OR reported_user_id = $1`,
         `DELETE FROM community_chat_messages WHERE user_id = $1`,

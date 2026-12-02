@@ -91,7 +91,14 @@ export function createListsRoutes({ sql }) {
         );
         listRow = updated;
 
-        await tx(`DELETE FROM curated_list_courses WHERE list_id = $1`, [existingId]);
+        // Only clear the ranked (counts_for_completion=true) rows. Bonus /
+        // non-counted rows do not appear in the admin edit UI, so wiping
+        // everything used to delete them silently.
+        await tx(
+          `DELETE FROM curated_list_courses
+            WHERE list_id = $1 AND COALESCE(counts_for_completion, true) = true`,
+          [existingId],
+        );
       } else {
         const [inserted] = await tx(
           `INSERT INTO curated_lists (title, description, is_published, display_order)
@@ -103,9 +110,13 @@ export function createListsRoutes({ sql }) {
       }
 
       for (let i = 0; i < courseIds.length; i++) {
+        // ON CONFLICT: a bonus row may already exist for this course; keep it
+        // but move it into the ranked set at the position the admin chose.
         await tx(
           `INSERT INTO curated_list_courses (list_id, course_id, position, counts_for_completion)
-           VALUES ($1, $2, $3, true)`,
+           VALUES ($1, $2, $3, true)
+           ON CONFLICT (list_id, course_id)
+           DO UPDATE SET position = EXCLUDED.position, counts_for_completion = true`,
           [listRow.id, courseIds[i], i + 1],
         );
       }

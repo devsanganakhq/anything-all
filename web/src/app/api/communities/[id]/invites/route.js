@@ -15,7 +15,7 @@ async function requireAdmin(communityId, userId) {
 }
 
 export async function GET(request, { params }) {
-  const userId = await getSessionUserId();
+  const userId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
 
   try {

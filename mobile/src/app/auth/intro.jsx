@@ -11,10 +11,12 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { Colors } from "@/constants/theme";
+import { useAuth } from "@/utils/auth/useAuth";
 
 export default function IntroScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { signIn } = useAuth();
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.green }}>
@@ -119,7 +121,7 @@ export default function IntroScreen() {
               borderRadius: 6,
               alignItems: "center",
             }}
-            onPress={() => router.replace("/(tabs)/home")}
+            onPress={() => signIn()}
           >
             <Text
               style={{

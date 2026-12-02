@@ -7,7 +7,12 @@ import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 
 export async function POST(request) {
-  const userId = await getSessionUserId(request);
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
   const { postId } = await request.json();
   if (!postId)
     return Response.json({ error: "postId required" }, { status: 400 });

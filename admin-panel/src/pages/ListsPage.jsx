@@ -23,11 +23,18 @@ export function ListsPage() {
   const [newTitle, setNewTitle] = useState("");
   const [newDesc, setNewDesc] = useState("");
 
+  const [isPublished, setIsPublished] = useState(true);
+
   const selectList = useCallback((list) => {
     setSelectedId(list?.id || null);
     setTitle(list?.title || "");
     setDescription(list?.description || "");
     setEntries(list?.courses || []);
+    // Carry the draft/published state through on Save; otherwise the server
+    // defaulted a missing flag to true and silently published drafts.
+    setIsPublished(
+      list?.is_published != null ? !!list.is_published : list?.status !== "draft",
+    );
   }, []);
 
   const loadLists = useCallback(async () => {
@@ -105,6 +112,8 @@ export function ListsPage() {
           title,
           description,
           course_ids: entries.map((e) => e.course_id),
+          is_published: isPublished,
+          status: isPublished ? "published" : "draft",
         },
       });
       toast.push("List & rankings saved.");
@@ -254,15 +263,25 @@ export function ListsPage() {
                   <span className="text-xs font-semibold uppercase tracking-wider text-hl-secondary">
                     Ranked Courses ({entries.length})
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="hl-btn-primary text-xs px-3.5 py-1.5"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {saving ? "Saving..." : "Save List & Order"}
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-xs text-hl-secondary select-none">
+                      <input
+                        type="checkbox"
+                        checked={isPublished}
+                        onChange={(e) => setIsPublished(e.target.checked)}
+                      />
+                      Published
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleSave}
+                      disabled={saving}
+                      className="hl-btn-primary text-xs px-3.5 py-1.5"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {saving ? "Saving..." : "Save List & Order"}
+                    </button>
+                  </div>
                 </div>
 
                 {entries.length === 0 ? (

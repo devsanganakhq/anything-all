@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useAuth from "@/utils/useAuth";
 import PasswordField from "../PasswordField";
 import { signUpErrorMessage, validateSignUp } from "./messages";
@@ -9,6 +9,13 @@ export default function SignUpPage() {
   const [name, setName] = useState("");
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  // Read the URL's query string after mount so the Log in link matches on both
+  // server and client renders (used to log a hydration warning when a query
+  // string was present, e.g. ?callbackUrl=...).
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    if (typeof window !== "undefined") setSearch(window.location.search);
+  }, []);
 
   const { signUpWithCredentials } = useAuth();
 
@@ -176,7 +183,7 @@ export default function SignUpPage() {
         <p style={{ textAlign: "center", fontSize: 13, color: "#5a6e61" }}>
           Already have an account?{" "}
           <a
-            href={`/account/signin${typeof window !== "undefined" ? window.location.search : ""}`}
+            href={`/account/signin${search}`}
             style={{
               color: "#1B3828",
               fontWeight: 600,
