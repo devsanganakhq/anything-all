@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Communities Tab — MY GROUPS + DISCOVER
  * Premium Heathland Links visual system
@@ -50,6 +51,7 @@ const ROLE_CONFIG = {
 const EMPTY_FILTERS = { query: "", debouncedQuery: "", category: "" };
 
 export default function CommunitiesScreen() {
+  useRefreshKeysOnFocus(["communities"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -101,6 +103,12 @@ export default function CommunitiesScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
+    // Always refetch on mount so returning here after joining a community
+    // (#8) or posting inside one (#11) shows the updated My Groups list and
+    // the fresh "X this week" post count — the default stale-while-revalidate
+    // behaviour sometimes left the previous snapshot visible for seconds.
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 
   const communities = data?.communities ?? [];
@@ -117,7 +125,12 @@ export default function CommunitiesScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["communities"] }),
+    onSuccess: async () => {
+      // Force an immediate refetch of both tabs (My Groups + Discover) so the
+      // newly-joined community lands in My Groups without a tab switch (#8).
+      await invalidateAfter("community");
+      qc.refetchQueries({ queryKey: ["communities"], type: "active" });
+    },
   });
 
   // ── Render card ───────────────────────────────────────────────────────────
@@ -134,7 +147,7 @@ export default function CommunitiesScreen() {
         activeOpacity={0.9}
       >
         {/* Cover image + gradient */}
-        <View style={{ height: 130, backgroundColor: Colors.green }}>
+        <View style={{ minHeight: 130, backgroundColor: Colors.green }}>
           {c.cover_photo_url ? (
             <Image
               source={{ uri: c.cover_photo_url }}
@@ -159,7 +172,7 @@ export default function CommunitiesScreen() {
               bottom: 0,
               left: 0,
               right: 0,
-              height: 80,
+              height: "75%",
               background: undefined,
               backgroundColor: "transparent",
             }}
@@ -200,7 +213,7 @@ export default function CommunitiesScreen() {
                     color: Colors.ivory,
                     lineHeight: 20,
                   }}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {c.name}
                 </Text>

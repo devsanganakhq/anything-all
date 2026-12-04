@@ -4,6 +4,7 @@
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request) {
   let userId;
@@ -29,7 +30,7 @@ export async function GET(request) {
           NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS name,
           u.profile_photo_url                  AS avatar,
           u.location,
-          u.home_club_name                     AS home_club,
+          ${visibleHomeClub("u", userId)}                     AS home_club,
           u.bio,
 
           CASE WHEN COALESCE((u.privacy_settings->>'stats_visible')::boolean, true)
@@ -73,7 +74,7 @@ export async function GET(request) {
             CONCAT_WS(' ', u.first_name, u.last_name) ILIKE $3 OR
             COALESCE(u.first_name, '') ILIKE $3 OR
             COALESCE(u.last_name, '') ILIKE $3 OR
-            COALESCE(u.home_club_name, '') ILIKE $3 OR
+            COALESCE(${visibleHomeClub("u", userId)}, '') ILIKE $3 OR
             COALESCE(u.location, '') ILIKE $3
           )
         ORDER BY

@@ -1,3 +1,5 @@
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import {
   PhotoAttachments,
   AttachedPhotos,
@@ -64,6 +66,7 @@ const POST_TYPES = [
 ];
 
 export default function CommunityDetailScreen() {
+  useRefreshKeysOnFocus(["community-detail", "community-posts", "community-members", "community-chat"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -169,7 +172,6 @@ export default function CommunityDetailScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    staleTime: 5 * 60 * 1000,
   });
 
   const community = detailData?.community ?? null;
@@ -242,8 +244,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
     },
   });
 
@@ -258,9 +259,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-join-requests", commId] });
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["community-members", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -275,9 +274,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
-      qc.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateAfter("community");
     },
   });
 
@@ -301,7 +298,7 @@ export default function CommunityDetailScreen() {
       setPostPhotos([]);
       setPostTitle("");
       setComposerOpen(false);
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -317,7 +314,7 @@ export default function CommunityDetailScreen() {
     },
     onSuccess: () => {
       setReactionTarget(null);
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -334,11 +331,27 @@ export default function CommunityDetailScreen() {
     onSuccess: () => {
       setCommentText("");
       setCommentPhotos([]);
-      qc.invalidateQueries({
-        queryKey: ["community-comments", commId, expandedPost],
-      });
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
+  });
+
+  // #9 — mute as a real mutation with optimistic-style invalidation so the
+  // "Mute" / "Unmute" label updates the instant the server confirms.
+  const muteMutation = useMutation({
+    mutationFn: async (nextMuted) => {
+      const r = await fetch(`/api/communities/${commId}/mute`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ muted: nextMuted }),
+      });
+      if (!r.ok) throw new Error("Unable to update notifications");
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
+      invalidateAfter("community");
+    },
+    onError: (e) => Alert.alert("Unable to update", e.message),
   });
 
   const sendChatMutation = useMutation({
@@ -354,7 +367,7 @@ export default function CommunityDetailScreen() {
     onSuccess: () => {
       setChatText("");
       setChatPhotos([]);
-      qc.invalidateQueries({ queryKey: ["community-chat", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -365,16 +378,41 @@ export default function CommunityDetailScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messageId }),
       });
-      if (!r.ok) throw new Error("Failed");
+      if (!r.ok) throw new Error("Unable to delete message");
       return r.json();
     },
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["community-chat", commId] }),
+    onSuccess: () => invalidateAfter("community"),
+    onError: (e) => Alert.alert("Unable to delete", e.message),
   });
+
+  const deletePostMutation = useMutation({
+    mutationFn: async (postId) => {
+      const r = await fetch(`/api/communities/${commId}/posts`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      });
+      if (!r.ok) throw new Error("Unable to delete post");
+      return r.json();
+    },
+    onSuccess: () => invalidateAfter("community"),
+    onError: (e) => Alert.alert("Unable to delete", e.message),
+  });
+
+  // #8: deleting your own message or post (and its images) is confirmed first.
+  const confirmDelete = (what, onConfirm) =>
+    Alert.alert(
+      `Delete ${what}?`,
+      `This removes the ${what} and any photos in it for everyone. This cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: onConfirm },
+      ],
+    );
 
   const reportMutation = useMutation({
     mutationFn: async ({ postId, reportedUserId, reason }) => {
-      await fetch("/api/communities/report", {
+      const res = await fetch("/api/communities/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -384,9 +422,20 @@ export default function CommunityDetailScreen() {
           reason,
         }),
       });
+      // A 4xx or 5xx used to still trigger the success alert, hiding failed
+      // reports from moderators.
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Could not send the report.");
+      }
     },
     onSuccess: () =>
       Alert.alert("Reported", "Thank you — our moderators will review this."),
+    onError: (err) =>
+      Alert.alert(
+        "Couldn't report this",
+        err.message || "Please try again in a moment.",
+      ),
   });
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -415,7 +464,8 @@ export default function CommunityDetailScreen() {
       opts.push({
         text: "Delete Message",
         style: "destructive",
-        onPress: () => deleteChatMutation.mutate(msg.id),
+        onPress: () =>
+          confirmDelete("message", () => deleteChatMutation.mutate(msg.id)),
       });
     }
     opts.push({ text: "Cancel", style: "cancel" });
@@ -433,7 +483,8 @@ export default function CommunityDetailScreen() {
       opts.push({
         text: "Delete Post",
         style: "destructive",
-        onPress: () => {},
+        onPress: () =>
+          confirmDelete("post", () => deletePostMutation.mutate(post.id)),
       });
     }
     opts.push({
@@ -824,28 +875,36 @@ export default function CommunityDetailScreen() {
               );
             })}
 
-            {/* Add reaction */}
+            {/* Add reaction — always a plain "+" so it never mirrors the
+                user's current reaction emoji (which looked like a duplicate
+                of the summary chip, #10). Picker opens on tap. */}
             {isMember && (
               <TouchableOpacity
                 onPress={() =>
                   setReactionTarget(reactionTarget === post.id ? null : post.id)
                 }
+                accessibilityLabel={
+                  post.my_reaction ? "Change your reaction" : "Add a reaction"
+                }
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 3,
-                  paddingHorizontal: 8,
+                  paddingHorizontal: 10,
                   paddingVertical: 4,
                   borderRadius: Radius.pill,
                   borderWidth: 1,
                   borderColor: Colors.border,
                 }}
               >
-                <Text style={{ fontSize: 11 }}>
-                  {post.my_reaction
-                    ? (REACTION_TYPES.find((x) => x.key === post.my_reaction)
-                        ?.emoji ?? "👍")
-                    : "+"}
+                <Text
+                  style={{
+                    fontSize: 14,
+                    lineHeight: 16,
+                    color: Colors.textSecondary,
+                  }}
+                >
+                  +
                 </Text>
               </TouchableOpacity>
             )}
@@ -1916,8 +1975,16 @@ export default function CommunityDetailScreen() {
   // ── Main render ───────────────────────────────────────────────────────────
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
+      <ScreenStatusBar style="light" />
       {/* ── Cover header ────────────────────────────────────────────────── */}
-      <View style={{ height: 180 + insets.top, backgroundColor: Colors.green }}>
+      <View
+        style={{
+          minHeight: 180 + insets.top,
+          paddingTop: insets.top + 54,
+          justifyContent: "flex-end",
+          backgroundColor: Colors.green,
+        }}
+      >
         {community.cover_photo_url && (
           <Image
             source={{ uri: community.cover_photo_url }}
@@ -1970,12 +2037,7 @@ export default function CommunityDetailScreen() {
 
         {/* Community name + info on cover */}
         <View
-          style={{
-            position: "absolute",
-            bottom: 16,
-            left: Spacing.screenH,
-            right: Spacing.screenH,
-          }}
+          style={{ paddingHorizontal: Spacing.screenH, paddingBottom: 16 }}
         >
           <View
             style={{
@@ -2108,29 +2170,35 @@ export default function CommunityDetailScreen() {
 
           {isMember && (
             <TouchableOpacity
-              onPress={async () => {
-                try {
-                  const response = await fetch(
-                    `/api/communities/${commId}/mute`,
-                    {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ muted: !community.muted }),
-                    },
-                  );
-                  if (!response.ok)
-                    throw Error("Unable to update notifications");
-                  qc.invalidateQueries({
-                    queryKey: ["community-detail", commId],
-                  });
-                } catch (e) {
-                  Alert.alert("Unable to update", e.message);
-                }
+              onPress={() => muteMutation.mutate(!community.muted)}
+              disabled={muteMutation.isPending}
+              accessibilityRole="button"
+              accessibilityLabel={
+                community.muted
+                  ? "Unmute community notifications"
+                  : "Mute community notifications"
+              }
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: Radius.pill,
+                borderWidth: 1,
+                borderColor: community.muted ? Colors.green : Colors.border,
+                backgroundColor: community.muted
+                  ? Colors.greenLight
+                  : Colors.white,
+                opacity: muteMutation.isPending ? 0.6 : 1,
               }}
-              style={{ padding: 10 }}
             >
-              <Text style={{ color: Colors.green }}>
-                {community.muted ? "Unmute" : "Mute"}
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "700",
+                  letterSpacing: 1,
+                  color: community.muted ? Colors.green : Colors.textSecondary,
+                }}
+              >
+                {community.muted ? "MUTED" : "MUTE"}
               </Text>
             </TouchableOpacity>
           )}

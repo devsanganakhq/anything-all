@@ -1,4 +1,5 @@
-import { PassportActivitySection } from "@/components/PassportActivitySections";
+import { useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
+import { PassportSections } from "@/components/PassportSections";
 import { CuratedLists } from "@/components/CuratedLists";
 import { PassportFavourites } from "@/components/PassportFavourites";
 /**
@@ -29,7 +30,6 @@ import {
   MessageSquare,
   Users,
   Flag,
-  Settings,
   TrendingUp,
   BookOpen,
   Map,
@@ -37,12 +37,13 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { Colors, Spacing, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/theme";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 import { HomeClubIcon, MemberClubIcon } from "@/components/ClubIcons";
 import { Alert } from "react-native";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useOpenUserProfile } from "@/utils/openUserProfile";
+import { countryFlag } from "@/utils/countryFlags";
 
 const { width: SCREEN_W } = Dimensions.get("window");
 const CARD_W = SCREEN_W * 0.72;
@@ -83,20 +84,6 @@ const RANKING_ACCENTS = {
 
 const PODIUM_COLORS = { 1: Colors.gold, 2: "#B8BEC6", 3: "#C4965A" };
 
-// ── Country flag helper ───────────────────────────────────────────────────────
-const COUNTRY_FLAGS = {
-  England: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
-  Scotland: "🏴󠁧󠁢󠁳󠁣󠁴󠁿",
-  Wales: "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
-  Ireland: "🇮🇪",
-  "Northern Ireland": "🇬🇧",
-  France: "🇫🇷",
-  Spain: "🇪🇸",
-  Portugal: "🇵🇹",
-  USA: "🇺🇸",
-  Australia: "🇦🇺",
-};
-
 function passportLevel(playedCount) {
   return Math.max(1, Math.floor(Number(playedCount || 0) / 5) + 1);
 }
@@ -115,6 +102,7 @@ function memberSinceLabel(profile) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 export default function PassportScreen() {
+  useRefreshKeysOnFocus(["passport-stats", "passport-inline", "user-profile", "curated-lists", "passport-favourites", "leaderboard", "user-memberships", "passport-achievements"]);
   const insets = useRef(useSafeAreaInsets()).current;
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -137,7 +125,6 @@ export default function PassportScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    staleTime: 1000 * 60 * 5,
   });
 
   const lbScope =
@@ -243,8 +230,14 @@ export default function PassportScreen() {
       icon: Award,
       count: `${unlockedCount}/${totalAchievements}`,
       color: Colors.purple,
-      route: null,
-      comingSoon: true,
+      route: "/passport/achievements",
+    },
+    {
+      label: "Lists",
+      icon: BookOpen,
+      count: stats.lists_completed || 0,
+      color: Colors.green,
+      route: "/lists",
     },
     {
       label: "My Clubs",
@@ -325,11 +318,16 @@ export default function PassportScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: Colors.ivory,
+        paddingTop: insets.top,
+      }}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingTop: insets.top,
           paddingBottom: insets.bottom + 110,
         }}
       >
@@ -354,13 +352,6 @@ export default function PassportScreen() {
           >
             MY GOLF PASSPORT
           </Text>
-          <TouchableOpacity>
-            <Settings
-              color={Colors.textSecondary}
-              size={19}
-              strokeWidth={1.6}
-            />
-          </TouchableOpacity>
         </View>
 
         {/* ── Profile hero ───────────────────────────────────────────────── */}
@@ -472,7 +463,7 @@ export default function PassportScreen() {
             <View
               style={{ width: 1, backgroundColor: "rgba(245,241,235,0.15)" }}
             />
-            <HeroStat label="WISH LIST" value={stats.wishlist_count} large />
+            <HeroStat label="ROUNDS RECORDED" value={stats.rounds_count} large />
             <View
               style={{ width: 1, backgroundColor: "rgba(245,241,235,0.15)" }}
             />
@@ -516,7 +507,6 @@ export default function PassportScreen() {
         </View>
 
         <PassportFavourites editable />
-        <CuratedLists passport />
         {/* ── Courses by country mini-bar ──────────────────────────────────── */}
         {byCountry.length > 0 && (
           <View style={{ marginHorizontal: Spacing.screenH, marginBottom: 22 }}>
@@ -585,16 +575,17 @@ export default function PassportScreen() {
         {/* ── PASSPORT SECTIONS ───────────────────────────────────────────── */}
         <View style={{ marginHorizontal: Spacing.screenH, marginTop: 22 }}>
           <SectionHeader label="MY PASSPORT" icon={BookOpen} inline />
-          <View style={{ gap: 9, marginTop: 10 }}>
-            {SECTIONS.map((s) => s.kind ? (
-              <PassportActivitySection key={s.label} kind={s.kind} label={s.label} />
-            ) : (
-              <PassportSectionRow
-                key={s.label}
-                section={s}
-                onPress={() => s.route && router.push(s.route)}
-              />
-            ))}
+          <View style={{ marginTop: 12 }}>
+            <PassportSections
+              isOwn
+              tabs={SECTIONS.filter((s) => s.kind || s.route).map((s) => ({
+                key: s.kind || s.label,
+                label: s.label,
+                count: s.count,
+                kind: s.kind,
+                route: s.route,
+              }))}
+            />
           </View>
         </View>
 
@@ -646,7 +637,7 @@ export default function PassportScreen() {
                       }}
                     >
                       <Text style={{ fontSize: 16, marginRight: 8 }}>
-                        {COUNTRY_FLAGS[c.country] ?? "🌍"}
+                        {countryFlag(c.country)}
                       </Text>
                       <Text
                         style={{
@@ -972,6 +963,8 @@ function HeroStat({ label, value, large, gold }) {
         {value}
       </Text>
       <Text
+        // Capped so a long word is never split across lines.
+        maxFontSizeMultiplier={TIGHT_FONT_SCALE}
         style={{
           fontSize: 7,
           fontWeight: "700",
@@ -1492,7 +1485,7 @@ function CountryBar({ countries, total }) {
               }}
             />
             <Text style={{ fontSize: 10, color: Colors.textSecondary }}>
-              {COUNTRY_FLAGS[c.country] ?? ""} {c.country} {c.count}
+              {countryFlag(c.country)} {c.country} {c.count}
             </Text>
           </View>
         ))}

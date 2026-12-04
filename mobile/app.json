@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Heathland Links",
-    "version": "2.0.2",
+    "version": "2.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "automatic",
@@ -89,9 +89,8 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
+          "image": "./assets/images/splash-logo.png",
+          "resizeMode": "cover",
           "backgroundColor": "#091811"
         }
       ],

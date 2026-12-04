@@ -28,3 +28,12 @@ build/
 .react-router/
 .vercel/
 **/.vercel/
+
+# Local tooling / IDE / scratch artifacts (never commit)
+.claude/
+.cursor/
+**/.revyl/
+**/.vitest/
+web/.vitest/
+admin-panel/dist/
+admin-panel/node_modules/

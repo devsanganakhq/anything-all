@@ -13,6 +13,54 @@ import { feedVisibility } from "@/app/api/utils/feedVisibility";
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
+
+// $1 is always the viewer.
+const FRIEND_OF_VIEWER = `EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted'
+  AND ((f.user_id=$1 AND f.friend_id=fp.author_id) OR (f.friend_id=$1 AND f.user_id=fp.author_id)))`;
+const PUBLIC_AUTHOR = `COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)`;
+// Shares a Home or Away club with the viewer: club memberships (course ids),
+// or the free-text home club for golfers who have not added memberships.
+const SHARES_CLUB = `(
+  EXISTS(SELECT 1 FROM user_club_memberships mine JOIN user_club_memberships theirs
+    ON theirs.club_id=mine.club_id
+   WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id
+     AND (theirs.visibility='public' OR ${FRIEND_OF_VIEWER}))
+  OR EXISTS(SELECT 1 FROM users me WHERE me.id=$1
+    AND NULLIF(LOWER(TRIM(me.home_club_name)),'') = LOWER(TRIM(${visibleHomeClub("u", "$1")})))
+)`;
+const SHARES_COMMUNITY = `EXISTS(SELECT 1 FROM community_members mine JOIN community_members theirs
+  ON theirs.community_id=mine.community_id WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id)`;
+export const ACHIEVEMENT_POST_TYPES = `('achievement','milestone','list_complete','passport_complete','ranking_progress','ranking_complete')`;
+
+/**
+ * News Feed tabs:
+ *   all          own activity + friends + community co-members + public profiles
+ *   friends      friends only
+ *   clubs        friends / public profiles sharing a Home or Away club
+ *   communities  friends / public profiles sharing a community group
+ *   achievements achievements earned by friends / public profiles
+ */
+export function feedAudience(filter) {
+  const others = `fp.author_id<>$1 AND (${FRIEND_OF_VIEWER} OR ${PUBLIC_AUTHOR})`;
+  switch (filter) {
+    case "friends":
+      return `fp.author_id<>$1 AND ${FRIEND_OF_VIEWER}`;
+    case "clubs":
+      return `${others} AND ${SHARES_CLUB}`;
+    case "communities":
+      return `${others} AND ${SHARES_COMMUNITY}`;
+    case "achievements":
+      return `${others} AND fp.post_type IN ${ACHIEVEMENT_POST_TYPES}`;
+    default:
+      return `(fp.author_id=$1 OR ${FRIEND_OF_VIEWER} OR ${SHARES_COMMUNITY} OR ${PUBLIC_AUTHOR})`;
+  }
+}
+
+// A review is also a round (#22): a "played" post for a round that belongs to
+// a review is never shown next to that review's post.
+export const REVIEW_ROUND_DUPLICATE = `NOT (fp.post_type='played_course' AND COALESCE(fp.metadata->>'round_id','') ~ '^[0-9]+$'
+  AND EXISTS(SELECT 1 FROM course_rounds rr WHERE rr.id=(fp.metadata->>'round_id')::int AND rr.review_id IS NOT NULL))`;
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -36,39 +84,11 @@ export async function GET(request) {
   }
 
   try {
-    // ── Author subquery ────────────────────────────────────────────────────
-    let authorSubquery;
-    let extraWhere = "";
-
-    if (filter === "friends") {
-      extraWhere = `AND fp.author_id <> ${userId}`;
-      authorSubquery = `
-        SELECT friend_id AS author_id FROM friendships WHERE user_id = ${userId} AND status = 'accepted'
-        UNION
-        SELECT user_id AS author_id FROM friendships WHERE friend_id = ${userId} AND status = 'accepted'
-      `;
-    } else if (filter === "clubs") {
-      extraWhere = `AND fp.post_type IN ('club_update')`;
-      authorSubquery = `SELECT id AS author_id FROM users`;
-    } else if (filter === "communities") {
-      extraWhere = `AND fp.post_type IN ('community_discussion')
-        AND fp.community_id IN (
-          SELECT community_id FROM community_members WHERE user_id = ${userId}
-        )`;
-      authorSubquery = `SELECT id AS author_id FROM users`;
-    } else if (filter === "achievements") {
-      extraWhere = `AND fp.post_type IN ('achievement','ranking_progress','milestone','passport_complete','ranking_complete')`;
-      authorSubquery = `
-        SELECT friend_id AS author_id FROM friendships WHERE user_id = ${userId} AND status = 'accepted'
-        UNION SELECT user_id AS author_id FROM friendships WHERE friend_id = ${userId} AND status = 'accepted'
-        UNION SELECT followee_id AS author_id FROM follows WHERE follower_id = ${userId} AND followee_type = 'user'
-        UNION SELECT ${userId}
-      `;
-    } else {
-      // Public chronological discovery is independent of the friendship graph.
-      authorSubquery = `SELECT id AS author_id FROM users
-        WHERE COALESCE((privacy_settings->>'profile_visible')::boolean, true) = true OR id=${userId} OR id IN(SELECT friend_id FROM friendships WHERE user_id=${userId} AND status='accepted' UNION SELECT user_id FROM friendships WHERE friend_id=${userId} AND status='accepted')`;
-    }
+    // ── Audience per tab (client rules #14/#15) ────────────────────────────
+    // feedVisibility (below) already limits every tab to the viewer's own
+    // posts, friends' posts, and public posts from public profiles, so each
+    // tab only narrows WHO the author is.
+    const audience = feedAudience(filter);
 
     // ── Main query ─────────────────────────────────────────────────────────
     const rows = await sql(
@@ -82,7 +102,7 @@ export async function GET(request) {
           u.profile_photo_url                  AS author_avatar,
           u.location                           AS author_location,
           CASE WHEN COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-               THEN u.home_club_name ELSE NULL END AS author_home_club,
+               THEN ${visibleHomeClub("u", "$1")} ELSE NULL END AS author_home_club,
 
           -- Course
           CASE WHEN NULLIF(TRIM(c.club_name), '') IS NOT NULL AND LOWER(TRIM(c.club_name)) <> LOWER(TRIM(c.name)) THEN c.club_name || ', ' || c.name ELSE c.name END AS course_name,
@@ -195,7 +215,7 @@ export async function GET(request) {
         LEFT JOIN course_reviews cr ON cr.id=(fp.metadata->>'course_review_id')::int AND cr.deleted_at IS NULL
         LEFT JOIN course_rounds rd ON rd.id=(fp.metadata->>'round_id')::int
 
-        WHERE fp.author_id IN (${authorSubquery})
+        WHERE ${audience}
           AND ${feedVisibility}
           AND fp.is_sponsored = false
           AND NOT EXISTS (SELECT 1 FROM friendships blocked
@@ -204,7 +224,7 @@ export async function GET(request) {
                 OR (blocked.friend_id = $1 AND blocked.user_id = fp.author_id)))
           AND fp.id NOT IN (SELECT post_id FROM feed_hidden_posts WHERE user_id = $1)
 
-          ${extraWhere}
+          AND ${REVIEW_ROUND_DUPLICATE}
 
         ORDER BY fp.created_at DESC, fp.id DESC
         LIMIT $2 OFFSET $3`,
@@ -214,15 +234,16 @@ export async function GET(request) {
     const countRows = await sql(
       `SELECT COUNT(DISTINCT fp.id)::int AS total
         FROM feed_posts fp JOIN users u ON fp.author_id = u.id
-        WHERE fp.author_id IN (${authorSubquery})
-          AND fp.is_private = false AND fp.is_sponsored = false
+        WHERE ${audience}
+          AND ${feedVisibility}
+          AND fp.is_sponsored = false
           AND NOT EXISTS (SELECT 1 FROM friendships blocked
             WHERE blocked.status = 'blocked'
               AND ((blocked.user_id = $1 AND blocked.friend_id = fp.author_id)
                 OR (blocked.friend_id = $1 AND blocked.user_id = fp.author_id)))
           AND fp.id NOT IN (SELECT post_id FROM feed_hidden_posts WHERE user_id = $1)
 
-          ${extraWhere}`,
+          AND ${REVIEW_ROUND_DUPLICATE}`,
       [userId],
     );
 

@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 /**
  * Home — Heathland Links Activity Feed
@@ -41,6 +42,7 @@ import {
 } from "@/components/Home/FeedStates";
 
 export default function HomeScreen() {
+  useRefreshKeysOnFocus(["feed", "user-profile", "notifications"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -59,9 +61,11 @@ export default function HomeScreen() {
       if (!r.ok) throw new Error("Profile failed");
       return r.json();
     },
-    staleTime: 300_000,
   });
-  const firstName = profileData?.profile?.first_name || "Golfer";
+  // Blank while loading, so the greeting never flashes a stand-in name.
+  const firstName = profileData
+    ? profileData.profile?.first_name || "Golfer"
+    : "";
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -92,13 +96,11 @@ export default function HomeScreen() {
     queryFn: ({ pageParam }) => fetchFeedPage({ pageParam, filter }),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
-    enabled: filter !== "clubs",
   });
 
   const posts = useMemo(
-    () =>
-      filter === "clubs" ? [] : (data?.pages.flatMap((p) => p.posts) ?? []),
-    [data, filter],
+    () => data?.pages.flatMap((p) => p.posts) ?? [],
+    [data],
   );
 
   // ── Reaction picker animation ────────────────────────────────────────────
@@ -185,7 +187,7 @@ export default function HomeScreen() {
         body: JSON.stringify({ postId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed", filter] }),
+    onSuccess: () => invalidateAfter("feed"),
   });
 
   // ── Delete ───────────────────────────────────────────────────────────────
@@ -193,7 +195,7 @@ export default function HomeScreen() {
     mutationFn: async (postId) => {
       await fetch(`/api/feed/${postId}`, { method: "DELETE" });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed", filter] }),
+    onSuccess: () => invalidateAfter("feed"),
   });
 
   // ── Actions ──────────────────────────────────────────────────────────────
@@ -307,9 +309,6 @@ export default function HomeScreen() {
     );
 
   const ListEmpty = () => {
-    if (filter === "clubs") {
-      return <EmptyState filter={filter} router={router} />;
-    }
     if (isLoading) return <LoadingState />;
     if (isError) return <ErrorState onRetry={refetch} />;
     return <EmptyState filter={filter} router={router} />;

@@ -1,8 +1,9 @@
 /**
- * Shared Explore map pieces — provider, styled map, status pins, clusters.
+ * Shared Explore map pieces — Heritage Golf Atlas map style,
+ * Option C bespoke status pins with selected halo, and concentric clusters.
  */
 import React, { useEffect, useState } from "react";
-import { View, Text, Platform } from "react-native";
+import { View, Text, Platform, PixelRatio } from "react-native";
 import { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { Colors } from "@/constants/theme";
 import { getClusterStyle } from "@/utils/mapClustering";
@@ -13,9 +14,9 @@ export const MAP_PROVIDER =
     : undefined;
 
 export const MARKER = {
-  played: { bg: "#2C6E49", border: "#1B4D35" },
-  wishlisted: { bg: "#C9A84C", border: "#A8843A" },
-  unplayed: { bg: "#1B3828", border: "#0E1E15" },
+  played: { bg: "#2C6E49", border: "#F5F1EB" },
+  wishlisted: { bg: "#C9A84C", border: "#F5F1EB" },
+  unplayed: { bg: "#1B3828", border: "#F5F1EB" },
 };
 
 export function getMarkerStyle(course) {
@@ -24,20 +25,65 @@ export function getMarkerStyle(course) {
   return MARKER.unplayed;
 }
 
+/**
+ * Curated Heathland Links "Heritage Golf Atlas" map palette:
+ * warm parchment land (#F2EDE3), sage golf courses & parks (#DCE8D8),
+ * muted coastal slate-blue water (#C4D7E0), subtle ivory roads, deep forest labels.
+ */
 export const MAP_STYLE = [
+  { elementType: "geometry", stylers: [{ color: "#F2EDE3" }] },
+  { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
   { featureType: "poi", stylers: [{ visibility: "off" }] },
+  {
+    featureType: "poi.park",
+    elementType: "geometry",
+    stylers: [{ visibility: "on" }, { color: "#DCE8D8" }],
+  },
+  {
+    featureType: "poi.sports_complex",
+    elementType: "geometry",
+    stylers: [{ visibility: "on" }, { color: "#D4E4CF" }],
+  },
   { featureType: "transit", stylers: [{ visibility: "off" }] },
   {
-    featureType: "landscape",
+    featureType: "landscape.natural",
     elementType: "geometry",
-    stylers: [{ color: "#F0EBE0" }],
+    stylers: [{ color: "#E7EFE2" }],
   },
-  { featureType: "landscape.natural", stylers: [{ color: "#E8F0E4" }] },
-  { featureType: "water", stylers: [{ color: "#C9D8E8" }] },
+  {
+    featureType: "landscape.man_made",
+    elementType: "geometry",
+    stylers: [{ color: "#EFEAE0" }],
+  },
+  {
+    featureType: "water",
+    elementType: "geometry",
+    stylers: [{ color: "#C4D7E0" }],
+  },
+  {
+    featureType: "water",
+    elementType: "labels.text.fill",
+    stylers: [{ color: "#5E7C8A" }],
+  },
   {
     featureType: "road",
     elementType: "geometry",
-    stylers: [{ color: "#FFFFFF" }],
+    stylers: [{ color: "#FAF7F2" }],
+  },
+  {
+    featureType: "road",
+    elementType: "geometry.stroke",
+    stylers: [{ color: "#E5DFD3" }],
+  },
+  {
+    featureType: "road.highway",
+    elementType: "geometry",
+    stylers: [{ color: "#EFE8DA" }],
+  },
+  {
+    featureType: "road.highway",
+    elementType: "geometry.stroke",
+    stylers: [{ color: "#DED5C3" }],
   },
   {
     featureType: "road",
@@ -45,9 +91,29 @@ export const MAP_STYLE = [
     stylers: [{ color: "#7A8570" }],
   },
   {
+    featureType: "administrative.country",
+    elementType: "geometry.stroke",
+    stylers: [{ color: "#B8B0A0" }, { weight: 1 }],
+  },
+  {
+    featureType: "administrative.province",
+    elementType: "geometry.stroke",
+    stylers: [{ color: "#D5CEC0" }],
+  },
+  {
+    featureType: "administrative.country",
+    elementType: "labels.text.fill",
+    stylers: [{ color: "#1B3828" }],
+  },
+  {
     featureType: "administrative.locality",
     elementType: "labels.text.fill",
     stylers: [{ color: "#1B3828" }],
+  },
+  {
+    featureType: "administrative.locality",
+    elementType: "labels.text.stroke",
+    stylers: [{ color: "#F5F1EB" }, { weight: 2.5 }],
   },
 ];
 
@@ -60,6 +126,7 @@ function courseMarkerPropsEqual(prev, next) {
     pc?.longitude === nc?.longitude &&
     pc?.user_played === nc?.user_played &&
     pc?.user_wishlisted === nc?.user_wishlisted &&
+    prev.selected === next.selected &&
     prev.onPress === next.onPress
   );
 }
@@ -78,84 +145,108 @@ function clusterMarkerPropsEqual(prev, next) {
   );
 }
 
+// Teardrop pins are ready-made images: nothing has to be snapshotted from a
+// view, so they cannot be clipped, and the tip sits exactly on the course.
+const PIN_IMAGES = {
+  unplayed: require("../../assets/images/pins/pin-unplayed.png"),
+  unplayedSelected: require("../../assets/images/pins/pin-unplayed-selected.png"),
+  played: require("../../assets/images/pins/pin-played.png"),
+  playedSelected: require("../../assets/images/pins/pin-played-selected.png"),
+  saved: require("../../assets/images/pins/pin-saved.png"),
+  savedSelected: require("../../assets/images/pins/pin-saved-selected.png"),
+};
+const PIN_HEIGHT = 36; // logical size of the images above
+const PIN_HEIGHT_SELECTED = 49;
+
 /**
- * Status-coloured map pin used on Explore map and filtered list maps.
- * Android only snapshots custom marker views while tracksViewChanges is true.
+ * Course pin used on the Explore map and list maps.
+ * Played: fairway green with a tick. Saved: heritage gold with a heart.
+ * Unplayed: deep forest with an ivory dot. Selected: the same pin, larger.
  */
-export const CourseMarker = React.memo(function CourseMarker({ course, onPress }) {
-  const style = getMarkerStyle(course);
-  const [tracksViewChanges, setTracksViewChanges] = useState(true);
-  const size = course?.user_played ? 14 : course?.user_wishlisted ? 13 : 10;
+export const CourseMarker = React.memo(function CourseMarker({
+  course,
+  selected = false,
+  onPress,
+}) {
   const lat = Number(course?.latitude);
   const lng = Number(course?.longitude);
 
-  useEffect(() => {
-    setTracksViewChanges(true);
-    const t = setTimeout(() => setTracksViewChanges(false), 400);
-    return () => clearTimeout(t);
-  }, [course?.user_played, course?.user_wishlisted, course?.id]);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lng) > 180
+  ) {
+    return null;
+  }
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const isPlayed = !!course.user_played;
+  const isSaved = !isPlayed && !!course.user_wishlisted;
+  const status = isPlayed ? "played" : isSaved ? "saved" : "unplayed";
+  const height = selected ? PIN_HEIGHT_SELECTED : PIN_HEIGHT;
 
   return (
     <Marker
       coordinate={{ latitude: lat, longitude: lng }}
+      image={PIN_IMAGES[selected ? `${status}Selected` : status]}
       onPress={(e) => {
         // iOS also fires MapView.onPress unless stopped — that races preview open/close and can crash.
         e?.stopPropagation?.();
         onPress?.(course);
       }}
       stopPropagation
-      tracksViewChanges={tracksViewChanges}
-      anchor={{ x: 0.5, y: 0.5 }}
-    >
-      <View
-        collapsable={false}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          backgroundColor: style.bg,
-          borderWidth: 2,
-          borderColor: style.border,
-        }}
-      />
-    </Marker>
+      zIndex={selected ? 999 : isPlayed ? 20 : isSaved ? 15 : 5}
+      anchor={{ x: 0.5, y: 1 }} // Google Maps: the tip of the pin
+      centerOffset={{ x: 0, y: -height / 2 }} // Apple Maps equivalent
+    />
   );
 }, courseMarkerPropsEqual);
 
+// On Android with the new architecture react-native-maps draws a custom marker
+// view into a 100 x 100 px bitmap. A larger view is cut off on the right and
+// bottom, and a smaller one is placed off-centre, so the badge is laid out in a
+// box of exactly that size.
+const ANDROID_MARKER_BOX =
+  Platform.OS === "android" ? Math.floor(100 / PixelRatio.get()) : null;
+
 function clusterSize(pointCount) {
-  if (pointCount >= 100) return 48;
-  if (pointCount >= 25) return 40;
-  if (pointCount >= 10) return 36;
-  return 32;
+  const size =
+    pointCount >= 100 ? 40 : pointCount >= 25 ? 36 : pointCount >= 10 ? 33 : 30;
+  return ANDROID_MARKER_BOX ? Math.min(size, ANDROID_MARKER_BOX) : size;
 }
 
-/**
- * Cluster badge for grouped course pins at low zoom levels.
- * Android marker bitmaps clip edge/border pixels unless the snapshot
- * view is larger than the circle and marked non-collapsable.
- */
+/** Round number badge for grouped courses. */
 export const ClusterMarker = React.memo(function ClusterMarker({
   feature,
   onPress,
 }) {
-  const coords = feature?.geometry?.coordinates;
-  if (!coords) return null;
-  const [lng, lat] = coords;
-  const pointCount = feature.properties.point_count ?? 0;
-  const style = getClusterStyle(feature.properties);
-  const size = clusterSize(pointCount);
-  const pad = 6;
+  // Hooks run unconditionally (#3): an early return before useState /
+  // useEffect changes the hook order when a feature loses its coordinates
+  // between renders and crashes the map ("Rendered fewer hooks than expected").
   const [tracksViewChanges, setTracksViewChanges] = useState(true);
+  const coords = feature?.geometry?.coordinates;
+  const lng = Number(coords?.[0]);
+  const lat = Number(coords?.[1]);
+  const pointCount = feature?.properties?.point_count ?? 0;
 
   useEffect(() => {
     setTracksViewChanges(true);
-    const t = setTimeout(() => setTracksViewChanges(false), 400);
+    const t = setTimeout(() => setTracksViewChanges(false), 450);
     return () => clearTimeout(t);
   }, [pointCount, lat, lng]);
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lng) > 180
+  ) {
+    return null;
+  }
+
+  const style = getClusterStyle(feature.properties);
+  const size = clusterSize(pointCount);
+  const box = ANDROID_MARKER_BOX ?? size;
 
   return (
     <Marker
@@ -165,17 +256,17 @@ export const ClusterMarker = React.memo(function ClusterMarker({
         onPress?.(feature);
       }}
       stopPropagation
+      zIndex={30}
       tracksViewChanges={tracksViewChanges}
       anchor={{ x: 0.5, y: 0.5 }}
     >
       <View
         collapsable={false}
         style={{
-          width: size + pad * 2,
-          height: size + pad * 2,
+          width: box,
+          height: box,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "transparent",
         }}
       >
         <View
@@ -185,16 +276,15 @@ export const ClusterMarker = React.memo(function ClusterMarker({
             height: size,
             borderRadius: size / 2,
             backgroundColor: style.bg,
-            borderWidth: 2,
-            borderColor: style.border,
+            borderWidth: 1.8,
+            borderColor: Colors.ivory,
             justifyContent: "center",
             alignItems: "center",
-            overflow: "hidden",
           }}
         >
           <Text
             style={{
-              fontSize: pointCount >= 100 ? 11 : 12,
+              fontSize: pointCount >= 100 ? 10 : 12,
               fontWeight: "700",
               color: Colors.ivory,
               textAlign: "center",

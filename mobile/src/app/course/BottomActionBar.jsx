@@ -11,11 +11,19 @@ import {
 } from "lucide-react-native";
 import { Colors, Spacing } from "@/constants/theme";
 
-export function SecondaryAction({ icon: Icon, label, onPress, active, color }) {
+export function SecondaryAction({
+  icon: Icon,
+  label,
+  onPress,
+  active,
+  color,
+  disabled,
+}) {
   const c = color || Colors.green;
   return (
     <TouchableOpacity
       onPress={onPress}
+      disabled={disabled}
       style={{ flex: 1, alignItems: "center", gap: 3 }}
       activeOpacity={0.7}
     >
@@ -52,6 +60,8 @@ export function SecondaryAction({ icon: Icon, label, onPress, active, color }) {
 export function BottomActionBar({
   insets,
   handleMarkPlayed,
+  hasReviewed,
+  canReview,
   alreadyPlayed,
   wishlisted,
   wishlistMutation,
@@ -76,13 +86,14 @@ export function BottomActionBar({
         paddingBottom: insets.bottom + 12,
       }}
     >
-      {/* Primary CTA row */}
+      {/* Activity row: review + round. Wishlist gets its own row so no label is
+          clipped on narrow screens or with larger system fonts (client B15). */}
       <View style={{ flexDirection: "row", gap: 10, marginBottom: 10 }}>
-        <TouchableOpacity
-          onPress={handleMarkPlayed}
+        {(canReview || !hasReviewed) && <TouchableOpacity
+          onPress={() => handleMarkPlayed("review")}
           style={{
             flex: 1,
-            backgroundColor: alreadyPlayed ? Colors.success : Colors.green,
+            backgroundColor: Colors.green,
             paddingVertical: 14,
             borderRadius: 8,
             alignItems: "center",
@@ -103,18 +114,32 @@ export function BottomActionBar({
               letterSpacing: 1.2,
               color: Colors.ivory,
             }}
+            numberOfLines={2}
           >
-            {alreadyPlayed ? "RECORD ANOTHER ROUND" : "RECORD ROUND"}
+            REVIEW COURSE
+          </Text>
+        </TouchableOpacity>}
+
+        {/* Rounds are always available, including during the review cooldown. */}
+        <TouchableOpacity
+          onPress={() => handleMarkPlayed("round")}
+          style={{ flex: 1, backgroundColor: Colors.success, paddingVertical: 14, borderRadius: 8, alignItems: "center", justifyContent: "center" }}
+        >
+          <Text style={{ fontSize: 10, fontWeight: "700", color: Colors.ivory, letterSpacing: 1, textAlign: "center" }}
+            numberOfLines={2}>
+            RECORD ROUND
           </Text>
         </TouchableOpacity>
+      </View>
 
+      <View style={{ flexDirection: "row", marginBottom: 10 }}>
         <TouchableOpacity
           onPress={() => !alreadyPlayed && wishlistMutation.mutate()}
           disabled={alreadyPlayed || wishlistMutation.isPending}
           style={{
             flex: 1,
             backgroundColor: wishlisted ? Colors.purple : Colors.white,
-            paddingVertical: 14,
+            paddingVertical: 11,
             borderRadius: 8,
             alignItems: "center",
             flexDirection: "row",
@@ -141,6 +166,7 @@ export function BottomActionBar({
               letterSpacing: 1.2,
               color: wishlisted ? Colors.ivory : Colors.purple,
             }}
+            numberOfLines={2}
           >
             {wishlisted ? "SAVED" : "ADD TO WISHLIST"}
           </Text>
@@ -154,6 +180,7 @@ export function BottomActionBar({
           icon={following ? BellOff : Bell}
           label={following ? "Following" : "Follow"}
           onPress={() => followMutation.mutate()}
+          disabled={followMutation.isPending}
           active={following}
           color={following ? Colors.purple : Colors.green}
         />

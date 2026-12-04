@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 import * as Device from "expo-device";
@@ -7,11 +8,23 @@ import { router } from "expo-router";
 import { useAuthStore } from "@/utils/auth/store";
 import { queryClient } from "@/utils/queryClient";
 let registeredToken = null;
+
+// React Native's AbortSignal polyfill has no AbortSignal.timeout(); calling it
+// threw before the device token was ever sent, so no phone registered for push.
+function timeoutSignal(ms) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
 export function safeNotificationPath(path) {
   if (typeof path !== "string") return null;
   return /^\/(?:course|feed|social|communities|lists)\/\d+(?:\?(?:tab=(?:CHAT|REQUESTS)|postId=\d+(?:&openComments=1)?|openComments=1))?$/.test(path)
     || /^\/achievements\/[a-z0-9-]+$/.test(path)
-    || path === "/friends" || path === "/(tabs)/passport" ? path : null;
+    || path === "/friends"
+    || path === "/(tabs)/passport"
+    || path === "/profile/edit-memberships"
+    ? path
+    : null;
 }
 export async function detachPushToken() {
   const token = registeredToken;
@@ -22,7 +35,7 @@ export async function detachPushToken() {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token }),
-        signal: AbortSignal.timeout(5000),
+        signal: timeoutSignal(5000),
       });
     } catch {}
 }
@@ -72,7 +85,7 @@ export function usePushNotifications() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ token }),
-          signal: AbortSignal.timeout(15000),
+          signal: timeoutSignal(15000),
         });
         if (!r.ok) {
           console.warn("[Push] Backend rejected device registration", r.status);
@@ -90,12 +103,12 @@ export function usePushNotifications() {
     register();
     const appState = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        queryClient.invalidateQueries({ queryKey: ["notifications"] });
+        invalidateAfter("notifications");
         register();
       }
     });
     const received = Notifications.addNotificationReceivedListener(() =>
-      queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+      invalidateAfter("notifications", "friendship", "community", "feed"),
     );
     const open = (response) => {
       const path = safeNotificationPath(

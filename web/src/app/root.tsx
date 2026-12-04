@@ -34,9 +34,26 @@ import { Toaster, toast } from 'sonner';
 import { useDevServerHeartbeat } from '../__create/useDevServerHeartbeat';
 import '../__create/design-mode';
 import type { Route } from './+types/root';
+import { useRouteLoaderData } from 'react-router';
+import { DEFAULT_SHARE_META, SITE_NAME, shareMeta } from './api/utils/shareMeta';
 
 export const links = () => [];
 
+// Server side: the link preview text for shared pages. A database problem must
+// never stop a page from loading, so it falls back to the app name.
+export async function loader({ request }: { request: Request }) {
+  const url = new URL(request.url);
+  let meta = DEFAULT_SHARE_META;
+  try {
+    const { default: sql } = await import('./api/utils/sql');
+    meta = await shareMeta(sql, url.pathname);
+  } catch (error) {
+    console.error('Share preview lookup failed', error);
+  }
+  // Preview images need an absolute https address.
+  const origin = url.origin.replace(/^http:\/\/(?!localhost)/, 'https://');
+  return { share: { ...meta, origin, url: origin + url.pathname } };
+}
 if (globalThis.window && globalThis.window !== undefined) {
   globalThis.window.fetch = fetch;
 }
@@ -408,6 +425,9 @@ export function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const pathname = location?.pathname;
+  const share = useRouteLoaderData<typeof loader>('root')?.share;
+  const title = share?.title ?? DEFAULT_SHARE_META.title;
+  const description = share?.description ?? DEFAULT_SHARE_META.description;
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
     const updateViewport = () => setIsMobile(window.innerWidth < 768);
@@ -444,11 +464,29 @@ export function Layout({ children }: { children: ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Heathland Links</title>
+        <title>{title}</title>
+        <meta name="description" content={description} />
+        <meta property="og:site_name" content={SITE_NAME} />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        {share ? (
+          <>
+            <meta property="og:url" content={share.url} />
+            <meta property="og:image" content={`${share.origin}/share-image.png`} />
+            <meta property="og:image:width" content="1200" />
+            <meta property="og:image:height" content="630" />
+          </>
+        ) : null}
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="application-name" content={SITE_NAME} />
+        <meta name="apple-mobile-web-app-title" content={SITE_NAME} />
         <Meta />
         <Links />
         <script type="module" src="/src/__create/dev-error-overlay.js"></script>
-        <link rel="icon" href="/src/__create/favicon.png" />
+        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="icon" type="image/png" href="/favicon-32.png" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <LoadFonts />
       </head>
       <body>

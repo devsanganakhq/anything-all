@@ -5,6 +5,7 @@
 import { activities } from "@/app/api/utils/activity/http";
 import sql from "@/app/api/utils/sql";
 import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
   const targetId = parseInt(params.userId, 10);
@@ -27,7 +28,7 @@ export async function GET(request, { params }) {
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer')  AS name,
           u.profile_photo_url                  AS avatar,
           u.location,
-          u.home_club_name                     AS home_club,
+          ${visibleHomeClub("u", viewerId)}                     AS home_club,
           u.member_since,
           u.bio,
           u.privacy_settings,
@@ -92,22 +93,48 @@ export async function GET(request, { params }) {
     }
 
     const achievements = await sql(
-      `SELECT a.id, a.slug, a.name, a.description, a.icon_name, ua.unlocked_at
-        FROM user_achievements ua JOIN achievements a ON ua.achievement_id=a.id
-        WHERE ua.user_id=$1 ORDER BY ua.unlocked_at DESC`,
+      `SELECT * FROM (
+        SELECT a.id::text AS id,a.slug,a.name,a.description,a.icon_name,ua.unlocked_at
+          FROM user_achievements ua JOIN achievements a ON ua.achievement_id=a.id WHERE ua.user_id=$1
+        UNION ALL
+        SELECT 'list-'||l.id::text,'list-completion-'||l.id::text,'Completed '||l.title,
+          'Played every qualifying course in this Heathland Links list','trophy',aw.awarded_at
+          FROM list_completion_awards aw JOIN curated_lists l ON l.id=aw.list_id
+          WHERE aw.user_id=$1 AND aw.active AND l.is_published
+      ) achievements ORDER BY unlocked_at DESC`,
       [targetId],
     );
 
     const canSeeActivity =
       (user.privacy_settings?.activity_visible ?? true) || isFriend || isSelf;
+    // Recently played (#24): Course, Club, Location (city/town) and Country,
+    // ordered by the golfer's latest round there.
     const recentCourses = canSeeActivity
       ? await sql(
-          `SELECT c.id, c.name, c.city, c.country, c.course_type, pc.rating, pc.date_played
+          `SELECT c.id, c.name, c.club_name, c.display_name, c.city, c.county, c.country,
+              c.course_type, pc.rating,
+              COALESCE(last.date_played, pc.date_played) AS date_played
             FROM played_courses pc JOIN courses c ON pc.course_id=c.id
-            WHERE pc.user_id=$1 ORDER BY pc.created_at DESC LIMIT 5`,
+            LEFT JOIN LATERAL (SELECT MAX(r.date_played) AS date_played FROM course_rounds r
+              WHERE r.user_id=pc.user_id AND r.course_id=pc.course_id) last ON true
+            WHERE pc.user_id=$1
+            ORDER BY COALESCE(last.date_played, pc.date_played) DESC NULLS LAST, pc.created_at DESC
+            LIMIT 5`,
           [targetId],
         )
       : [];
+    // Passport tab counts for other golfers (#2/#6/#20).
+    const [passportCounts] = canSeeActivity
+      ? await sql(
+          `SELECT
+             (SELECT COUNT(*)::int FROM played_courses WHERE user_id=$1) AS played_count,
+             (SELECT COUNT(*)::int FROM wishlist WHERE user_id=$1) AS wishlist_count,
+             (SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) AS rounds_count,
+             (SELECT COUNT(*)::int FROM course_reviews WHERE user_id=$1 AND deleted_at IS NULL) AS reviews_count,
+             (SELECT COUNT(*)::int FROM list_completion_awards WHERE user_id=$1 AND active) AS lists_completed`,
+          [targetId],
+        )
+      : [null];
 
     const mutualFriends = isSelf
       ? []
@@ -154,6 +181,7 @@ export async function GET(request, { params }) {
       profile: { ...publicUser, private: false, is_self: isSelf },
       achievements,
       recentCourses,
+      passportCounts: passportCounts || null,
       mutualFriends,
       clubMemberships,
       favourites: await activities.favourites(viewerId, targetId),

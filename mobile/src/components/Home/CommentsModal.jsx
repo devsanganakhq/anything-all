@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useRef } from "react";
 import {
   View,
@@ -7,6 +8,7 @@ import {
   TouchableOpacity,
   FlatList,
   ActivityIndicator,
+  Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
@@ -15,9 +17,12 @@ import KeyboardAvoidingAnimatedView from "@/components/KeyboardAvoidingAnimatedV
 import { Colors, Radius } from "@/constants/theme";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PressableUser } from "@/components/PressableUser";
+import { useKeyboardOverlap } from "@/utils/useKeyboardOverlap";
 
 export function CommentsModal({ post, onClose, queryClient, filter }) {
   const insets = useSafeAreaInsets();
+  const containerRef = useRef(null);
+  const keyboardOverlap = useKeyboardOverlap(containerRef);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const flatRef = useRef(null);
@@ -44,8 +49,7 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
       });
       if (res.ok) {
         setText("");
-        queryClient.invalidateQueries({ queryKey: ["comments", post.id] });
-        queryClient.invalidateQueries({ queryKey: ["feed", filter] });
+        invalidateAfter("feed");
         setTimeout(() => flatRef.current?.scrollToEnd({ animated: true }), 300);
       }
     } catch (e) {
@@ -64,8 +68,15 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
     >
       <KeyboardAvoidingAnimatedView
         style={{ flex: 1, backgroundColor: Colors.white }}
-        behavior="padding"
+        // Android handles the keyboard below: KeyboardAvoidingView leaves its
+        // padding behind after the keyboard closes in an edge-to-edge modal.
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
+        <View
+          ref={containerRef}
+          collapsable={false}
+          style={{ flex: 1, paddingBottom: keyboardOverlap }}
+        >
         {/* Header */}
         <View
           style={{
@@ -73,7 +84,8 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
             alignItems: "center",
             justifyContent: "space-between",
             paddingHorizontal: 16,
-            paddingTop: 16,
+            // Android draws this modal under the status bar; iOS shows a sheet.
+            paddingTop: Platform.OS === "android" ? insets.top + 12 : 16,
             paddingBottom: 12,
             borderBottomWidth: 1,
             borderBottomColor: Colors.border,
@@ -241,7 +253,7 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
             gap: 10,
             paddingHorizontal: 14,
             paddingVertical: 10,
-            paddingBottom: insets.bottom + 10,
+            paddingBottom: keyboardOverlap > 0 ? 10 : insets.bottom + 10,
             borderTopWidth: 1,
             borderTopColor: Colors.border,
             backgroundColor: Colors.white,
@@ -286,6 +298,7 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
               <Send size={16} color={Colors.ivory} strokeWidth={2} />
             )}
           </TouchableOpacity>
+        </View>
         </View>
       </KeyboardAvoidingAnimatedView>
     </Modal>

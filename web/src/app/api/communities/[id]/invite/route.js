@@ -17,7 +17,7 @@ async function requireAdmin(communityId, userId) {
 }
 
 export async function POST(request, { params }) {
-  const adminId = await getSessionUserId();
+  const adminId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
   const { userId: inviteeId } = await request.json();
   const inviteeUserId = parseInt(inviteeId, 10);
@@ -94,7 +94,7 @@ export async function POST(request, { params }) {
            WHEN community_invites.status = 'declined' THEN NOW()
            ELSE community_invites.created_at
          END
-       RETURNING id`,
+       RETURNING id, created_at`,
       [communityId, adminId, inviteeUserId],
     );
 
@@ -105,6 +105,8 @@ export async function POST(request, { params }) {
         fromUserId: adminId,
         communityId,
         message: `invited you to join ${comm[0].name}`,
+        // created_at resets when a declined invite is re-sent, giving a new key
+        eventKey: `community-invite:${rows[0].id}:${new Date(rows[0].created_at).getTime()}`,
       });
     }
 

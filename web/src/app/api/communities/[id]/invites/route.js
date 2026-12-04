@@ -4,6 +4,7 @@
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { ensureCommunityInvitesTable } from "@/app/api/utils/ensureCommunityInvitesTable";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 async function requireAdmin(communityId, userId) {
   const rows = await sql(
@@ -15,7 +16,7 @@ async function requireAdmin(communityId, userId) {
 }
 
 export async function GET(request, { params }) {
-  const userId = await getSessionUserId();
+  const userId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
 
   try {
@@ -32,7 +33,7 @@ export async function GET(request, { params }) {
           ci.created_at AS invited_at,
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS name,
           u.profile_photo_url AS avatar,
-          u.home_club_name AS home_club,
+          ${visibleHomeClub("u", userId)} AS home_club,
           u.location
         FROM community_invites ci
         JOIN users u ON ci.invitee_id = u.id

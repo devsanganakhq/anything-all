@@ -1,3 +1,5 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
+import { sharePassport } from "@/utils/sharePassport";
 import React from "react";
 import {
   View,
@@ -11,7 +13,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  Settings,
   Edit2,
   Share2,
   Shield,
@@ -38,26 +39,11 @@ import { HomeClubIcon, MemberClubIcon } from "@/components/ClubIcons";
 import { UserAvatar } from "@/components/UserAvatar";
 
 export default function ProfileScreen() {
+  useRefreshKeysOnFocus(["user-profile", "passport-stats", "social-profile"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { signOut } = useAuth();
   const queryClient = useQueryClient();
-  const [notificationsExpanded, setNotificationsExpanded] = React.useState(false);
-  const notificationMutation = useMutation({
-    mutationFn: async ({ key, value }) => {
-      const response = await fetch("/api/user/privacy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notificationSettings: { [key]: value } }),
-      });
-      if (!response.ok) throw new Error("Could not save notification preferences. Please try again.");
-      return response.json();
-    },
-    onSuccess: (data) => queryClient.setQueryData(["user-profile"], (old) => old ? {
-      ...old, profile: { ...old.profile, notification_settings: data.settings.notification_settings },
-    } : old),
-    onError: (error) => Alert.alert("Notifications", error.message),
-  });
   const privacyMutation = useMutation({
     mutationFn: async (isPublic) => {
       const response = await fetch("/api/user/privacy", {
@@ -83,8 +69,7 @@ export default function ProfileScreen() {
             }
           : old,
       );
-      queryClient.invalidateQueries({ queryKey: ["social-profile"] });
-      queryClient.invalidateQueries({ queryKey: ["feed"] });
+      invalidateAfter("profile");
     },
     onError: (error) => Alert.alert("Privacy settings", error.message),
   });
@@ -260,11 +245,16 @@ export default function ProfileScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: Colors.ivory,
+        paddingTop: insets.top,
+      }}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingTop: insets.top,
           paddingBottom: insets.bottom + 100,
         }}
       >
@@ -289,13 +279,6 @@ export default function ProfileScreen() {
           >
             PROFILE
           </Text>
-          <TouchableOpacity>
-            <Settings
-              color={Colors.textSecondary}
-              size={19}
-              strokeWidth={1.6}
-            />
-          </TouchableOpacity>
         </View>
 
         {/* Profile Card */}
@@ -435,7 +418,7 @@ export default function ProfileScreen() {
                         fontWeight: "700",
                         color: Colors.green,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {homeClub.club_name}
                     </Text>
@@ -491,7 +474,7 @@ export default function ProfileScreen() {
                         fontWeight: "600",
                         color: Colors.textPrimary,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {m.club_name}
                     </Text>
@@ -536,11 +519,15 @@ export default function ProfileScreen() {
 
           {/* Share Button */}
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Share your golf passport"
             onPress={() =>
-              Alert.alert(
-                "Coming Soon",
-                "Shareable Passport cards are on the roadmap — stay tuned.",
-              )
+              sharePassport({
+                userId: profile.id,
+                name: profile.name,
+                coursesPlayed: profile.courses_played,
+                isOwn: true,
+              })
             }
             style={{
               marginTop: 18,
@@ -750,41 +737,12 @@ export default function ProfileScreen() {
             <MenuItem
               icon={Bell}
               title="Notifications"
-              onPress={() => setNotificationsExpanded((value) => !value)}
-              expanded={notificationsExpanded}
+              onPress={() => router.push("/profile/notifications")}
             />
-            {notificationsExpanded && (
-              <View style={{ backgroundColor: Colors.ivory, borderBottomWidth: 1, borderBottomColor: Colors.divider }}>
-                {[
-                  ["friend_requests", "Friend Requests"], ["likes", "Likes"],
-                  ["comments", "Comments"], ["follows", "Follows"],
-                  ["reviews", "Reviews"], ["achievements", "Achievements"],
-                  ["community_notifications", "Community Notifications"],
-                ].map(([key, label]) => (
-                  <View key={key} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8, paddingLeft: 48, paddingRight: 16 }}>
-                    <Text style={{ flex: 1, color: Colors.textPrimary, fontSize: 14 }}>{label}</Text>
-                    <Switch accessibilityLabel={`${label} push notifications`}
-                      value={(profile?.notification_settings?.[key] ?? profile?.notification_settings?.push_enabled ?? true) === true}
-                      disabled={notificationMutation.isPending}
-                      onValueChange={(value) => notificationMutation.mutate({ key, value })}
-                      trackColor={{ false: Colors.border, true: Colors.green }} />
-                  </View>
-                ))}
-                <Text style={{ color: Colors.textSecondary, fontSize: 12, paddingHorizontal: 16, paddingBottom: 14 }}>
-                  These settings control phone push notifications. Your notification bell stays active. Community chat messages appear only in the app.
-                </Text>
-              </View>
-            )}
             <MenuItem
               icon={HelpCircle}
               title="Support & Help"
-              onPress={() =>
-                Alert.alert(
-                  "Support & Help",
-                  "For help, email us at Cameron@heathlandlinks.com or visit our website.",
-                  [{ text: "OK" }],
-                )
-              }
+              onPress={() => router.push("/profile/support")}
             />
             <MenuItem
               icon={Trash2}

@@ -1,0 +1,521 @@
+import { Hono } from "hono";
+import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
+import { writeAuditLog } from "../security/audit.js";
+import { formatAdminCourseLabel } from "../utils/formatCourse.js";
+
+/**
+ * Unified Moderation Queue (/api/moderation/*)
+ * Handles reported Feed Posts, Community Posts, Course Reviews, and Course Photos.
+ */
+export function createModerationRoutes({ sql }) {
+  const app = new Hono();
+  app.use("*", requireAdmin(sql));
+
+  // GET /api/moderation?status=open|resolved|all&type=all|post|review|photo&q=
+  app.get("/", async (c) => {
+    const status = String(c.req.query("status") || "open").toLowerCase();
+    const type = String(c.req.query("type") || "all").toLowerCase();
+    const q = String(c.req.query("q") || "").trim().toLowerCase();
+
+    const statusCond = (col) => {
+      if (status === "open") return `${col} = 'open'`;
+      if (status === "resolved") return `${col} <> 'open'`;
+      return "TRUE";
+    };
+
+    const items = [];
+
+    if (type === "all" || type === "post") {
+      const feedReports = await sql(
+        `SELECT r.id AS report_id, r.post_id, r.reason, r.details, r.status,
+                r.resolution_note, r.reviewed_at, r.created_at,
+                fp.caption, fp.post_type, fp.deleted_at, fp.created_at AS content_created_at,
+                author.id AS author_id, author.email AS author_email,
+                TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
+                rep.email AS reporter_email,
+                TRIM(COALESCE(rep.first_name,'') || ' ' || COALESCE(rep.last_name,'')) AS reporter_name,
+                c.club_name, c.name AS course_name, c.city, c.county, c.country
+         FROM feed_post_reports r
+         JOIN feed_posts fp ON fp.id = r.post_id
+         LEFT JOIN users author ON author.id = fp.author_id
+         LEFT JOIN users rep ON rep.id = r.reporter_id
+         LEFT JOIN courses c ON c.id = fp.course_id
+         WHERE ${statusCond("r.status")}
+         ORDER BY r.created_at DESC
+         LIMIT 100`,
+      );
+      for (const r of feedReports) {
+        items.push({
+          queue_key: `feed_post:${r.report_id}`,
+          kind: "feed_post",
+          category: "post",
+          report_id: r.report_id,
+          target_id: r.post_id,
+          status: r.status,
+          reason: r.reason,
+          details: r.details,
+          resolution_note: r.resolution_note,
+          reviewed_at: r.reviewed_at,
+          created_at: r.created_at,
+          content_text: r.caption || "(No caption)",
+          content_removed: Boolean(r.deleted_at),
+          author_id: r.author_id,
+          author_name: r.author_name || r.author_email || "Member",
+          author_email: r.author_email,
+          reporter_name: r.reporter_name || r.reporter_email || "Member",
+          course_label: r.course_name
+            ? formatAdminCourseLabel({
+                club_name: r.club_name,
+                name: r.course_name,
+                city: r.city,
+                county: r.county,
+                country: r.country,
+              })
+            : null,
+        });
+      }
+
+      const commReports = await sql(
+        `SELECT r.id AS report_id, r.post_id, r.community_id, r.reason, r.details, r.status,
+                r.resolution_note, r.reviewed_at, r.created_at,
+                cp.title, cp.body, cp.is_deleted,
+                author.id AS author_id, author.email AS author_email,
+                TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
+                rep.email AS reporter_email,
+                TRIM(COALESCE(rep.first_name,'') || ' ' || COALESCE(rep.last_name,'')) AS reporter_name,
+                comm.name AS community_name
+         FROM community_reports r
+         LEFT JOIN community_posts cp ON cp.id = r.post_id
+         LEFT JOIN users author ON author.id = cp.user_id
+         LEFT JOIN users rep ON rep.id = r.reporter_id
+         LEFT JOIN communities comm ON comm.id = COALESCE(r.community_id, cp.community_id)
+         WHERE ${statusCond("r.status")}
+         ORDER BY r.created_at DESC
+         LIMIT 100`,
+      );
+      for (const r of commReports) {
+        items.push({
+          queue_key: `community_post:${r.report_id}`,
+          kind: "community_post",
+          category: "post",
+          report_id: r.report_id,
+          target_id: r.post_id,
+          status: r.status,
+          reason: r.reason,
+          details: r.details,
+          resolution_note: r.resolution_note,
+          reviewed_at: r.reviewed_at,
+          created_at: r.created_at,
+          content_title: r.title || r.community_name || "Community Post",
+          content_text: r.body || "(No body text)",
+          content_removed: Boolean(r.is_deleted),
+          author_id: r.author_id,
+          author_name: r.author_name || r.author_email || "Member",
+          author_email: r.author_email,
+          reporter_name: r.reporter_name || r.reporter_email || "Member",
+          community_name: r.community_name,
+        });
+      }
+    }
+
+    if (type === "all" || type === "review") {
+      const reviewReports = await sql(
+        `SELECT r.id AS report_id, r.review_id, r.reason, r.details, r.status,
+                r.resolution_note, r.reviewed_at, r.created_at,
+                rv.rating, rv.review_text, rv.deleted_at, rv.course_id,
+                author.id AS author_id, author.email AS author_email,
+                TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
+                rep.email AS reporter_email,
+                TRIM(COALESCE(rep.first_name,'') || ' ' || COALESCE(rep.last_name,'')) AS reporter_name,
+                c.club_name, c.name AS course_name, c.city, c.county, c.country
+         FROM course_review_reports r
+         JOIN course_reviews rv ON rv.id = r.review_id
+         LEFT JOIN users author ON author.id = rv.user_id
+         LEFT JOIN users rep ON rep.id = r.reporter_id
+         LEFT JOIN courses c ON c.id = rv.course_id
+         WHERE ${statusCond("r.status")}
+         ORDER BY r.created_at DESC
+         LIMIT 100`,
+      );
+      for (const r of reviewReports) {
+        items.push({
+          queue_key: `review:${r.report_id}`,
+          kind: "review",
+          category: "review",
+          report_id: r.report_id,
+          target_id: r.review_id,
+          course_id: r.course_id,
+          status: r.status,
+          reason: r.reason,
+          details: r.details,
+          resolution_note: r.resolution_note,
+          reviewed_at: r.reviewed_at,
+          created_at: r.created_at,
+          rating: r.rating != null ? Number(r.rating) : null,
+          content_text: r.review_text || "(Rating only)",
+          content_removed: Boolean(r.deleted_at),
+          author_id: r.author_id,
+          author_name: r.author_name || r.author_email || "Member",
+          author_email: r.author_email,
+          reporter_name: r.reporter_name || r.reporter_email || "Member",
+          course_label: formatAdminCourseLabel({
+            club_name: r.club_name,
+            name: r.course_name,
+            city: r.city,
+            county: r.county,
+            country: r.country,
+          }),
+        });
+      }
+    }
+
+    if (type === "all" || type === "photo") {
+      const photoReports = await sql(
+        `SELECT r.id AS report_id, r.photo_id, r.reason, r.details, r.status,
+                r.resolution_note, r.reviewed_at, r.created_at,
+                p.image_url, p.caption, p.moderation_status, p.deleted_at, p.course_id,
+                author.id AS author_id, author.email AS author_email,
+                TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
+                rep.email AS reporter_email,
+                TRIM(COALESCE(rep.first_name,'') || ' ' || COALESCE(rep.last_name,'')) AS reporter_name,
+                c.club_name, c.name AS course_name, c.city, c.county, c.country
+         FROM course_photo_reports r
+         JOIN course_photos p ON p.id = r.photo_id
+         LEFT JOIN users author ON author.id = p.user_id
+         LEFT JOIN users rep ON rep.id = r.reported_by_user_id
+         LEFT JOIN courses c ON c.id = p.course_id
+         WHERE ${statusCond("r.status")}
+         ORDER BY r.created_at DESC
+         LIMIT 100`,
+      );
+      for (const r of photoReports) {
+        items.push({
+          queue_key: `photo:${r.report_id}`,
+          kind: "photo",
+          category: "photo",
+          report_id: r.report_id,
+          target_id: r.photo_id,
+          course_id: r.course_id,
+          status: r.status,
+          reason: r.reason,
+          details: r.details,
+          resolution_note: r.resolution_note,
+          reviewed_at: r.reviewed_at,
+          created_at: r.created_at,
+          image_url: r.image_url,
+          content_text: r.caption || "(No caption)",
+          moderation_status: r.moderation_status,
+          content_removed: Boolean(r.deleted_at) || r.moderation_status === "rejected",
+          author_id: r.author_id,
+          author_name: r.author_name || r.author_email || "Member",
+          author_email: r.author_email,
+          reporter_name: r.reporter_name || r.reporter_email || "Member",
+          course_label: formatAdminCourseLabel({
+            club_name: r.club_name,
+            name: r.course_name,
+            city: r.city,
+            county: r.county,
+            country: r.country,
+          }),
+        });
+      }
+    }
+
+    items.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    const filtered = q
+      ? items.filter((item) =>
+          [
+            item.content_text,
+            item.content_title,
+            item.reason,
+            item.details,
+            item.author_name,
+            item.author_email,
+            item.course_label,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(q),
+        )
+      : items;
+
+    return c.json({ items: filtered, total: filtered.length });
+  });
+
+  // POST /api/moderation/feed-posts/:reportId/action  { action: 'remove'|'dismiss', note }
+  app.post("/feed-posts/:reportId/action", async (c) => {
+    const admin = c.get("admin");
+    const reportId = Number(c.req.param("reportId"));
+    const body = await c.req.json().catch(() => ({}));
+    const action = body.action === "remove" ? "remove" : body.action === "dismiss" ? "dismiss" : null;
+    const note = String(body.note || "").trim() || null;
+
+    if (!Number.isFinite(reportId) || !action) {
+      return c.json({ error: "INVALID_REQUEST", message: "Valid reportId and action (remove|dismiss) required." }, 400);
+    }
+
+    const rows = await sql(`SELECT * FROM feed_post_reports WHERE id = $1 LIMIT 1`, [reportId]);
+    if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Report not found." }, 404);
+    const report = rows[0];
+
+    await sql.transaction(async (tx) => {
+      const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
+      if (action === "remove") {
+        await tx(
+          `UPDATE feed_posts
+           SET deleted_at = COALESCE(deleted_at, NOW()),
+               removed_by_admin_id = $1,
+               removal_reason = $2
+           WHERE id = $3`,
+          [admin.id, note || report.reason, report.post_id],
+        );
+        await tx(
+          `UPDATE feed_post_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE post_id = $4 AND status = 'open'`,
+          [nextStatus, admin.id, note, report.post_id],
+        );
+      } else {
+        await tx(
+          `UPDATE feed_post_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE id = $4`,
+          [nextStatus, admin.id, note, reportId],
+        );
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action: action === "remove" ? "moderation_feed_post_removed" : "moderation_feed_post_dismissed",
+        targetType: "feed_post",
+        targetId: report.post_id,
+        reason: note || report.reason,
+        previousValue: { report_id: reportId, status: report.status },
+        newValue: { report_id: reportId, status: nextStatus, deleted: action === "remove" },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+    });
+
+    return c.json({ ok: true, action, reportId, postId: report.post_id });
+  });
+
+  // POST /api/moderation/community-posts/:reportId/action  { action: 'remove'|'dismiss', note }
+  app.post("/community-posts/:reportId/action", async (c) => {
+    const admin = c.get("admin");
+    const reportId = Number(c.req.param("reportId"));
+    const body = await c.req.json().catch(() => ({}));
+    const action = body.action === "remove" ? "remove" : body.action === "dismiss" ? "dismiss" : null;
+    const note = String(body.note || "").trim() || null;
+
+    if (!Number.isFinite(reportId) || !action) {
+      return c.json({ error: "INVALID_REQUEST", message: "Valid reportId and action required." }, 400);
+    }
+
+    const rows = await sql(`SELECT * FROM community_reports WHERE id = $1 LIMIT 1`, [reportId]);
+    if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Report not found." }, 404);
+    const report = rows[0];
+
+    await sql.transaction(async (tx) => {
+      const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
+      if (action === "remove" && report.post_id) {
+        const updated = await tx(
+          `UPDATE community_posts
+           SET is_deleted = true, updated_at = NOW()
+           WHERE id = $1 AND is_deleted = false
+           RETURNING community_id`,
+          [report.post_id],
+        );
+        if (updated.length && updated[0].community_id) {
+          await tx(
+            `UPDATE communities SET post_count = GREATEST(0, COALESCE(post_count, 0) - 1) WHERE id = $1`,
+            [updated[0].community_id],
+          );
+        }
+        await tx(
+          `UPDATE community_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE post_id = $4 AND status = 'open'`,
+          [nextStatus, admin.id, note, report.post_id],
+        );
+      } else {
+        await tx(
+          `UPDATE community_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE id = $4`,
+          [nextStatus, admin.id, note, reportId],
+        );
+      }
+      await writeAuditLog(tx, {
+        admin,
+        action:
+          action === "remove" ? "moderation_community_post_removed" : "moderation_community_post_dismissed",
+        targetType: "community_post",
+        targetId: report.post_id || report.id,
+        reason: note || report.reason,
+        previousValue: { report_id: reportId, status: report.status },
+        newValue: { report_id: reportId, status: nextStatus, deleted: action === "remove" },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+    });
+
+    return c.json({ ok: true, action, reportId });
+  });
+
+  // POST /api/moderation/reviews/:reportId/action  { action: 'remove'|'dismiss', note }
+  app.post("/reviews/:reportId/action", async (c) => {
+    const admin = c.get("admin");
+    const reportId = Number(c.req.param("reportId"));
+    const body = await c.req.json().catch(() => ({}));
+    const action = body.action === "remove" ? "remove" : body.action === "dismiss" ? "dismiss" : null;
+    const note = String(body.note || "").trim() || null;
+
+    if (!Number.isFinite(reportId) || !action) {
+      return c.json({ error: "INVALID_REQUEST", message: "Valid reportId and action required." }, 400);
+    }
+
+    const rows = await sql(
+      `SELECT r.*, rv.course_id FROM course_review_reports r
+       JOIN course_reviews rv ON rv.id = r.review_id
+       WHERE r.id = $1 LIMIT 1`,
+      [reportId],
+    );
+    if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Review report not found." }, 404);
+    const report = rows[0];
+
+    await sql.transaction(async (tx) => {
+      const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
+      if (action === "remove") {
+        await tx(
+          `UPDATE course_reviews SET deleted_at = COALESCE(deleted_at, NOW()), updated_at = NOW() WHERE id = $1`,
+          [report.review_id],
+        );
+        await tx(
+          `UPDATE feed_posts
+           SET deleted_at = COALESCE(deleted_at, NOW()),
+               removed_by_admin_id = $1,
+               removal_reason = $2
+           WHERE metadata->>'course_review_id' = $3::text`,
+          [admin.id, note || report.reason, String(report.review_id)],
+        );
+        await tx(
+          `UPDATE courses
+           SET community_rating = (
+             SELECT ROUND(AVG(rating)::numeric, 2) FROM course_reviews
+             WHERE course_id = $1 AND deleted_at IS NULL
+           ),
+           updated_at = NOW()
+           WHERE id = $1`,
+          [report.course_id],
+        );
+        await tx(
+          `UPDATE course_review_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE review_id = $4 AND status = 'open'`,
+          [nextStatus, admin.id, note, report.review_id],
+        );
+      } else {
+        await tx(
+          `UPDATE course_review_reports
+           SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+           WHERE id = $4`,
+          [nextStatus, admin.id, note, reportId],
+        );
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action: action === "remove" ? "moderation_review_removed" : "moderation_review_dismissed",
+        targetType: "course_review",
+        targetId: report.review_id,
+        reason: note || report.reason,
+        previousValue: { report_id: reportId, status: report.status },
+        newValue: { report_id: reportId, status: nextStatus, deleted: action === "remove" },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+    });
+
+    return c.json({ ok: true, action, reportId, reviewId: report.review_id });
+  });
+
+  // POST /api/moderation/photos/:photoId/action  { action: 'remove'|'dismiss'|'approve', reportId?, note }
+  app.post("/photos/:photoId/action", async (c) => {
+    const admin = c.get("admin");
+    const photoId = Number(c.req.param("photoId"));
+    const body = await c.req.json().catch(() => ({}));
+    const action = ["remove", "dismiss", "approve"].includes(body.action) ? body.action : null;
+    const note = String(body.note || "").trim() || null;
+
+    if (!Number.isFinite(photoId) || !action) {
+      return c.json({ error: "INVALID_REQUEST", message: "Valid photoId and action required." }, 400);
+    }
+
+    const photos = await sql(`SELECT * FROM course_photos WHERE id = $1 LIMIT 1`, [photoId]);
+    if (!photos.length) return c.json({ error: "NOT_FOUND", message: "Photo not found." }, 404);
+    const photo = photos[0];
+
+    await sql.transaction(async (tx) => {
+      if (action === "remove") {
+        await tx(
+          `UPDATE course_photos
+           SET deleted_at = COALESCE(deleted_at, NOW()),
+               moderation_status = 'rejected',
+               rejected_at = NOW(),
+               rejection_reason = $1,
+               moderated_by_admin_id = $2
+           WHERE id = $3`,
+          [note || "Removed by moderator", admin.id, photoId],
+        );
+        await tx(
+          `UPDATE course_photo_reports
+           SET status = 'resolved_removed', reviewed_by_admin_id = $1, reviewed_at = NOW(), resolution_note = $2
+           WHERE photo_id = $3 AND status = 'open'`,
+          [admin.id, note, photoId],
+        );
+      } else {
+        if (action === "approve") {
+          await tx(
+            `UPDATE course_photos
+             SET moderation_status = 'approved', approved_at = NOW(), moderated_by_admin_id = $1
+             WHERE id = $2`,
+            [admin.id, photoId],
+          );
+        }
+        await tx(
+          `UPDATE course_photo_reports
+           SET status = 'dismissed', reviewed_by_admin_id = $1, reviewed_at = NOW(), resolution_note = $2
+           WHERE photo_id = $3 AND status = 'open'`,
+          [admin.id, note, photoId],
+        );
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action:
+          action === "remove"
+            ? "moderation_photo_removed"
+            : action === "approve"
+              ? "moderation_photo_approved"
+              : "moderation_photo_dismissed",
+        targetType: "course_photo",
+        targetId: photoId,
+        reason: note,
+        previousValue: { moderation_status: photo.moderation_status, deleted_at: photo.deleted_at },
+        newValue: {
+          moderation_status: action === "remove" ? "rejected" : action === "approve" ? "approved" : photo.moderation_status,
+          deleted: action === "remove",
+        },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+    });
+
+    return c.json({ ok: true, action, photoId });
+  });
+
+  return app;
+}

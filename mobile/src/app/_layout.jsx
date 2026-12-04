@@ -1,3 +1,4 @@
+import { StatusBar } from "expo-status-bar";
 import { usePushNotifications } from "@/utils/usePushNotifications";
 import { useAuth } from "@/utils/auth/useAuth";
 import { AuthModal } from "@/utils/auth/useAuthModal";
@@ -12,6 +13,8 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/utils/queryClient";
 import { PostHogAppShell } from "@/utils/PostHogAppShell";
+import { SplashFade } from "@/components/SplashFade";
+import { AppAlertHost } from "@/components/AppAlertHost";
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
@@ -22,12 +25,7 @@ export default function RootLayout() {
     initiate();
   }, [initiate]);
 
-  useEffect(() => {
-    if (isReady) {
-      SplashScreen.hideAsync();
-    }
-  }, [isReady]);
-
+  // The native splash is hidden by <SplashFade> once it is drawn on top (#1).
   if (!isReady) {
     return null;
   }
@@ -37,6 +35,8 @@ export default function RootLayout() {
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <GestureHandlerRootView style={{ flex: 1 }}>
           <PostHogAppShell>
+            {/* Default for light screens; dark screens use ScreenStatusBar. */}
+            <StatusBar style="dark" />
             <Stack
               screenOptions={{ headerShown: false }}
               initialRouteName="index"
@@ -71,7 +71,9 @@ export default function RootLayout() {
               />
               <Stack.Screen name="profile/edit-club" />
               <Stack.Screen name="profile/edit" />
+              <Stack.Screen name="profile/notifications" />
               <Stack.Screen name="profile/privacy" />
+              <Stack.Screen name="profile/support" />
               <Stack.Screen
                 name="passport/played"
                 options={{ presentation: "card" }}
@@ -90,6 +92,8 @@ export default function RootLayout() {
               />
             </Stack>
             <AuthModal />
+            <AppAlertHost />
+            <SplashFade />
           </PostHogAppShell>
         </GestureHandlerRootView>
       </SafeAreaProvider>

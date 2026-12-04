@@ -64,7 +64,7 @@ export function FeedHeader({
               lineHeight: 28,
             }}
           >
-            {firstName}.
+            {firstName ? `${firstName}.` : " "}
           </Text>
         </View>
         <TouchableOpacity

@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 import { RoundsTab } from "./RoundsTab";
 /**
@@ -21,7 +22,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertTriangle } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { StatusBar } from "expo-status-bar";
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { Colors, Spacing } from "@/constants/theme";
 import {
   HERO_HEIGHT,
@@ -99,12 +100,20 @@ function uniqueRankingsByName(rows = []) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 export default function CourseDetailScreen() {
-  const { id } = useLocalSearchParams();
+  useRefreshKeysOnFocus(["course", "course-photos"]);
+  const { id, tab: initialTab, reviewId: focusReviewId } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState("OVERVIEW");
+  // ?tab=REVIEWS&reviewId=12 opens that review directly (#27).
+  const [activeTab, setActiveTab] = useState(
+    ["REVIEWS", "ROUNDS", "PHOTOS", "INFO"].includes(String(initialTab))
+      ? String(initialTab)
+      : "OVERVIEW",
+  );
+  const reviewListY = useRef(0);
+  const scrolledToReview = useRef(null);
   const [wishlisted, setWishlisted] = useState(false);
   const [alreadyPlayed, setAlreadyPlayed] = useState(false);
   const [following, setFollowing] = useState(false);
@@ -156,7 +165,6 @@ export default function CourseDetailScreen() {
       if (!res.ok) throw new Error("Failed to fetch course");
       return res.json();
     },
-    staleTime: 1000 * 60 * 5,
   });
 
   // Sync user status from server on first load
@@ -198,9 +206,7 @@ export default function CourseDetailScreen() {
         course_name: title,
         wishlisted: next,
       });
-      queryClient.invalidateQueries({ queryKey: ["course", id] });
-      queryClient.invalidateQueries({ queryKey: ["passport-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["passport-wishlist"] });
+      invalidateAfter("wishlist");
     },
   });
 
@@ -212,6 +218,7 @@ export default function CourseDetailScreen() {
         body: JSON.stringify({
           followeeId: parseInt(id),
           followeeType: "course",
+          following: !following,
         }),
       });
       if (!res.ok) throw new Error("Failed");
@@ -225,7 +232,7 @@ export default function CourseDetailScreen() {
         course_name: title,
         following: result.following,
       });
-      queryClient.invalidateQueries({ queryKey: ["course", id] });
+      invalidateAfter("follow");
     },
   });
 
@@ -264,6 +271,29 @@ export default function CourseDetailScreen() {
       scrollRef.current?.scrollTo({ y, animated: true });
     });
   }, [insets.top]);
+
+  // Scroll to the review a passport row pointed at, once it has laid out.
+  const handleReviewLayout = useCallback(
+    (reviewY, listY) => {
+      if (listY != null) {
+        reviewListY.current = listY;
+        return;
+      }
+      if (!focusReviewId || scrolledToReview.current === focusReviewId) return;
+      scrolledToReview.current = focusReviewId;
+      const y =
+        tabContentOffsetY.current +
+        reviewListY.current +
+        reviewY -
+        insets.top -
+        STICKY_HEADER_H -
+        56;
+      requestAnimationFrame(() =>
+        scrollRef.current?.scrollTo({ y: Math.max(0, y), animated: true }),
+      );
+    },
+    [focusReviewId, insets.top],
+  );
 
   const goToClaimClub = useCallback(() => {
     const { title } = courseDisplayName(data?.course);
@@ -307,7 +337,7 @@ export default function CourseDetailScreen() {
     setClaimModalVisible(true);
   }, [data?.course, id]);
 
-  const handleMarkPlayed = useCallback(() => {
+  const handleMarkPlayed = useCallback((mode = "round") => {
     const { title } = courseDisplayName(data?.course);
     capture(AnalyticsEvents.MARK_PLAYED_STARTED, {
       course_id: id,
@@ -318,9 +348,10 @@ export default function CourseDetailScreen() {
       params: {
         courseId: id,
         courseName: formatCourseShareLabel(data?.course),
+        mode,
       },
     });
-  }, [alreadyPlayed, id, data, router]);
+  }, [id, data, router]);
 
   // ── Loading / error states ─────────────────────────────────────────────
   if (isLoading || !data?.course) {
@@ -333,7 +364,7 @@ export default function CourseDetailScreen() {
           alignItems: "center",
         }}
       >
-        <StatusBar style="light" />
+        <ScreenStatusBar style="dark" />
         <Text style={{ color: Colors.textSecondary, fontSize: 13 }}>
           Loading course…
         </Text>
@@ -352,7 +383,7 @@ export default function CourseDetailScreen() {
           paddingHorizontal: 32,
         }}
       >
-        <StatusBar style="dark" />
+        <ScreenStatusBar style="dark" />
         <AlertTriangle color={Colors.textMuted} size={32} strokeWidth={1.5} />
         <Text
           style={{
@@ -405,16 +436,15 @@ export default function CourseDetailScreen() {
   // D. null → CourseHero renders the branded placeholder
   const { uri: heroImage, fit: heroFit } = resolveCourseHero(course);
 
-  const description =
-    course.description ||
-    "One of Britain's finest courses — a supreme test of golf across beautifully maintained fairways, with breathtaking natural scenery at every turn.";
+  const description = course.description?.trim() ||
+    "Course information has not yet been added by the club or an administrator.";
 
   const rating = Number(course.community_rating || 0);
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
-      <StatusBar style="light" />
+      <ScreenStatusBar style="light" />
 
       {/* ── Floating controls (fade out as hero scrolls away) ─────────────── */}
       <FloatingControls
@@ -448,7 +478,7 @@ export default function CourseDetailScreen() {
         )}
         scrollEventThrottle={16}
         stickyHeaderIndices={[2]}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 150 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 210 }}
       >
         {/* ── [0] Hero ─────────────────────────────────────────────────────── */}
         <CourseHero
@@ -539,14 +569,23 @@ export default function CourseDetailScreen() {
               courseName={formatCourseShareLabel(course)}
               reviews={reviews}
               categoryAverages={data.categoryAverages}
+              reviewCount={data.reviewStats?.total}
+              focusReviewId={focusReviewId}
+              onReviewLayout={handleReviewLayout}
               rating={rating}
               alreadyPlayed={alreadyPlayed}
               handleMarkPlayed={handleMarkPlayed}
+              canReview={data.userStatus?.canReview}
             />
           )}
 
           {activeTab === "ROUNDS" && (
             <RoundsTab
+              onOpenReview={(reviewId) => {
+                scrolledToReview.current = null;
+                router.setParams({ reviewId: String(reviewId) });
+                setActiveTab("REVIEWS");
+              }}
               rounds={data.rounds}
               courseId={id}
               courseName={formatCourseShareLabel(course)}
@@ -582,6 +621,8 @@ export default function CourseDetailScreen() {
       <BottomActionBar
         insets={insets}
         handleMarkPlayed={handleMarkPlayed}
+        hasReviewed={data.userStatus?.hasReviewed}
+        canReview={data.userStatus?.canReview}
         alreadyPlayed={alreadyPlayed}
         wishlisted={wishlisted}
         wishlistMutation={wishlistMutation}

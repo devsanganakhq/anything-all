@@ -1,0 +1,607 @@
+import crypto from "node:crypto";
+import { Hono } from "hono";
+import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
+import { writeAuditLog } from "../security/audit.js";
+import { formatAdminCourseLabel } from "../utils/formatCourse.js";
+import {
+  buildCsvTemplate,
+  buildXlsxTemplateBuffer,
+  validateBulkCourses,
+  TEMPLATE_HEADERS,
+} from "../utils/bulkImport.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
+
+function cleanUrl(v) {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "__INVALID__";
+    return s;
+  } catch {
+    return "__INVALID__";
+  }
+}
+
+/** WHERE clause shared by the course list and its CSV export. */
+function courseFilter(c) {
+  const q = String(c.req.query("q") || "").trim();
+  const visibility = String(c.req.query("visibility") || "all").toLowerCase();
+  const country = String(c.req.query("country") || "").trim();
+  const where = [];
+  const params = [];
+  const push = (v) => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+
+  if (q) {
+    const p = push(`%${q}%`);
+    where.push(
+      `(COALESCE(c.club_name,'') ILIKE ${p} OR c.name ILIKE ${p} OR COALESCE(c.city,'') ILIKE ${p} OR COALESCE(c.county,'') ILIKE ${p} OR COALESCE(c.country,'') ILIKE ${p})`,
+    );
+  }
+  if (visibility === "visible") where.push(`COALESCE(c.is_hidden, false) = false`);
+  if (visibility === "hidden") where.push(`COALESCE(c.is_hidden, false) = true`);
+  if (country) where.push(`c.country = ${push(country)}`);
+
+  return { clause: where.length ? `WHERE ${where.join(" AND ")}` : "", params, push };
+}
+
+export function createCoursesRoutes({ sql, storage = null }) {
+  const app = new Hono();
+  app.use("*", requireAdmin(sql));
+
+  // GET /api/courses/import/template?format=csv|xlsx
+  app.get("/import/template", (c) => {
+    const format = String(c.req.query("format") || "csv").toLowerCase();
+    if (format === "xlsx") {
+      const buf = buildXlsxTemplateBuffer();
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": 'attachment; filename="heathland-courses-template.xlsx"',
+        },
+      });
+    }
+    return new Response(buildCsvTemplate(), {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="heathland-courses-template.csv"',
+      },
+    });
+  });
+
+  // Helper to extract CSV text or XLSX buffer from JSON or multipart form
+  async function extractImportInput(c) {
+    const ct = c.req.header("content-type") || "";
+    if (ct.includes("multipart/form-data")) {
+      const fd = await c.req.formData();
+      const file = fd.get("file");
+      if (!file || typeof file.arrayBuffer !== "function") {
+        return { error: "File upload is required." };
+      }
+      const buf = Buffer.from(await file.arrayBuffer());
+      return { filename: file.name || "upload.csv", fileBuffer: buf };
+    }
+    const body = await c.req.json().catch(() => ({}));
+    if (body.fileBase64) {
+      return {
+        filename: body.filename || "upload.xlsx",
+        fileBuffer: Buffer.from(String(body.fileBase64), "base64"),
+      };
+    }
+    return {
+      filename: body.filename || "upload.csv",
+      csvText: body.csv ?? "",
+    };
+  }
+
+  // POST /api/courses/import/validate — zero DB writes, strict row-by-row errors
+  app.post("/import/validate", async (c) => {
+    const extracted = await extractImportInput(c);
+    if (extracted.error) {
+      return c.json({ ok: false, headerErrors: [extracted.error], rows: [] }, 400);
+    }
+    const report = await validateBulkCourses(sql, extracted);
+    return c.json(report, report.ok ? 200 : 422);
+  });
+
+  // POST /api/courses/import/commit — re-validates strictly & inserts atomically
+  app.post("/import/commit", async (c) => {
+    const admin = c.get("admin");
+    const extracted = await extractImportInput(c);
+    if (extracted.error) {
+      return c.json({ ok: false, error: extracted.error }, 400);
+    }
+
+    const report = await validateBulkCourses(sql, extracted);
+    if (!report.ok) {
+      return c.json(
+        {
+          ok: false,
+          error: "VALIDATION_FAILED",
+          message: "Import rejected: fix all validation errors before publishing.",
+          headerErrors: report.headerErrors,
+          summary: report.summary,
+          rows: report.rows.filter((r) => !r.valid),
+        },
+        422,
+      );
+    }
+
+    const rawBytes = extracted.fileBuffer || Buffer.from(String(extracted.csvText || ""), "utf8");
+    const fileSha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
+
+    const insertedIds = await sql.transaction(async (tx) => {
+      const ids = [];
+      for (const row of report.rows) {
+        const d = row.normalized;
+        const [ins] = await tx(
+          `INSERT INTO courses (
+             club_name, name, display_name, city, county, country, region,
+             latitude, longitude, course_type, holes, par, description,
+             website, course_image_url, official_logo_url, hl_course_id, hl_club_id,
+             course_status, is_hidden
+           ) VALUES (
+             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,false
+           ) RETURNING id`,
+          [
+            d.club_name,
+            d.name,
+            d.display_name,
+            d.city,
+            d.county,
+            d.country,
+            d.region,
+            d.latitude,
+            d.longitude,
+            d.course_type,
+            d.holes,
+            d.par,
+            d.description,
+            d.website,
+            d.course_image_url,
+            d.official_logo_url,
+            d.hl_course_id,
+            d.hl_club_id,
+            d.course_status,
+          ],
+        );
+        ids.push(ins.id);
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action: "courses_bulk_imported",
+        targetType: "course_import",
+        targetId: fileSha256.slice(0, 16),
+        newValue: {
+          filename: extracted.filename,
+          file_sha256: fileSha256,
+          imported_count: ids.length,
+          new_countries: report.summary.newCountries,
+          course_ids: ids.slice(0, 50),
+        },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+
+      return ids;
+    });
+
+    return c.json(
+      {
+        ok: true,
+        importedCount: insertedIds.length,
+        newCountries: report.summary.newCountries,
+        courseIds: insertedIds,
+      },
+      201,
+    );
+  });
+
+  // GET /api/courses — searchable/filterable list formatted as "Club Name — Course Name — Location"
+  // GET /api/courses/export — every course matching the current search and filter.
+  app.get("/export", async (c) => {
+    const admin = c.get("admin");
+    const { clause, params } = courseFilter(c);
+    const rows = await sql(
+      `SELECT c.club_name, c.name AS course_name, c.city, c.county, c.country, c.region,
+              c.latitude, c.longitude, c.course_type, c.holes, c.par, c.description, c.website,
+              c.course_image_url, c.official_logo_url, c.hl_course_id, c.hl_club_id, c.course_status,
+              c.id, CASE WHEN COALESCE(c.is_hidden, false) THEN 'hidden' ELSE 'visible' END AS app_visibility
+       FROM courses c
+       ${clause}
+       ORDER BY c.club_name ASC NULLS LAST, c.name ASC, c.id ASC`,
+      params,
+    );
+    await writeAuditLog(sql, {
+      admin,
+      action: "courses_exported",
+      targetType: "course",
+      newValue: { exported_rows: rows.length },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return csvDownload(
+      c,
+      "heathland-courses",
+      toCsv([...TEMPLATE_HEADERS, "id", "app_visibility"], rows),
+    );
+  });
+
+  app.get("/", async (c) => {
+    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+    const limit = Math.min(50, Math.max(1, Number(c.req.query("limit") || 50) || 50));
+    const offset = (page - 1) * limit;
+    const { clause, params, push } = courseFilter(c);
+
+    const [{ total }] = await sql(`SELECT COUNT(*)::int AS total FROM courses c ${clause}`, params);
+
+    const rows = await sql(
+      `SELECT c.id, c.club_name, c.name, c.display_name, c.city, c.county, c.country, c.region,
+              c.latitude, c.longitude, c.course_type, c.holes, c.par, c.description, c.website,
+              c.course_image_url, c.official_logo_url, c.course_status, c.is_claimed,
+              COALESCE(c.is_hidden, false) AS is_hidden, c.hidden_reason,
+              (SELECT COUNT(*)::int FROM course_photos cp WHERE cp.course_id = c.id AND cp.deleted_at IS NULL) AS photo_count
+       FROM courses c
+       ${clause}
+       ORDER BY c.club_name ASC NULLS LAST, c.name ASC, c.id ASC
+       LIMIT ${push(limit)} OFFSET ${push(offset)}`,
+      params,
+    );
+
+    const countries = await sql(
+      `SELECT DISTINCT country FROM courses WHERE country IS NOT NULL AND TRIM(country) <> '' ORDER BY country ASC`,
+    );
+
+    return c.json({
+      courses: rows.map((r) => ({ ...r, formatted_label: formatAdminCourseLabel(r) })),
+      total,
+      page,
+      limit,
+      countries: countries.map((r) => r.country),
+    });
+  });
+
+  // GET /api/courses/:id — course details + photos
+  app.get("/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id) || id < 1) return c.json({ error: "INVALID_ID" }, 400);
+
+    const rows = await sql(`SELECT * FROM courses WHERE id = $1 LIMIT 1`, [id]);
+    if (!rows.length) return c.json({ error: "NOT_FOUND" }, 404);
+    const course = rows[0];
+    const photos = await sql(
+      `SELECT id, image_url, caption, moderation_status, is_featured, is_official, uploaded_at
+       FROM course_photos WHERE course_id = $1 AND deleted_at IS NULL
+       ORDER BY is_featured DESC, uploaded_at DESC`,
+      [id],
+    );
+    return c.json({
+      course: { ...course, formatted_label: formatAdminCourseLabel(course) },
+      photos,
+    });
+  });
+
+  // POST /api/courses — add new course/club
+  app.post("/", async (c) => {
+    const admin = c.get("admin");
+    const body = await c.req.json().catch(() => ({}));
+    const clubName = String(body.club_name || "").trim();
+    const name = String(body.name || "").trim();
+    const country = String(body.country || "").trim();
+    const lat = body.latitude !== "" && body.latitude != null ? Number(body.latitude) : null;
+    const lng = body.longitude !== "" && body.longitude != null ? Number(body.longitude) : null;
+
+    if (!clubName || !name || !country) {
+      return c.json(
+        { error: "INVALID_INPUT", message: "Club name, course name, and country are required." },
+        400,
+      );
+    }
+    if (lat != null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) {
+      return c.json({ error: "INVALID_COORDS", message: "Invalid latitude." }, 400);
+    }
+    if (lng != null && (!Number.isFinite(lng) || lng < -180 || lng > 180)) {
+      return c.json({ error: "INVALID_COORDS", message: "Invalid longitude." }, 400);
+    }
+
+    const website = cleanUrl(body.website);
+    const imageUrl = cleanUrl(body.course_image_url);
+    const logoUrl = cleanUrl(body.official_logo_url);
+    if (website === "__INVALID__" || imageUrl === "__INVALID__" || logoUrl === "__INVALID__") {
+      return c.json({ error: "INVALID_URL", message: "URLs must start with http:// or https://." }, 400);
+    }
+
+    const displayName = formatAdminCourseLabel({
+      club_name: clubName,
+      name,
+      city: body.city,
+      county: body.county,
+      country,
+    });
+
+    const [created] = await sql(
+      `INSERT INTO courses (
+         club_name, name, display_name, city, county, country, region,
+         latitude, longitude, course_type, holes, par, description,
+         website, course_image_url, official_logo_url, is_hidden
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,false)
+       RETURNING *`,
+      [
+        clubName,
+        name,
+        displayName,
+        String(body.city || "").trim() || null,
+        String(body.county || "").trim() || null,
+        country,
+        String(body.region || "").trim() || null,
+        lat,
+        lng,
+        String(body.course_type || "").trim() || null,
+        body.holes ? Number(body.holes) : null,
+        body.par ? Number(body.par) : null,
+        String(body.description || "").trim() || null,
+        website,
+        imageUrl,
+        logoUrl,
+      ],
+    );
+
+    await writeAuditLog(sql, {
+      admin,
+      action: "course_created",
+      targetType: "course",
+      targetId: created.id,
+      newValue: {
+        formatted_label: formatAdminCourseLabel(created),
+        club_name: created.club_name,
+        name: created.name,
+        country: created.country,
+      },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+
+    return c.json({ course: { ...created, formatted_label: formatAdminCourseLabel(created) } }, 201);
+  });
+
+  // PATCH /api/courses/:id — edit course/club details, description, photos, logo
+  app.patch("/:id", async (c) => {
+    const admin = c.get("admin");
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id) || id < 1) return c.json({ error: "INVALID_ID" }, 400);
+
+    const existingRows = await sql(`SELECT * FROM courses WHERE id = $1 LIMIT 1`, [id]);
+    if (!existingRows.length) return c.json({ error: "NOT_FOUND" }, 404);
+    const prev = existingRows[0];
+
+    const body = await c.req.json().catch(() => ({}));
+    const fields = [
+      "club_name",
+      "name",
+      "city",
+      "county",
+      "country",
+      "region",
+      "latitude",
+      "longitude",
+      "course_type",
+      "holes",
+      "par",
+      "description",
+      "website",
+      "course_image_url",
+      "official_logo_url",
+      "course_status",
+    ];
+
+    const next = { ...prev };
+    for (const f of fields) {
+      if (!(f in body)) continue;
+      if (["website", "course_image_url", "official_logo_url"].includes(f)) {
+        const u = cleanUrl(body[f]);
+        if (u === "__INVALID__") {
+          return c.json({ error: "INVALID_URL", message: `Invalid URL for ${f}.` }, 400);
+        }
+        next[f] = u;
+      } else if (["latitude", "longitude", "holes", "par"].includes(f)) {
+        next[f] = body[f] === "" || body[f] == null ? null : Number(body[f]);
+      } else {
+        next[f] = String(body[f] ?? "").trim() || null;
+      }
+    }
+
+    const displayName = formatAdminCourseLabel(next);
+    const [updated] = await sql(
+      `UPDATE courses
+       SET club_name=$1, name=$2, display_name=$3, city=$4, county=$5, country=$6, region=$7,
+           latitude=$8, longitude=$9, course_type=$10, holes=$11, par=$12, description=$13,
+           website=$14, course_image_url=$15, official_logo_url=$16, course_status=$17, updated_at=NOW()
+       WHERE id = $18
+       RETURNING *`,
+      [
+        next.club_name,
+        next.name,
+        displayName,
+        next.city,
+        next.county,
+        next.country,
+        next.region,
+        next.latitude,
+        next.longitude,
+        next.course_type,
+        next.holes,
+        next.par,
+        next.description,
+        next.website,
+        next.course_image_url,
+        next.official_logo_url,
+        next.course_status || "active",
+        id,
+      ],
+    );
+
+    const diffPrev = {};
+    const diffNext = {};
+    for (const f of fields) {
+      if (prev[f] !== updated[f]) {
+        diffPrev[f] = prev[f];
+        diffNext[f] = updated[f];
+      }
+    }
+
+    await writeAuditLog(sql, {
+      admin,
+      action: "course_updated",
+      targetType: "course",
+      targetId: id,
+      previousValue: diffPrev,
+      newValue: { ...diffNext, formatted_label: displayName },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+
+    return c.json({ course: { ...updated, formatted_label: displayName } });
+  });
+
+  // PATCH /api/courses/:id/visibility — hide / unhide course
+  app.patch("/:id/visibility", async (c) => {
+    const admin = c.get("admin");
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id) || id < 1) return c.json({ error: "INVALID_ID" }, 400);
+
+    const body = await c.req.json().catch(() => ({}));
+    const isHidden = Boolean(body.is_hidden);
+    const reason = String(body.reason || "").trim() || null;
+
+    const existing = await sql(
+      `SELECT id, club_name, name, city, county, country, COALESCE(is_hidden,false) AS is_hidden FROM courses WHERE id = $1`,
+      [id],
+    );
+    if (!existing.length) return c.json({ error: "NOT_FOUND" }, 404);
+
+    const [updated] = await sql(
+      `UPDATE courses
+       SET is_hidden = $1,
+           hidden_at = CASE WHEN $1 THEN NOW() ELSE NULL END,
+           hidden_by_admin_id = CASE WHEN $1 THEN $2::uuid ELSE NULL END,
+           hidden_reason = CASE WHEN $1 THEN $3 ELSE NULL END,
+           updated_at = NOW()
+       WHERE id = $4
+       RETURNING *`,
+      [isHidden, admin.id, reason, id],
+    );
+
+    await writeAuditLog(sql, {
+      admin,
+      action: isHidden ? "course_hidden" : "course_unhidden",
+      targetType: "course",
+      targetId: id,
+      reason,
+      previousValue: { is_hidden: existing[0].is_hidden },
+      newValue: { is_hidden: isHidden, formatted_label: formatAdminCourseLabel(updated) },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+
+    return c.json({ course: { ...updated, formatted_label: formatAdminCourseLabel(updated) } });
+  });
+
+  // POST /api/courses/:id/photos — add course photo URL or S3 upload
+  app.post("/:id/photos", async (c) => {
+    const admin = c.get("admin");
+    const id = Number(c.req.param("id"));
+    const body = await c.req.json().catch(() => ({}));
+    let imageUrl = cleanUrl(body.image_url);
+    if (body.dataUrl && storage?.uploadDataUrl) {
+      imageUrl = await storage.uploadDataUrl(body.dataUrl, `courses/${id}/photos`);
+    }
+    if (!imageUrl || imageUrl === "__INVALID__") {
+      return c.json({ error: "INVALID_URL", message: "A valid image URL or file is required." }, 400);
+    }
+    const caption = String(body.caption || "").trim() || null;
+
+    const [photo] = await sql(
+      `INSERT INTO course_photos (course_id, image_url, caption, photo_type, is_official, moderation_status, moderated_by_admin_id)
+       VALUES ($1, $2, $3, 'official', true, 'approved', $4)
+       RETURNING *`,
+      [id, imageUrl, caption, admin.id],
+    );
+    await writeAuditLog(sql, {
+      admin,
+      action: "course_photo_uploaded",
+      targetType: "course_photo",
+      targetId: photo.id,
+      newValue: { course_id: id, image_url: imageUrl, caption },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return c.json({ photo }, 201);
+  });
+
+  // DELETE /api/courses/:id/photos/:photoId
+  app.delete("/:id/photos/:photoId", async (c) => {
+    const admin = c.get("admin");
+    const photoId = Number(c.req.param("photoId"));
+    const rows = await sql(
+      `UPDATE course_photos SET deleted_at = NOW(), moderated_by_admin_id = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING id, course_id, image_url`,
+      [admin.id, photoId],
+    );
+    if (!rows.length) return c.json({ error: "NOT_FOUND" }, 404);
+    await writeAuditLog(sql, {
+      admin,
+      action: "course_photo_removed",
+      targetType: "course_photo",
+      targetId: photoId,
+      previousValue: rows[0],
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return c.json({ ok: true });
+  });
+
+  // DELETE /api/courses/:id — Owner-only hard delete (blocked if rounds/reviews exist)
+  app.delete("/:id", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    const admin = c.get("admin");
+    const id = Number(c.req.param("id"));
+    const existing = await sql(`SELECT id, club_name, name, country FROM courses WHERE id = $1`, [id]);
+    if (!existing.length) return c.json({ error: "NOT_FOUND" }, 404);
+
+    const [{ refs }] = await sql(
+      `SELECT (
+         (SELECT COUNT(*) FROM played_courses WHERE course_id = $1) +
+         (SELECT COUNT(*) FROM course_reviews WHERE course_id = $1)
+       )::int AS refs`,
+      [id],
+    );
+    if (refs > 0) {
+      return c.json(
+        {
+          error: "COURSE_HAS_ACTIVITY",
+          message: "This course has recorded rounds or reviews. Hide it instead of deleting.",
+        },
+        409,
+      );
+    }
+
+    await sql(`DELETE FROM courses WHERE id = $1`, [id]);
+    await writeAuditLog(sql, {
+      admin,
+      action: "course_deleted",
+      targetType: "course",
+      targetId: id,
+      previousValue: existing[0],
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return c.json({ ok: true });
+  });
+
+  return app;
+}

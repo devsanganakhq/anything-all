@@ -10,8 +10,9 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
-import { Colors, Spacing, Radius } from "@/constants/theme";
+import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
 import { CourseListRow } from "@/components/CourseListRow";
+import { RatingStars } from "@/components/RatingStars";
 export default function ListDetail() {
   const { id } = useLocalSearchParams(),
     router = useRouter(),
@@ -71,31 +72,73 @@ export default function ListDetail() {
               {data.list.started} golfers started · {data.list.completed}{" "}
               completed
             </Text>
+            {/*
+             * #9 (Part 2) — Public list star summary matching the club-review
+             * style card: fractional star fill + numeric score + total
+             * review count.
+             */}
+            {data.rating ? (
+              <View
+                style={{
+                  backgroundColor: Colors.white,
+                  borderRadius: Radius.lg,
+                  borderWidth: 1,
+                  borderColor: Colors.border,
+                  paddingVertical: 16,
+                  paddingHorizontal: 18,
+                  marginBottom: 18,
+                  ...Shadow.card,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 14,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 40,
+                      fontWeight: "800",
+                      color: Colors.textPrimary,
+                      lineHeight: 46,
+                    }}
+                  >
+                    {Number(data.rating).toFixed(1)}
+                  </Text>
+                  <View style={{ flexShrink: 1 }}>
+                    <RatingStars rating={Number(data.rating)} size={22} gap={3} />
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: Colors.textSecondary,
+                        marginTop: 4,
+                      }}
+                    >
+                      Based on {data.reviewCount}{" "}
+                      {data.reviewCount === 1 ? "review" : "reviews"}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            ) : null}
             <Text style={{ color: Colors.green, marginBottom: 20 }}>
               {data.played} / {data.total} courses played
-              {data.rating ? ` · ${Number(data.rating).toFixed(1)}/5` : ""}
             </Text>
+            {/*
+             * #12 — Lists show Course + Club names cleanly. Per-card
+             * "Yet to play" / price-rank subtext and historical blurbs have
+             * been removed. A single green ✓ Played tick appears only for
+             * courses the user has actually played, as a trailing badge.
+             */}
             {data.courses.map((c) => (
               <View key={c.entry_id || c.id}>
-                <Text style={{ color: Colors.green, marginBottom: 5 }}>
-                  {!c.counts_for_completion
-                    ? "Historical venue · excluded from completion"
-                    : c.user_played
-                      ? "✓ Played"
-                      : "Yet to play"}
-                </Text>
-                {c.source_metadata?.price_rank ? (
-                  <Text
-                    style={{ color: Colors.textSecondary, marginBottom: 6 }}
-                  >
-                    Rank {c.source_metadata.price_rank} ·{" "}
-                    {c.source_metadata.fee_currency}{" "}
-                    {c.source_metadata.fee_amount_native} (2026)
-                  </Text>
-                ) : null}
                 {c.id ? (
                   <CourseListRow
                     item={c}
+                    badge={c.user_played ? "✓ PLAYED" : null}
+                    namesOnly
                     onPress={() => router.push(`/course/${c.id}`)}
                   />
                 ) : (
@@ -109,18 +152,6 @@ export default function ListDetail() {
                     {c.entry_display_name}
                   </Text>
                 )}
-                {c.source_metadata?.notes ? (
-                  <Text
-                    style={{
-                      color: Colors.textSecondary,
-                      fontSize: 12,
-                      lineHeight: 18,
-                      marginBottom: 16,
-                    }}
-                  >
-                    {c.source_metadata.notes}
-                  </Text>
-                ) : null}
               </View>
             ))}
             {data.canReview ? (
@@ -144,6 +175,33 @@ export default function ListDetail() {
               >
                 <Text style={{ color: Colors.ivory, textAlign: "center" }}>
                   Review this list
+                </Text>
+              </TouchableOpacity>
+            ) : data.canEditReview ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() =>
+                  router.push({
+                    pathname: "/activity/mark-played",
+                    params: {
+                      listId: id,
+                      courseName: data.list.title,
+                      mode: "review",
+                      editList: "1",
+                    },
+                  })
+                }
+                style={{
+                  padding: 16,
+                  borderWidth: 1,
+                  borderColor: Colors.green,
+                  backgroundColor: Colors.white,
+                  borderRadius: Radius.sm,
+                  marginVertical: 20,
+                }}
+              >
+                <Text style={{ color: Colors.green, textAlign: "center", fontWeight: "700" }}>
+                  Edit your review
                 </Text>
               </TouchableOpacity>
             ) : !data.completed ? (

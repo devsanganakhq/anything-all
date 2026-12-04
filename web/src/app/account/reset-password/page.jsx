@@ -463,7 +463,7 @@ const labelStyle = {
 
 const inputRow = (isError) => ({
   display: "flex",
-  alignItems: "center",
+  alignItems: "stretch",
   background: "#fff",
   border: `1px solid ${isError ? "#c0392b" : "#c8d5cb"}`,
   borderRadius: 6,
@@ -472,7 +472,8 @@ const inputRow = (isError) => ({
 });
 
 const innerInput = {
-  flex: 1,
+  flex: "1 1 0%",
+  minWidth: 0, // let the input shrink so the Show/Hide button always fits
   padding: "12px 14px",
   fontSize: 15,
   color: "#1B3828",
@@ -490,6 +491,10 @@ const eyeBtn = {
   color: "#5a6e61",
   padding: "0 14px",
   letterSpacing: 0.5,
+  // Without these the input's flex:1 pushed the button off the row and the
+  // parent overflow:hidden clipped the "Show" / "Hide" label (#2, #3).
+  flex: "0 0 auto",
+  whiteSpace: "nowrap",
 };
 
 const reqBox = {

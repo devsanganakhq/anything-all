@@ -1,24 +1,68 @@
 import React from "react";
-import { View, Text } from "react-native";
-import { Users } from "lucide-react-native";
+import { View, Text, TouchableOpacity } from "react-native";
+import { useRouter } from "expo-router";
+import { Users, ChevronRight } from "lucide-react-native";
 import { Colors } from "@/constants/theme";
 
+/**
+ * Community posts, including "X joined community Y" events (#23).
+ * The community name opens that community's page (its join screen for
+ * non-members), the same way course names open course pages.
+ */
 export function CommunityBlock({ post, md }) {
+  const router = useRouter();
   const communityName = post.community_name || md.community_name;
+  const communityId = Number(post.community_id);
+  const canOpen = Number.isSafeInteger(communityId) && communityId > 0;
+  const openCommunity = () => {
+    if (canOpen) router.push(`/communities/${communityId}`);
+  };
+
+  // Render the community name inside the caption as a link.
+  let caption = post.caption ? String(post.caption) : "";
+  let captionNode = caption;
+  if (caption && communityName && canOpen) {
+    const at = caption.indexOf(communityName);
+    if (at >= 0) {
+      captionNode = (
+        <>
+          {caption.slice(0, at)}
+          <Text
+            onPress={openCommunity}
+            accessibilityRole="link"
+            style={{ color: Colors.purple, fontWeight: "700" }}
+          >
+            {communityName}
+          </Text>
+          {caption.slice(at + communityName.length)}
+        </>
+      );
+    }
+  }
+
   return (
     <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
-      {communityName && (
-        <View
+      {communityName ? (
+        <TouchableOpacity
+          disabled={!canOpen}
+          onPress={openCommunity}
+          accessibilityRole="link"
+          accessibilityLabel={`Open community ${communityName}`}
+          hitSlop={{ top: 8, bottom: 8 }}
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
             marginBottom: 8,
+            alignSelf: "flex-start",
+            maxWidth: "100%",
           }}
         >
           <Users color={Colors.purple} size={13} strokeWidth={1.8} />
           <Text
+            numberOfLines={2}
             style={{
+              flexShrink: 1,
               fontSize: 10,
               fontWeight: "800",
               letterSpacing: 0.8,
@@ -27,9 +71,12 @@ export function CommunityBlock({ post, md }) {
           >
             {communityName.toUpperCase()}
           </Text>
-        </View>
-      )}
-      {md.title && (
+          {canOpen ? (
+            <ChevronRight color={Colors.purple} size={12} strokeWidth={2} />
+          ) : null}
+        </TouchableOpacity>
+      ) : null}
+      {md.title ? (
         <Text
           style={{
             fontSize: 17,
@@ -40,14 +87,14 @@ export function CommunityBlock({ post, md }) {
         >
           {md.title}
         </Text>
-      )}
-      {post.caption && (
+      ) : null}
+      {caption ? (
         <Text
           style={{ fontSize: 14, color: Colors.textPrimary, lineHeight: 22 }}
         >
-          {post.caption}
+          {captionNode}
         </Text>
-      )}
+      ) : null}
     </View>
   );
 }
