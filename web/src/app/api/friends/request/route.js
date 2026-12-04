@@ -43,6 +43,12 @@ export async function POST(request) {
       `INSERT INTO friendships (user_id, friend_id, status) VALUES ($1, $2, 'pending') RETURNING id`,
       [userId, friendId],
     );
+    // A cancelled or declined earlier request leaves its notification behind;
+    // replace it so the golfer never sees the same request twice.
+    await sql(
+      `DELETE FROM notifications WHERE user_id=$1 AND from_user_id=$2 AND notification_type='friend_request'`,
+      [friendId, userId],
+    );
     await createNotification({
       userId: friendId,
       notificationType: "friend_request",
@@ -53,7 +59,14 @@ export async function POST(request) {
     });
     return Response.json({ success: true });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    // Two taps at once: the second insert hits the unique (user_id, friend_id).
+    if (error.code === "23505")
+      return Response.json(
+        { error: "Friendship already exists", status: "pending" },
+        { status: 409 },
+      );
+    console.error("Friend request failed", { code: error.code });
+    return Response.json({ error: "Unable to send request" }, { status: 500 });
   }
 }
 
@@ -69,10 +82,15 @@ export async function DELETE(request) {
   if (!friendId)
     return Response.json({ error: "friendId required" }, { status: 400 });
   try {
-    await sql(
-      `DELETE FROM friendships WHERE user_id=$1 AND friend_id=$2 AND status='pending'`,
+    const cancelled = await sql(
+      `DELETE FROM friendships WHERE user_id=$1 AND friend_id=$2 AND status='pending' RETURNING id`,
       [userId, friendId],
     );
+    if (cancelled.length)
+      await sql(
+        `DELETE FROM notifications WHERE user_id=$1 AND from_user_id=$2 AND notification_type='friend_request'`,
+        [friendId, userId],
+      );
     return Response.json({ success: true });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

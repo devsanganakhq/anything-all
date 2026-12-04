@@ -15,6 +15,7 @@ import {
   getSessionUserId,
   getSessionUserIdOrNull,
 } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
   const userId = (await getSessionUserIdOrNull(request)) ?? 0;
@@ -36,7 +37,7 @@ export async function GET(request, { params }) {
             m.id, m.community_id, m.user_id, m.message_text, m.image_url, m.image_urls, m.is_deleted, m.created_at,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS sender_name,
             u.profile_photo_url AS sender_avatar,
-            u.home_club_name    AS sender_club
+            ${visibleHomeClub("u", userId)}    AS sender_club
           FROM community_chat_messages m
           JOIN users u ON m.user_id=u.id
           WHERE m.community_id=$1 AND m.id > $2 AND m.is_deleted=false
@@ -50,7 +51,7 @@ export async function GET(request, { params }) {
             m.id, m.community_id, m.user_id, m.message_text, m.image_url, m.image_urls, m.is_deleted, m.created_at,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS sender_name,
             u.profile_photo_url AS sender_avatar,
-            u.home_club_name    AS sender_club
+            ${visibleHomeClub("u", userId)}    AS sender_club
           FROM community_chat_messages m
           JOIN users u ON m.user_id=u.id
           WHERE m.community_id=$1 AND m.id < $2 AND m.is_deleted=false
@@ -64,7 +65,7 @@ export async function GET(request, { params }) {
             m.id, m.community_id, m.user_id, m.message_text, m.image_url, m.image_urls, m.is_deleted, m.created_at,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS sender_name,
             u.profile_photo_url AS sender_avatar,
-            u.home_club_name    AS sender_club
+            ${visibleHomeClub("u", userId)}    AS sender_club
           FROM community_chat_messages m
           JOIN users u ON m.user_id=u.id
           WHERE m.community_id=$1 AND m.is_deleted=false

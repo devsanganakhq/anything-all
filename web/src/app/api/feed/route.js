@@ -13,6 +13,7 @@ import { feedVisibility } from "@/app/api/utils/feedVisibility";
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 // $1 is always the viewer.
 const FRIEND_OF_VIEWER = `EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted'
@@ -26,7 +27,7 @@ const SHARES_CLUB = `(
    WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id
      AND (theirs.visibility='public' OR ${FRIEND_OF_VIEWER}))
   OR EXISTS(SELECT 1 FROM users me WHERE me.id=$1
-    AND NULLIF(LOWER(TRIM(me.home_club_name)),'') = LOWER(TRIM(u.home_club_name)))
+    AND NULLIF(LOWER(TRIM(me.home_club_name)),'') = LOWER(TRIM(${visibleHomeClub("u", "$1")})))
 )`;
 const SHARES_COMMUNITY = `EXISTS(SELECT 1 FROM community_members mine JOIN community_members theirs
   ON theirs.community_id=mine.community_id WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id)`;
@@ -101,7 +102,7 @@ export async function GET(request) {
           u.profile_photo_url                  AS author_avatar,
           u.location                           AS author_location,
           CASE WHEN COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-               THEN u.home_club_name ELSE NULL END AS author_home_club,
+               THEN ${visibleHomeClub("u", "$1")} ELSE NULL END AS author_home_club,
 
           -- Course
           CASE WHEN NULLIF(TRIM(c.club_name), '') IS NOT NULL AND LOWER(TRIM(c.club_name)) <> LOWER(TRIM(c.name)) THEN c.club_name || ', ' || c.name ELSE c.name END AS course_name,

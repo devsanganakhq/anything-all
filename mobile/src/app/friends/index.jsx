@@ -149,11 +149,12 @@ export default function FriendsScreen() {
   });
 
   const followMutation = useMutation({
-    mutationFn: async (followeeId) => {
+    // Send the state we want, so a double tap cannot undo itself.
+    mutationFn: async ({ followeeId, following }) => {
       const r = await fetch("/api/social/follow", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ followeeId, followeeType: "user" }),
+        body: JSON.stringify({ followeeId, followeeType: "user", following }),
       });
       if (!r.ok) throw new Error("Failed");
       return r.json();
@@ -211,7 +212,11 @@ export default function FriendsScreen() {
         {
           text: u.is_following ? "Unfollow" : "Follow",
           style: u.is_following ? "destructive" : "default",
-          onPress: () => followMutation.mutate(u.id),
+          onPress: () =>
+            followMutation.mutate({
+              followeeId: u.id,
+              following: !u.is_following,
+            }),
         },
         { text: "Cancel", style: "cancel" },
       ]);

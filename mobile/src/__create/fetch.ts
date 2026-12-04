@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { fetch as expoFetch } from "expo/fetch";
 import { authKey, secureStoreOptions, useAuthStore } from "@/utils/auth/store";
+import { expireSessionIfRejected } from "@/utils/auth/sessionExpiry";
 
 const originalFetch = fetch;
 
@@ -99,10 +100,15 @@ const fetchToWeb = async function fetchWithHeaders(...args: Params) {
     finalHeaders.set("authorization", `Bearer ${auth.jwt}`);
   }
 
-  return expoFetch(finalInput, {
+  const response = await expoFetch(finalInput, {
     ...init,
     headers: finalHeaders,
   });
+  if (response.status === 401 && auth && firstPartyURL) {
+    // Not awaited: the caller still gets its response straight away.
+    void expireSessionIfRejected(auth.jwt, expoFetch, firstPartyURL);
+  }
+  return response;
 };
 
 export default fetchToWeb;

@@ -87,11 +87,12 @@ export default function DiscoverGolfersScreen() {
   });
 
   const followMutation = useMutation({
-    mutationFn: async (followeeId) => {
+    // Send the state we want, so a double tap cannot undo itself.
+    mutationFn: async ({ followeeId, following }) => {
       const r = await fetch("/api/social/follow", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ followeeId, followeeType: "user" }),
+        body: JSON.stringify({ followeeId, followeeType: "user", following }),
       });
       if (!r.ok) throw new Error("Failed");
       return r.json();
@@ -233,6 +234,7 @@ export default function DiscoverGolfersScreen() {
               {outbound ? (
                 <TouchableOpacity
                   onPress={() => cancelRequestMutation.mutate(u.id)}
+                  disabled={cancelRequestMutation.isPending}
                   style={{
                     flex: 1,
                     borderWidth: 1,
@@ -285,6 +287,7 @@ export default function DiscoverGolfersScreen() {
               ) : (
                 <TouchableOpacity
                   onPress={() => friendRequestMutation.mutate(u.id)}
+                  disabled={friendRequestMutation.isPending}
                   style={{
                     flex: 1,
                     backgroundColor: Colors.green,
@@ -312,7 +315,13 @@ export default function DiscoverGolfersScreen() {
 
               {/* Follow toggle */}
               <TouchableOpacity
-                onPress={() => followMutation.mutate(u.id)}
+                onPress={() =>
+                  followMutation.mutate({
+                    followeeId: u.id,
+                    following: !isFollowing,
+                  })
+                }
+                disabled={followMutation.isPending}
                 style={{
                   paddingHorizontal: 14,
                   paddingVertical: 10,

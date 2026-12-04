@@ -8,6 +8,7 @@ import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 import { addCommunityMember } from "@/app/api/utils/addCommunityMember";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 async function requireAdmin(communityId, userId) {
   const rows = await sql(
@@ -38,7 +39,7 @@ export async function GET(request, { params }) {
           cjr.created_at AS requested_at,
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS name,
           u.profile_photo_url AS avatar,
-          u.home_club_name AS home_club,
+          ${visibleHomeClub("u", userId)} AS home_club,
           u.location
         FROM community_join_requests cjr
         JOIN users u ON cjr.user_id = u.id

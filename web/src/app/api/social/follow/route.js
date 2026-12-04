@@ -1,7 +1,9 @@
 /**
  * POST /api/social/follow  — toggle follow/unfollow
  * GET  /api/social/follow  — check follow status
- * Body/params: { followeeId, followeeType }  type: "user"|"course"|"community"
+ * Body/params: { followeeId, followeeType, following? }  type: "user"|"course"|"community"
+ * Send `following` true/false to set the state (safe to repeat). Without it the
+ * call toggles, which is what already-installed app versions expect.
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
@@ -15,7 +17,11 @@ export async function POST(request) {
     return Response.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const { followeeId: rawFolloweeId, followeeType = "user" } = await request.json();
+  const {
+    followeeId: rawFolloweeId,
+    followeeType = "user",
+    following,
+  } = await request.json();
   const followeeId = Number(rawFolloweeId);
   const validTypes = ["user", "club", "course", "community"];
   if (!Number.isSafeInteger(followeeId) || followeeId <= 0 || !validTypes.includes(followeeType))
@@ -44,7 +50,10 @@ export async function POST(request) {
       [userId, followeeType, followeeId],
     );
 
-    if (existing.length) {
+    const follow =
+      typeof following === "boolean" ? following : !existing.length;
+
+    if (!follow) {
       await sql(
         `DELETE FROM follows WHERE follower_id=$1 AND followee_type=$2 AND followee_id=$3`,
         [userId, followeeType, followeeId],
@@ -63,7 +72,9 @@ export async function POST(request) {
         notificationType: "follow",
         fromUserId: userId,
         message: "started following you",
-        eventKey: `follow:${inserted[0].id}`,
+        // One notification per follower: unfollowing and following again
+        // does not send another.
+        eventKey: `follow-user:${userId}`,
       });
     }
 
@@ -73,7 +84,8 @@ export async function POST(request) {
     );
     return Response.json({ following: true, followerCount: countRow[0].count });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    console.error("Follow failed", { code: error.code });
+    return Response.json({ error: "Unable to update follow" }, { status: 500 });
   }
 }
 

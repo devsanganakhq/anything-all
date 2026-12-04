@@ -11,11 +11,19 @@ import {
 } from "lucide-react-native";
 import { Colors, Spacing } from "@/constants/theme";
 
-export function SecondaryAction({ icon: Icon, label, onPress, active, color }) {
+export function SecondaryAction({
+  icon: Icon,
+  label,
+  onPress,
+  active,
+  color,
+  disabled,
+}) {
   const c = color || Colors.green;
   return (
     <TouchableOpacity
       onPress={onPress}
+      disabled={disabled}
       style={{ flex: 1, alignItems: "center", gap: 3 }}
       activeOpacity={0.7}
     >
@@ -172,6 +180,7 @@ export function BottomActionBar({
           icon={following ? BellOff : Bell}
           label={following ? "Following" : "Follow"}
           onPress={() => followMutation.mutate()}
+          disabled={followMutation.isPending}
           active={following}
           color={following ? Colors.purple : Colors.green}
         />

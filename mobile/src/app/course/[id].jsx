@@ -218,6 +218,7 @@ export default function CourseDetailScreen() {
         body: JSON.stringify({
           followeeId: parseInt(id),
           followeeType: "course",
+          following: !following,
         }),
       });
       if (!res.ok) throw new Error("Failed");

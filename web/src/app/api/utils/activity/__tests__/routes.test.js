@@ -655,3 +655,106 @@ test("a completed list's review can be edited (#9)", async () => {
   expect(detail.canEditReview).toBe(true);
   expect(detail.myReview.review_text).toBe("Edited after completion");
 });
+test("home club visibility, leaderboard privacy, repeat follows and re-sent friend requests", async () => {
+  await sql(
+    `INSERT INTO users(id,email,first_name,home_club_name,privacy_settings) VALUES
+     (7101,'viewer7101@example.test','Viewer',NULL,'{}'),
+     (7102,'hidden7102@example.test',NULL,'Secret Club','{"profile_visible":false}'),
+     (7103,'open7103@example.test','Open','Friends Club','{}')`,
+  );
+  await sql(
+    `INSERT INTO user_club_memberships(user_id,club_name,membership_type,visibility)
+     VALUES (7103,'Friends Club','home','friends')`,
+  );
+  await sql("INSERT INTO played_courses(user_id,course_id,date_played) VALUES (7102,9001,'2026-01-01'),(7103,9001,'2026-01-01')");
+
+  const profile = (await import("@/app/api/social/profile/[userId]/route")).GET;
+  const homeClub = async () =>
+    (await (await profile(req("social/profile/7103"), { params: { userId: "7103" } })).json()).profile.home_club;
+  state.viewer = 7101;
+  expect(await homeClub()).toBeNull();
+  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES (7101,7103,'accepted')");
+  expect(await homeClub()).toBe("Friends Club");
+  await sql("UPDATE user_club_memberships SET visibility='private' WHERE user_id=7103");
+  expect(await homeClub()).toBeNull();
+  state.viewer = 7103;
+  expect(await homeClub()).toBe("Friends Club");
+  await sql("DELETE FROM friendships WHERE user_id=7101 AND friend_id=7103");
+
+  const leaderboard = (await import("@/app/api/user/leaderboard/route")).GET;
+  const ids = async () =>
+    (await (await leaderboard(req("user/leaderboard"))).json()).leaderboard.map((r) => r.id);
+  state.viewer = 7101;
+  expect(await ids()).toContain(7103);
+  expect(await ids()).not.toContain(7102);
+  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES (7101,7102,'accepted')");
+  const board = (await (await leaderboard(req("user/leaderboard"))).json()).leaderboard;
+  expect(board.find((r) => r.id === 7102).name).toBe("Golfer");
+  await sql("DELETE FROM friendships WHERE user_id=7101 AND friend_id=7102");
+
+  const follow = (await import("@/app/api/social/follow/route")).POST;
+  const setFollow = async (following) =>
+    (await (await follow(req("social/follow", { followeeId: 7103, following }))).json()).following;
+  const rows = async () =>
+    (await sql("SELECT id FROM follows WHERE follower_id=7101 AND followee_id=7103")).length;
+  expect(await setFollow(true)).toBe(true);
+  expect(await setFollow(true)).toBe(true);
+  expect(await rows()).toBe(1);
+  expect(await setFollow(false)).toBe(false);
+  expect(await setFollow(false)).toBe(false);
+  expect(await rows()).toBe(0);
+  expect(await setFollow(true)).toBe(true);
+  expect(await sql("SELECT id FROM notifications WHERE user_id=7103 AND from_user_id=7101 AND notification_type='follow'")).toHaveLength(1);
+
+  const friend = await import("@/app/api/friends/request/route");
+  const requests = () =>
+    sql("SELECT id FROM notifications WHERE user_id=7103 AND from_user_id=7101 AND notification_type='friend_request'");
+  expect((await friend.POST(req("friends/request", { friendId: 7103 }))).status).toBe(200);
+  expect((await friend.POST(req("friends/request", { friendId: 7103 }))).status).toBe(409);
+  expect(await requests()).toHaveLength(1);
+  expect((await friend.DELETE(req("friends/request", { friendId: 7103 }))).status).toBe(200);
+  expect(await requests()).toHaveLength(0);
+  expect((await friend.POST(req("friends/request", { friendId: 7103 }))).status).toBe(200);
+  expect(await requests()).toHaveLength(1);
+});
+
+test("a played date may be today anywhere on earth, but not later", async () => {
+  const { activityInput } = await import("../validation");
+  const day = (hours) => new Date(Date.now() + hours * 3600 * 1000).toISOString().slice(0, 10);
+  const input = (datePlayed) => ({ courseId: 1, datePlayed, requestId: "date-check-000001" });
+  expect(activityInput(input(day(14)), "round").date).toBe(day(14));
+  expect(() => activityInput(input(day(40)), "round")).toThrow("future");
+  expect(() => activityInput(input("26/12/02"), "round")).toThrow("valid played date");
+});
+
+test("every list that shows a home club still runs its query", async () => {
+  state.viewer = 7101;
+  await sql("INSERT INTO communities(id,name,slug,created_by,community_type) VALUES (7900,'Check','check-7900',7101,'public')");
+  await sql("INSERT INTO community_members(community_id,user_id,role) VALUES (7900,7101,'admin')");
+  const community = { params: { id: "7900" } };
+  const calls = [
+    ["communities/[id]/route", "communities/7900", community],
+    ["communities/[id]/members/route", "communities/7900/members", community],
+    ["communities/[id]/posts/route", "communities/7900/posts", community],
+    ["communities/[id]/chat/route", "communities/7900/chat", community],
+    ["communities/[id]/chat/route", "communities/7900/chat?since=1", community],
+    ["communities/[id]/chat/route", "communities/7900/chat?before=9", community],
+    ["communities/[id]/invites/route", "communities/7900/invites", community],
+    ["communities/[id]/join-requests/route", "communities/7900/join-requests", community],
+    ["friends/list/route", "friends/list?status=accepted"],
+    ["friends/list/route", "friends/list?status=pending&direction=inbound"],
+    ["social/connections/route", "social/connections?type=friends"],
+    ["social/connections/route", "social/connections?type=followers"],
+    ["social/connections/route", "social/connections?type=following"],
+    ["social/connections/route", "social/connections?type=mutual&userId=7103"],
+    ["social/search/route", "social/search?q=Open"],
+    ["social/search/route", "social/search"],
+    ["feed/route", "feed?filter=all"],
+    ["feed/route", "feed?filter=clubs"],
+  ];
+  for (const [module, url, context] of calls) {
+    const { GET } = await import(/* @vite-ignore */ `@/app/api/${module}`);
+    const response = await GET(req(url), context);
+    expect([url, response.status, response.status === 200 ? "" : await response.text()]).toEqual([url, 200, ""]);
+  }
+});

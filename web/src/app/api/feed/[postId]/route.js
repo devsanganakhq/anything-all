@@ -5,6 +5,7 @@ import { feedVisibility } from "@/app/api/utils/feedVisibility";
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 function mapFeedPost(p) {
   let meta = p.metadata || {};
@@ -61,7 +62,7 @@ export async function GET(request, { params }) {
           u.profile_photo_url                  AS author_avatar,
           u.location                           AS author_location,
           CASE WHEN COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-               THEN u.home_club_name ELSE NULL END AS author_home_club,
+               THEN ${visibleHomeClub("u", "$1")} ELSE NULL END AS author_home_club,
 
           CASE WHEN NULLIF(TRIM(c.club_name), '') IS NOT NULL AND LOWER(TRIM(c.club_name)) <> LOWER(TRIM(c.name)) THEN c.club_name || ', ' || c.name ELSE c.name END AS course_name,
           c.city             AS course_city,

@@ -11,6 +11,7 @@ import {
   getSessionUserId,
   getSessionUserIdOrNull,
 } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
   const userId = (await getSessionUserIdOrNull(request)) ?? 0;
@@ -37,7 +38,7 @@ export async function GET(request, { params }) {
 
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS author_name,
           u.profile_photo_url            AS author_photo,
-          u.home_club_name               AS author_club,
+          ${visibleHomeClub("u", userId)}               AS author_club,
 
           COALESCE(co.name,'') AS course_name,
 

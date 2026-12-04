@@ -1,4 +1,5 @@
 import { todayDateString } from "@/utils/calendarDate";
+import { DateField } from "@/components/DateField";
 import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { ACTIVITY_ACTIONS } from "@/constants/courseConstants";
@@ -488,20 +489,7 @@ export default function MarkPlayedScreen() {
               >
                 DATE PLAYED
               </Text>
-              <TextInput
-                style={{
-                  borderBottomWidth: 1,
-                  borderBottomColor: Colors.border,
-                  paddingVertical: 12,
-                  fontSize: 15,
-                  color: Colors.textPrimary,
-                  marginBottom: 28,
-                }}
-                value={datePlayed}
-                onChangeText={setDatePlayed}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={Colors.textMuted}
-              />
+              <DateField value={datePlayed} onChange={setDatePlayed} />
             </>
           )}
           {/* Review */}

@@ -5,6 +5,7 @@
 import { activities } from "@/app/api/utils/activity/http";
 import sql from "@/app/api/utils/sql";
 import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
   const targetId = parseInt(params.userId, 10);
@@ -27,7 +28,7 @@ export async function GET(request, { params }) {
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer')  AS name,
           u.profile_photo_url                  AS avatar,
           u.location,
-          u.home_club_name                     AS home_club,
+          ${visibleHomeClub("u", viewerId)}                     AS home_club,
           u.member_since,
           u.bio,
           u.privacy_settings,

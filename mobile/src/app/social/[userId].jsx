@@ -122,11 +122,12 @@ export default function GolferProfileScreen() {
   });
 
   const followMutation = useMutation({
-    mutationFn: async (followeeId) => {
+    // Send the state we want, so a double tap cannot undo itself.
+    mutationFn: async ({ followeeId, following }) => {
       const r = await fetch("/api/social/follow", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ followeeId, followeeType: "user" }),
+        body: JSON.stringify({ followeeId, followeeType: "user", following }),
       });
       if (!r.ok) throw new Error("Failed");
       return r.json();
@@ -310,6 +311,7 @@ export default function GolferProfileScreen() {
           {profile.friendship_status !== "accepted" && (
             <TouchableOpacity
               onPress={() => requestMutation.mutate(targetId)}
+              disabled={requestMutation.isPending}
               style={{
                 marginTop: 20,
                 backgroundColor: Colors.green,
@@ -684,6 +686,7 @@ export default function GolferProfileScreen() {
               ) : outbound ? (
                 <TouchableOpacity
                   onPress={() => cancelRequestMutation.mutate(targetId)}
+                  disabled={cancelRequestMutation.isPending}
                   style={{
                     flex: 1,
                     flexDirection: "row",
@@ -738,6 +741,7 @@ export default function GolferProfileScreen() {
               ) : (
                 <TouchableOpacity
                   onPress={() => requestMutation.mutate(targetId)}
+                  disabled={requestMutation.isPending}
                   style={{
                     flex: 1,
                     flexDirection: "row",
@@ -765,7 +769,13 @@ export default function GolferProfileScreen() {
 
               {/* Follow / unfollow */}
               <TouchableOpacity
-                onPress={() => followMutation.mutate(targetId)}
+                onPress={() =>
+                  followMutation.mutate({
+                    followeeId: targetId,
+                    following: !isFollowing,
+                  })
+                }
+                disabled={followMutation.isPending}
                 style={{
                   paddingHorizontal: 16,
                   paddingVertical: 12,

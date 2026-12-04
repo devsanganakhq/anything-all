@@ -119,7 +119,9 @@ export function activityInput(
     new Date(date).toISOString().slice(0, 10) !== date
   )
     throw invalid("A valid played date is required");
-  if (date > new Date().toISOString().slice(0, 10))
+  // A played date is the golfer's local calendar day, which can be ahead of
+  // UTC. Accept anything that is already "today" somewhere (up to UTC+14).
+  if (date > new Date(Date.now() + 14 * 3600 * 1000).toISOString().slice(0, 10))
     throw invalid("Played date cannot be in the future");
   const text = body.reviewText ?? body.comments ?? "";
   if (typeof text !== "string" || text.length > 10000)
