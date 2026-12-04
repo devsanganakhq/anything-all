@@ -2,6 +2,33 @@ import { Hono } from "hono";
 import { generateToken, sha256Hex } from "../security/crypto.js";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
+
+/** WHERE clause shared by the member list and its CSV export. */
+function memberFilter(c) {
+  const q = String(c.req.query("q") || "").trim();
+  const filter = String(c.req.query("filter") || "all").toLowerCase();
+  const where = [];
+  const params = [];
+  const push = (val) => {
+    params.push(val);
+    return `$${params.length}`;
+  };
+
+  if (q) {
+    const p = push(`%${q}%`);
+    where.push(
+      `(u.email ILIKE ${p} OR COALESCE(u.first_name,'') ILIKE ${p} OR COALESCE(u.last_name,'') ILIKE ${p} OR CAST(u.id AS TEXT) = ${push(q)})`,
+    );
+  }
+  if (filter === "active") where.push(`COALESCE(u.is_suspended, false) = false`);
+  else if (filter === "blocked") where.push(`COALESCE(u.is_suspended, false) = true`);
+  else if (filter === "unverified") where.push(`au."emailVerified" IS NULL`);
+
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+  return { whereSql, params, push };
+}
 
 /**
  * People / User Management routes (/api/users/*)
@@ -12,32 +39,46 @@ export function createPeopleRoutes({ sql, mailer = null }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
 
+  // GET /api/users/export (OWNER ONLY: the file holds members' personal details)
+  app.get("/export", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    const admin = c.get("admin");
+    const { whereSql, params } = memberFilter(c);
+    // Named columns only: never sign-in data.
+    const rows = await sql(
+      `SELECT u.id, u.first_name, u.last_name, u.email,
+              CASE WHEN COALESCE(u.is_suspended, false) THEN 'blocked' ELSE 'active' END AS status,
+              CASE WHEN au."emailVerified" IS NULL THEN 'no' ELSE 'yes' END AS email_verified,
+              u.location, u.home_club_name AS home_club, u.created_at AS joined_at
+       FROM users u
+       LEFT JOIN auth_users au ON LOWER(au.email) = LOWER(u.email)
+       ${whereSql}
+       ORDER BY u.created_at DESC, u.id DESC`,
+      params,
+    );
+    await writeAuditLog(sql, {
+      admin,
+      action: "members_exported",
+      targetType: "user",
+      newValue: { exported_rows: rows.length },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return csvDownload(
+      c,
+      "heathland-members",
+      toCsv(
+        ["id", "first_name", "last_name", "email", "status", "email_verified", "location", "home_club", "joined_at"],
+        rows,
+      ),
+    );
+  });
+
   // GET /api/users?q=&filter=all|active|blocked|unverified&page=1
   app.get("/", async (c) => {
-    const q = String(c.req.query("q") || "").trim();
-    const filter = String(c.req.query("filter") || "all").toLowerCase();
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
-    const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") || 40) || 40));
+    const limit = Math.min(50, Math.max(1, Number(c.req.query("limit") || 50) || 50));
     const offset = (page - 1) * limit;
-
-    const where = [];
-    const params = [];
-    const push = (val) => {
-      params.push(val);
-      return `$${params.length}`;
-    };
-
-    if (q) {
-      const p = push(`%${q}%`);
-      where.push(
-        `(u.email ILIKE ${p} OR COALESCE(u.first_name,'') ILIKE ${p} OR COALESCE(u.last_name,'') ILIKE ${p} OR CAST(u.id AS TEXT) = ${push(q)})`,
-      );
-    }
-    if (filter === "active") where.push(`COALESCE(u.is_suspended, false) = false`);
-    else if (filter === "blocked") where.push(`COALESCE(u.is_suspended, false) = true`);
-    else if (filter === "unverified") where.push(`au."emailVerified" IS NULL`);
-
-    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const { whereSql, params, push } = memberFilter(c);
 
     const [{ total }] = await sql(
       `SELECT COUNT(*)::int AS total

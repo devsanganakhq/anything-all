@@ -36,6 +36,14 @@ export function createClaimsRoutes({ sql }) {
     }
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
+    const limit = Math.min(50, Math.max(1, Number(c.req.query("limit") || 50) || 50));
+    const [{ total }] = await sql(
+      `SELECT COUNT(*)::int AS total
+       FROM club_claims cc JOIN courses c ON c.id = cc.course_id
+       ${whereSql}`,
+      params,
+    );
 
     const rows = await sql(
       `SELECT cc.*,
@@ -46,9 +54,9 @@ export function createClaimsRoutes({ sql }) {
        JOIN courses c ON c.id = cc.course_id
        LEFT JOIN admin_accounts ra ON ra.id = cc.reviewed_by_admin_id
        ${whereSql}
-       ORDER BY CASE WHEN cc.status IN ('pending','under_review') THEN 0 ELSE 1 END, cc.created_at DESC
-       LIMIT 200`,
-      params,
+       ORDER BY CASE WHEN cc.status IN ('pending','under_review') THEN 0 ELSE 1 END, cc.created_at DESC, cc.id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, (page - 1) * limit],
     );
 
     const claims = rows.map((r) => {
@@ -70,7 +78,7 @@ export function createClaimsRoutes({ sql }) {
       };
     });
 
-    return c.json({ claims });
+    return c.json({ claims, total, page, limit });
   });
 
   // PATCH /api/club-claims/:id  { action: 'approve'|'reject'|'revoke', rejectionReason? }

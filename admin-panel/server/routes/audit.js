@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
 
 /**
  * Strictly read-only Immutable Audit Log routes (/api/audit-log).
@@ -91,7 +92,15 @@ export function createAuditRoutes({ sql }) {
       ipAddress: getClientIp(c),
       userAgent: getUserAgent(c),
     });
-    return c.json({ entries, exportedAt: new Date().toISOString() });
+    return csvDownload(
+      c,
+      "heathland-audit-log",
+      toCsv(
+        ["id", "created_at", "actor_email", "actor_role", "action", "target_type", "target_id",
+          "target_email", "reason", "note", "previous_value", "new_value", "ip_address"],
+        entries,
+      ),
+    );
   });
 
   // Explicitly block any mutation verb on the audit log

@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Search, Ban, CheckCircle2, Mail, Trash2, ShieldAlert } from "lucide-react";
+import React, { useCallback, useEffect, useState, useRef } from "react";
+import { Search, Ban, CheckCircle2, Mail, Trash2, ShieldAlert, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
+import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 
 export function PeoplePage({ admin }) {
   const toast = useToast();
@@ -15,6 +16,9 @@ export function PeoplePage({ admin }) {
   const [users, setUsers] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  // Only the newest request may fill the table.
+  const latest = useRef(0);
 
   const [blockTarget, setBlockTarget] = useState(null);
   const [blockReason, setBlockReason] = useState("");
@@ -25,19 +29,25 @@ export function PeoplePage({ admin }) {
   const [submitting, setSubmitting] = useState(false);
 
   const loadUsers = useCallback(async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ filter, limit: "50" });
+      const qs = new URLSearchParams({ filter, page: String(page), limit: String(PAGE_SIZE) });
       if (q.trim()) qs.set("q", q.trim());
       const data = await apiRequest(`/api/users?${qs.toString()}`);
+      if (request !== latest.current) return;
+      const lastPage = Math.max(1, Math.ceil((data.total || 0) / PAGE_SIZE));
+      if (page > lastPage) setPage(lastPage);
       setUsers(data.users || []);
       setTotal(data.total || 0);
     } catch (err) {
       toast.push(err.message || "Failed to load users", "error");
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [q, filter, toast]);
+  }, [q, filter, page, toast]);
+
+  const exportQuery = new URLSearchParams({ filter, ...(q.trim() ? { q: q.trim() } : {}) });
 
   useEffect(() => {
     const t = setTimeout(loadUsers, 180);
@@ -94,12 +104,19 @@ export function PeoplePage({ admin }) {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">People</h1>
-        <p className="mt-1 text-sm text-hl-secondary">
-          Search Heathland Links members, block or unblock accounts, resend verification emails, and
-          permanently delete accounts (Owner only).
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <div>
+          <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">People</h1>
+          <p className="mt-1 text-sm text-hl-secondary">
+            Search Heathland Links members, block or unblock accounts, resend verification emails, and
+            permanently delete accounts (Owner only).
+          </p>
+        </div>
+        {isOwner && (
+          <a href={`/api/users/export?${exportQuery}`} className="hl-btn-secondary text-xs" download>
+            <Download className="h-3.5 w-3.5" /> Export CSV (Owner)
+          </a>
+        )}
       </div>
 
       <div className="hl-card p-4 mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -108,7 +125,10 @@ export function PeoplePage({ admin }) {
           <input
             type="text"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search by name, email, or user ID..."
             className="hl-input pl-9"
           />
@@ -123,7 +143,10 @@ export function PeoplePage({ admin }) {
             <button
               key={f.id}
               type="button"
-              onClick={() => setFilter(f.id)}
+              onClick={() => {
+                setFilter(f.id);
+                setPage(1);
+              }}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 filter === f.id
                   ? "bg-hl-green text-white"
@@ -229,6 +252,7 @@ export function PeoplePage({ admin }) {
           </table>
         )}
       </div>
+      <Pagination page={page} total={total} onPage={setPage} disabled={loading} />
 
       {/* Block / Unblock Modal */}
       <Modal

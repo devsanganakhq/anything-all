@@ -66,9 +66,9 @@ export function InvitePage({ onAuthChange }) {
         <div className="mb-6 flex items-center gap-3.5">
           <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-hl-gold/40 bg-hl-deep">
             <img
-              src="/logo.jpg"
+              src="/hl-logo.jpg"
               alt="Heathland Links"
-              className="h-full w-full object-cover scale-[1.06]"
+              className="h-full w-full object-contain"
             />
           </div>
           <div>

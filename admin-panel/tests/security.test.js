@@ -621,4 +621,79 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     expect(auditRes.data.entries.length).toBeGreaterThanOrEqual(1);
     expect(auditRes.data.entries[0].target_email).toBe("golfer@example.com");
   });
+
+  // ── PAGING AND CSV EXPORTS ─────────────────────────────────────────────────
+  it("pages courses, members and claims 50 at a time", async () => {
+    await sql(
+      `INSERT INTO courses (club_name, name, country, latitude, longitude)
+       SELECT 'Paging Club ' || LPAD(i::text, 3, '0'), 'Main', 'Pagingland', 51.5, -0.25 FROM generate_series(1, 120) i`,
+    );
+    await sql(
+      `INSERT INTO users (email, first_name) SELECT 'paging' || i || '@example.test', 'Paging' FROM generate_series(1, 55) i`,
+    );
+    await sql(
+      `INSERT INTO club_claims (course_id, contact_name, contact_role, contact_email, status)
+       SELECT id, 'Claimant', 'Secretary', 'sec@example.test', 'pending' FROM courses WHERE country = 'Pagingland' LIMIT 53`,
+    );
+
+    const seen = new Set();
+    for (const [page, size] of [[1, 50], [2, 50], [3, 20]]) {
+      const r = await req(`/api/courses?q=Paging%20Club&page=${page}&limit=500`, { cookie: ownerCookie });
+      expect([r.data.total, r.data.courses.length]).toEqual([120, size]);
+      r.data.courses.forEach((c) => seen.add(c.id));
+    }
+    expect(seen.size).toBe(120);
+
+    const people = await req("/api/users?q=paging&page=2", { cookie: ownerCookie });
+    expect([people.data.total, people.data.users.length]).toEqual([55, 5]);
+
+    const first = await req("/api/club-claims?status=pending", { cookie: ownerCookie });
+    expect(first.data.claims).toHaveLength(50);
+    const second = await req("/api/club-claims?status=pending&page=2", { cookie: ownerCookie });
+    expect(second.data.claims).toHaveLength(first.data.total - 50);
+  });
+
+  it("exports full CSV files, keeps member and audit exports Owner-only, and defuses formulas", async () => {
+    await sql(
+      `INSERT INTO users (email, first_name, last_name) VALUES ('formula@example.test', '=HYPERLINK("x")', 'Zed')`,
+    );
+
+    const courses = await req("/api/courses/export?q=Paging%20Club", { cookie: ownerCookie });
+    expect(courses.status).toBe(200);
+    expect(courses.res.headers.get("content-type")).toContain("text/csv");
+    expect(courses.res.headers.get("content-disposition")).toContain("heathland-courses-");
+    const lines = courses.data.trim().split(/\r\n/);
+    expect(lines).toHaveLength(121);
+    expect(lines[0]).toContain("club_name,course_name");
+    expect(lines[1]).toContain(",-0.25");
+    expect(lines[1]).not.toContain("'-0.25");
+
+    const packed = await app.request(`${ORIGIN}/api/courses/export`, {
+      headers: { Cookie: ownerCookie, "Accept-Encoding": "gzip" },
+    });
+    expect(packed.headers.get("content-encoding")).toBe("gzip");
+    const { gunzipSync } = await import("node:zlib");
+    expect(gunzipSync(Buffer.from(await packed.arrayBuffer())).toString("utf8")).toContain("Paging Club 120");
+
+    const members = await req("/api/users/export", { cookie: ownerCookie });
+    expect(members.status).toBe(200);
+    const header = members.data.split(/\r\n/)[0].replace("\uFEFF", "");
+    expect(header).toBe("id,first_name,last_name,email,status,email_verified,location,home_club,joined_at");
+    expect(members.data).toContain("paging55@example.test");
+    expect(members.data).toContain(`"'=HYPERLINK(""x"")"`);
+
+    const audit = await req("/api/audit-log/export", { cookie: ownerCookie });
+    expect(audit.res.headers.get("content-type")).toContain("text/csv");
+    expect(audit.data).toContain("members_exported");
+    expect(audit.data).toContain("courses_exported");
+
+    for (const path of ["/api/users/export", "/api/courses/export", "/api/audit-log/export"]) {
+      expect((await req(path)).status).toBe(401);
+    }
+    await sql("UPDATE admin_accounts SET role = 'editor' WHERE id = $1", [ownerId]);
+    expect((await req("/api/users/export", { cookie: ownerCookie })).status).toBe(403);
+    expect((await req("/api/audit-log/export", { cookie: ownerCookie })).status).toBe(403);
+    expect((await req("/api/courses/export?q=Paging", { cookie: ownerCookie })).status).toBe(200);
+    await sql("UPDATE admin_accounts SET role = 'owner' WHERE id = $1", [ownerId]);
+  });
 });

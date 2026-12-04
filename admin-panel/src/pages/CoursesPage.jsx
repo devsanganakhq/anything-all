@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState, useRef } from "react";
 import {
   Search,
   Plus,
@@ -6,13 +6,13 @@ import {
   EyeOff,
   Eye,
   Image as ImageIcon,
-  Trash2,
-} from "lucide-react";
+  Trash2, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatCourseLabel } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
 import { SlideOverDrawer, Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
+import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 
 const EMPTY_FORM = {
   club_name: "",
@@ -39,6 +39,9 @@ export function CoursesPage() {
   const [courses, setCourses] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  // Only the newest request may fill the table.
+  const latest = useRef(0);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -52,19 +55,25 @@ export function CoursesPage() {
   const [hideReason, setHideReason] = useState("");
 
   const loadCourses = useCallback(async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ visibility, limit: "60" });
+      const qs = new URLSearchParams({ visibility, page: String(page), limit: String(PAGE_SIZE) });
       if (q.trim()) qs.set("q", q.trim());
       const data = await apiRequest(`/api/courses?${qs.toString()}`);
+      if (request !== latest.current) return;
+      const lastPage = Math.max(1, Math.ceil((data.total || 0) / PAGE_SIZE));
+      if (page > lastPage) setPage(lastPage);
       setCourses(data.courses || []);
       setTotal(data.total || 0);
     } catch (err) {
       toast.push(err.message || "Failed to load courses", "error");
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [q, visibility, toast]);
+  }, [q, visibility, page, toast]);
+
+  const exportQuery = new URLSearchParams({ visibility, ...(q.trim() ? { q: q.trim() } : {}) });
 
   useEffect(() => {
     const t = setTimeout(loadCourses, 180);
@@ -189,9 +198,14 @@ export function CoursesPage() {
             <span className="font-medium text-hl-ink">Club Name — Course Name — Location</span>.
           </p>
         </div>
-        <button type="button" onClick={openCreate} className="hl-btn-primary">
-          <Plus className="h-4 w-4" /> Add Course / Club
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href={`/api/courses/export?${exportQuery}`} className="hl-btn-secondary" download>
+            <Download className="h-4 w-4" /> Export CSV
+          </a>
+          <button type="button" onClick={openCreate} className="hl-btn-primary">
+            <Plus className="h-4 w-4" /> Add Course / Club
+          </button>
+        </div>
       </div>
 
       {/* Toolbar */}
@@ -201,7 +215,10 @@ export function CoursesPage() {
           <input
             type="text"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search by club, course, city, county, or country..."
             className="hl-input pl-9"
           />
@@ -215,7 +232,10 @@ export function CoursesPage() {
             <button
               key={f.id}
               type="button"
-              onClick={() => setVisibility(f.id)}
+              onClick={() => {
+                setVisibility(f.id);
+                setPage(1);
+              }}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 visibility === f.id
                   ? "bg-hl-green text-white"
@@ -318,6 +338,7 @@ export function CoursesPage() {
           </table>
         )}
       </div>
+      <Pagination page={page} total={total} onPage={setPage} disabled={loading} />
 
       {/* Add / Edit Slide-Over Drawer */}
       <SlideOverDrawer

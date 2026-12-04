@@ -38,9 +38,9 @@ export function LoginPage({ onAuthChange }) {
         <div className="text-center mb-8">
           <div className="mx-auto mb-3.5 h-24 w-24 overflow-hidden rounded-2xl border border-hl-gold/40 bg-hl-deep shadow-modal">
             <img
-              src="/logo.jpg"
+              src="/hl-logo.jpg"
               alt="Heathland Links"
-              className="h-full w-full object-cover scale-[1.05]"
+              className="h-full w-full object-contain"
             />
           </div>
           <h1 className="font-serif italic text-3xl text-white tracking-wide">Heathland Links</h1>

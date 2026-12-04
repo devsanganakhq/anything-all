@@ -88,9 +88,9 @@ export function Shell({ admin, onLogout, children, countsVersion = 0 }) {
           <div className="flex items-center gap-3">
             <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-hl-gold/35 bg-hl-deep">
               <img
-                src="/logo.jpg"
+                src="/hl-logo.jpg"
                 alt="Heathland Links"
-                className="h-full w-full object-cover scale-[1.06]"
+                className="h-full w-full object-contain"
               />
             </div>
             <div>

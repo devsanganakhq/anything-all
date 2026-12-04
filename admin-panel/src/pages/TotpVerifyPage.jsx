@@ -42,9 +42,9 @@ export function TotpVerifyPage({ admin, onAuthChange, onLogout }) {
         <div className="text-center mb-6">
           <div className="mx-auto mb-3 h-14 w-14 overflow-hidden rounded-xl border border-hl-gold/40 bg-hl-deep">
             <img
-              src="/logo.jpg"
+              src="/hl-logo.jpg"
               alt="Heathland Links"
-              className="h-full w-full object-cover scale-[1.06]"
+              className="h-full w-full object-contain"
             />
           </div>
           <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">

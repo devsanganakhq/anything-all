@@ -1,16 +1,21 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState, useRef } from "react";
 import { CheckCircle2, XCircle, ShieldCheck, AlertTriangle, ExternalLink } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
+import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 
 export function ClaimsPage({ onCountsChanged }) {
   const toast = useToast();
   const [status, setStatus] = useState("pending");
   const [claims, setClaims] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  // Only the newest request may fill the list.
+  const latest = useRef(0);
 
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectAction, setRejectAction] = useState("reject");
@@ -18,16 +23,21 @@ export function ClaimsPage({ onCountsChanged }) {
   const [submitting, setSubmitting] = useState(false);
 
   const loadClaims = useCallback(async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
-      const data = await apiRequest(`/api/club-claims?status=${status}`);
+      const data = await apiRequest(`/api/club-claims?status=${status}&page=${page}&limit=${PAGE_SIZE}`);
+      if (request !== latest.current) return;
+      const lastPage = Math.max(1, Math.ceil((data.total || 0) / PAGE_SIZE));
+      if (page > lastPage) setPage(lastPage);
+      setTotal(data.total || 0);
       setClaims(data.claims || []);
     } catch (err) {
       toast.push(err.message || "Failed to load club claims", "error");
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [status, toast]);
+  }, [status, page, toast]);
 
   useEffect(() => {
     loadClaims();
@@ -90,7 +100,10 @@ export function ClaimsPage({ onCountsChanged }) {
           <button
             key={tab.id}
             type="button"
-            onClick={() => setStatus(tab.id)}
+            onClick={() => {
+              setStatus(tab.id);
+              setPage(1);
+            }}
             className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               status === tab.id
                 ? "bg-hl-green text-white"
@@ -232,6 +245,7 @@ export function ClaimsPage({ onCountsChanged }) {
           </div>
         )}
       </div>
+      <Pagination page={page} total={total} onPage={setPage} disabled={loading} />
 
       <Modal
         open={Boolean(rejectTarget)}

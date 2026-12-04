@@ -7,7 +7,9 @@ import {
   buildCsvTemplate,
   buildXlsxTemplateBuffer,
   validateBulkCourses,
+  TEMPLATE_HEADERS,
 } from "../utils/bulkImport.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
 
 function cleanUrl(v) {
   const s = String(v ?? "").trim();
@@ -19,6 +21,31 @@ function cleanUrl(v) {
   } catch {
     return "__INVALID__";
   }
+}
+
+/** WHERE clause shared by the course list and its CSV export. */
+function courseFilter(c) {
+  const q = String(c.req.query("q") || "").trim();
+  const visibility = String(c.req.query("visibility") || "all").toLowerCase();
+  const country = String(c.req.query("country") || "").trim();
+  const where = [];
+  const params = [];
+  const push = (v) => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+
+  if (q) {
+    const p = push(`%${q}%`);
+    where.push(
+      `(COALESCE(c.club_name,'') ILIKE ${p} OR c.name ILIKE ${p} OR COALESCE(c.city,'') ILIKE ${p} OR COALESCE(c.county,'') ILIKE ${p} OR COALESCE(c.country,'') ILIKE ${p})`,
+    );
+  }
+  if (visibility === "visible") where.push(`COALESCE(c.is_hidden, false) = false`);
+  if (visibility === "hidden") where.push(`COALESCE(c.is_hidden, false) = true`);
+  if (country) where.push(`c.country = ${push(country)}`);
+
+  return { clause: where.length ? `WHERE ${where.join(" AND ")}` : "", params, push };
 }
 
 export function createCoursesRoutes({ sql, storage = null }) {
@@ -178,32 +205,41 @@ export function createCoursesRoutes({ sql, storage = null }) {
   });
 
   // GET /api/courses — searchable/filterable list formatted as "Club Name — Course Name — Location"
+  // GET /api/courses/export — every course matching the current search and filter.
+  app.get("/export", async (c) => {
+    const admin = c.get("admin");
+    const { clause, params } = courseFilter(c);
+    const rows = await sql(
+      `SELECT c.club_name, c.name AS course_name, c.city, c.county, c.country, c.region,
+              c.latitude, c.longitude, c.course_type, c.holes, c.par, c.description, c.website,
+              c.course_image_url, c.official_logo_url, c.hl_course_id, c.hl_club_id, c.course_status,
+              c.id, CASE WHEN COALESCE(c.is_hidden, false) THEN 'hidden' ELSE 'visible' END AS app_visibility
+       FROM courses c
+       ${clause}
+       ORDER BY c.club_name ASC NULLS LAST, c.name ASC, c.id ASC`,
+      params,
+    );
+    await writeAuditLog(sql, {
+      admin,
+      action: "courses_exported",
+      targetType: "course",
+      newValue: { exported_rows: rows.length },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return csvDownload(
+      c,
+      "heathland-courses",
+      toCsv([...TEMPLATE_HEADERS, "id", "app_visibility"], rows),
+    );
+  });
+
   app.get("/", async (c) => {
-    const q = String(c.req.query("q") || "").trim();
-    const visibility = String(c.req.query("visibility") || "all").toLowerCase();
-    const country = String(c.req.query("country") || "").trim();
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
-    const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") || 40) || 40));
+    const limit = Math.min(50, Math.max(1, Number(c.req.query("limit") || 50) || 50));
     const offset = (page - 1) * limit;
+    const { clause, params, push } = courseFilter(c);
 
-    const where = [];
-    const params = [];
-    const push = (v) => {
-      params.push(v);
-      return `$${params.length}`;
-    };
-
-    if (q) {
-      const p = push(`%${q}%`);
-      where.push(
-        `(COALESCE(c.club_name,'') ILIKE ${p} OR c.name ILIKE ${p} OR COALESCE(c.city,'') ILIKE ${p} OR COALESCE(c.county,'') ILIKE ${p} OR COALESCE(c.country,'') ILIKE ${p})`,
-      );
-    }
-    if (visibility === "visible") where.push(`COALESCE(c.is_hidden, false) = false`);
-    if (visibility === "hidden") where.push(`COALESCE(c.is_hidden, false) = true`);
-    if (country) where.push(`c.country = ${push(country)}`);
-
-    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const [{ total }] = await sql(`SELECT COUNT(*)::int AS total FROM courses c ${clause}`, params);
 
     const rows = await sql(
@@ -214,7 +250,7 @@ export function createCoursesRoutes({ sql, storage = null }) {
               (SELECT COUNT(*)::int FROM course_photos cp WHERE cp.course_id = c.id AND cp.deleted_at IS NULL) AS photo_count
        FROM courses c
        ${clause}
-       ORDER BY c.club_name ASC NULLS LAST, c.name ASC
+       ORDER BY c.club_name ASC NULLS LAST, c.name ASC, c.id ASC
        LIMIT ${push(limit)} OFFSET ${push(offset)}`,
       params,
     );
