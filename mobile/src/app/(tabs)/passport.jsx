@@ -335,8 +335,8 @@ export default function PassportScreen() {
         <View
           style={{
             paddingHorizontal: Spacing.screenH,
-            paddingTop: 16,
-            paddingBottom: 6,
+            paddingTop: 14,
+            paddingBottom: 10,
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
@@ -346,170 +346,372 @@ export default function PassportScreen() {
             style={{
               fontSize: 10,
               fontWeight: "700",
-              letterSpacing: 2,
+              letterSpacing: 2.2,
               color: Colors.textSecondary,
             }}
           >
             MY GOLF PASSPORT
           </Text>
-        </View>
-
-        {/* ── Profile hero ───────────────────────────────────────────────── */}
-        <View
-          style={{
-            alignItems: "center",
-            paddingHorizontal: Spacing.screenH,
-            paddingTop: 12,
-            paddingBottom: 24,
-          }}
-        >
           <TouchableOpacity
             onPress={() => router.push("/profile/edit")}
-            style={{ marginBottom: 13 }}
-          >
-            <UserAvatar
-              uri={avatarUri}
-              name={displayName}
-              size={82}
-              borderWidth={2.5}
-              borderColor={Colors.green}
-            />
-          </TouchableOpacity>
-          <Text
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profile"
             style={{
-              fontSize: 24,
-              fontWeight: "300",
-              fontStyle: "italic",
-              color: Colors.textPrimary,
+              backgroundColor: Colors.white,
+              borderWidth: 1,
+              borderColor: Colors.border,
+              borderRadius: Radius.pill,
+              paddingHorizontal: 12,
+              paddingVertical: 5,
+              ...Shadow.card,
             }}
           >
-            {displayName}
-          </Text>
-          {homeClub && (
-            <View
+            <Text
               style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-                marginTop: 5,
+                fontSize: 10.5,
+                fontWeight: "700",
+                color: Colors.green,
+                letterSpacing: 0.4,
               }}
             >
-              <HomeClubIcon size={12} color={Colors.textSecondary} />
-              <Text style={{ fontSize: 12, color: Colors.textSecondary }}>
-                {homeClub.club_name}
-              </Text>
-            </View>
-          )}
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-            <View
-              style={{
-                backgroundColor: Colors.green,
-                paddingHorizontal: 12,
-                paddingVertical: 4,
-                borderRadius: Radius.pill,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 9,
-                  fontWeight: "700",
-                  letterSpacing: 1.5,
-                  color: Colors.ivory,
-                }}
-              >
-                {`LEVEL ${level}`}
-              </Text>
-            </View>
-            {sinceLabel && (
-              <View
-                style={{
-                  backgroundColor: Colors.ivoryDeep,
-                  paddingHorizontal: 12,
-                  paddingVertical: 4,
-                  borderRadius: Radius.pill,
-                  borderWidth: 1,
-                  borderColor: Colors.border,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 9,
-                    fontWeight: "700",
-                    letterSpacing: 1,
-                    color: Colors.textSecondary,
-                  }}
-                >
-                  {sinceLabel}
-                </Text>
-              </View>
-            )}
-          </View>
+              Edit Profile
+            </Text>
+          </TouchableOpacity>
         </View>
 
-        {/* ── Headline stats — dark green hero card ──────────────────────── */}
+        {/* ── Embossed Leather-Bound Passport Booklet Hero Card ──────────── */}
         <View
           style={{
             marginHorizontal: Spacing.screenH,
             backgroundColor: Colors.green,
-            borderRadius: Radius.lg,
-            paddingVertical: 22,
-            paddingHorizontal: 18,
-            marginBottom: 10,
+            borderRadius: 24,
+            padding: 10,
+            marginBottom: 14,
+            ...Shadow.float,
           }}
         >
-          {/* Top row — 3 primary */}
-          <View style={{ flexDirection: "row", marginBottom: 18 }}>
-            <HeroStat label="COURSES PLAYED" value={stats.played_count} large />
-            <View
-              style={{ width: 1, backgroundColor: "rgba(245,241,235,0.15)" }}
-            />
-            <HeroStat label="ROUNDS RECORDED" value={stats.rounds_count} large />
-            <View
-              style={{ width: 1, backgroundColor: "rgba(245,241,235,0.15)" }}
-            />
-            <HeroStat
-              label={SHOW_RANKINGS ? "TOP 100 B&I" : "REVIEWS"}
-              value={
-                SHOW_RANKINGS ? stats.top100_bi_completed : stats.reviews_count
-              }
-              large
-              gold={SHOW_RANKINGS}
-            />
-          </View>
-
-          {/* Divider */}
           <View
             style={{
-              height: 1,
-              backgroundColor: "rgba(245,241,235,0.12)",
-              marginBottom: 18,
+              borderRadius: 17,
+              borderWidth: 1,
+              borderColor: "rgba(201, 168, 76, 0.38)",
+              paddingHorizontal: 16,
+              paddingTop: 16,
+              paddingBottom: 14,
+              overflow: "hidden",
+              position: "relative",
             }}
-          />
+          >
+            {/* Subtle embossed HL crest watermark */}
+            <Text
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                right: 12,
+                top: -2,
+                fontSize: 54,
+                fontWeight: "700",
+                fontStyle: "italic",
+                color: "rgba(201, 168, 76, 0.08)",
+                letterSpacing: -2,
+              }}
+            >
+              HL
+            </Text>
 
-          {/* Bottom row — 4 secondary */}
-          <View style={{ flexDirection: "row" }}>
-            <HeroStat label="COUNTRIES" value={stats.countries_played} />
+            {/* Member identity row */}
             <View
-              style={{ width: 1, backgroundColor: "rgba(245,241,235,0.12)" }}
-            />
-            <HeroStat
-              label="LISTS COMPLETED"
-              value={stats.lists_completed || 0}
-            />
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 14,
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => router.push("/profile/edit")}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Edit profile photo"
+              >
+                <UserAvatar
+                  uri={avatarUri}
+                  name={displayName}
+                  size={66}
+                  borderWidth={2.25}
+                  borderColor={Colors.gold}
+                />
+              </TouchableOpacity>
+
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={{
+                    fontSize: 23,
+                    fontWeight: "300",
+                    fontStyle: "italic",
+                    color: Colors.ivory,
+                    lineHeight: 27,
+                  }}
+                >
+                  {displayName}
+                </Text>
+
+                {homeClub && (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      marginTop: 3,
+                    }}
+                  >
+                    <HomeClubIcon
+                      size={11}
+                      color="rgba(229, 198, 117, 0.85)"
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 12,
+                        color: "rgba(245, 241, 235, 0.78)",
+                        flex: 1,
+                      }}
+                    >
+                      {homeClub.club_name}
+                    </Text>
+                  </View>
+                )}
+
+                <View
+                  style={{
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    marginTop: 8,
+                  }}
+                >
+                  <View
+                    style={{
+                      backgroundColor: Colors.gold,
+                      paddingHorizontal: 10,
+                      paddingVertical: 3.5,
+                      borderRadius: Radius.pill,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 9,
+                        fontWeight: "800",
+                        letterSpacing: 1.4,
+                        color: "#162E20",
+                      }}
+                    >
+                      {`LEVEL ${level}`}
+                    </Text>
+                  </View>
+                  {sinceLabel && (
+                    <View
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 3.5,
+                        borderRadius: Radius.pill,
+                        borderWidth: 1,
+                        borderColor: "rgba(201, 168, 76, 0.45)",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 8.5,
+                          fontWeight: "700",
+                          letterSpacing: 1,
+                          color: "rgba(245, 241, 235, 0.86)",
+                        }}
+                      >
+                        {sinceLabel}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+            </View>
+
+            {/* Fine gold hairline divider */}
             <View
-              style={{ width: 1, backgroundColor: "rgba(245,241,235,0.12)" }}
+              style={{
+                height: 1,
+                backgroundColor: "rgba(201, 168, 76, 0.28)",
+                marginVertical: 16,
+              }}
             />
-            <HeroStat
-              label="ACHIEVEMENTS"
-              value={`${stats.achievements_unlocked}`}
-            />
+
+            {/* Primary 3-column ledger */}
+            <View style={{ flexDirection: "row", marginBottom: 14 }}>
+              <HeroStat
+                label="COURSES PLAYED"
+                value={stats.played_count}
+                large
+              />
+              <View
+                style={{
+                  width: 1,
+                  backgroundColor: "rgba(201, 168, 76, 0.22)",
+                }}
+              />
+              <HeroStat
+                label="ROUNDS"
+                value={stats.rounds_count}
+                large
+              />
+              <View
+                style={{
+                  width: 1,
+                  backgroundColor: "rgba(201, 168, 76, 0.22)",
+                }}
+              />
+              <HeroStat
+                label={SHOW_RANKINGS ? "TOP 100 B&I" : "REVIEWS"}
+                value={
+                  SHOW_RANKINGS
+                    ? stats.top100_bi_completed
+                    : stats.reviews_count
+                }
+                large
+                gold
+              />
+            </View>
+
+            {/* Secondary Passport Strip */}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-around",
+                backgroundColor: "rgba(245, 241, 235, 0.08)",
+                borderRadius: 12,
+                paddingVertical: 9,
+                paddingHorizontal: 8,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "600",
+                  color: "rgba(245, 241, 235, 0.86)",
+                }}
+              >
+                <Text style={{ fontWeight: "800", color: Colors.gold }}>
+                  {stats.countries_played}
+                </Text>{" "}
+                {stats.countries_played === 1 ? "Country" : "Countries"}
+              </Text>
+              <Text style={{ color: "rgba(201, 168, 76, 0.45)" }}>·</Text>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "600",
+                  color: "rgba(245, 241, 235, 0.86)",
+                }}
+              >
+                <Text style={{ fontWeight: "800", color: Colors.gold }}>
+                  {stats.lists_completed || 0}
+                </Text>{" "}
+                Lists
+              </Text>
+              <Text style={{ color: "rgba(201, 168, 76, 0.45)" }}>·</Text>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "600",
+                  color: "rgba(245, 241, 235, 0.86)",
+                }}
+              >
+                <Text style={{ fontWeight: "800", color: Colors.gold }}>
+                  {stats.achievements_unlocked}
+                </Text>{" "}
+                Badges
+              </Text>
+            </View>
           </View>
         </View>
+
+        {/* ── My Golf Map Atlas Banner ───────────────────────────────────── */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            router.push({
+              pathname: "/(tabs)/explore",
+              params: {
+                view: "MAP",
+                filter: "MINE",
+                open: String(Date.now()),
+              },
+            })
+          }
+          accessibilityRole="button"
+          accessibilityLabel="Open My Golf Map"
+          style={{
+            marginHorizontal: Spacing.screenH,
+            marginBottom: 16,
+            backgroundColor: "#162E20",
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: "rgba(201, 168, 76, 0.32)",
+            paddingHorizontal: 14,
+            paddingVertical: 13,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            ...Shadow.card,
+          }}
+        >
+          <View
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 13,
+              backgroundColor: "rgba(201, 168, 76, 0.16)",
+              borderWidth: 1,
+              borderColor: "rgba(201, 168, 76, 0.42)",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Map color={Colors.gold} size={20} strokeWidth={1.9} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text
+              style={{
+                fontSize: 16,
+                fontWeight: "400",
+                fontStyle: "italic",
+                color: Colors.ivory,
+                lineHeight: 20,
+              }}
+            >
+              My Golf Map
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 11.5,
+                color: "rgba(245, 241, 235, 0.72)",
+                marginTop: 2,
+              }}
+            >
+              {stats.played_count} played · {stats.wishlist_count} saved across{" "}
+              {stats.countries_played}{" "}
+              {stats.countries_played === 1 ? "country" : "countries"}
+            </Text>
+          </View>
+          <ChevronRight color={Colors.gold} size={18} strokeWidth={2.2} />
+        </TouchableOpacity>
 
         <PassportFavourites editable />
         {/* ── Courses by country mini-bar ──────────────────────────────────── */}
         {byCountry.length > 0 && (
-          <View style={{ marginHorizontal: Spacing.screenH, marginBottom: 22 }}>
+          <View style={{ marginHorizontal: Spacing.screenH, marginBottom: 18 }}>
             <CountryBar countries={byCountry} total={stats.played_count} />
           </View>
         )}
@@ -547,33 +749,8 @@ export default function PassportScreen() {
           </>
         )}
 
-        {/* ── MAP teaser ──────────────────────────────────────────────────── */}
-        <View
-          style={{
-            marginHorizontal: Spacing.screenH,
-            marginTop: 28,
-            marginBottom: 4,
-          }}
-        >
-          <SectionRow
-            label="My Golf Map"
-            icon={Map}
-            detail="Played and saved courses on the map"
-            onPress={() =>
-              router.push({
-                pathname: "/(tabs)/explore",
-                params: {
-                  view: "MAP",
-                  filter: "MINE",
-                  open: String(Date.now()),
-                },
-              })
-            }
-          />
-        </View>
-
         {/* ── PASSPORT SECTIONS ───────────────────────────────────────────── */}
-        <View style={{ marginHorizontal: Spacing.screenH, marginTop: 22 }}>
+        <View style={{ marginHorizontal: Spacing.screenH, marginTop: 12 }}>
           <SectionHeader label="MY PASSPORT" icon={BookOpen} inline />
           <View style={{ marginTop: 12 }}>
             <PassportSections
@@ -590,12 +767,12 @@ export default function PassportScreen() {
         </View>
 
         {/* ── BY COUNTRY breakdown ─────────────────────────────────────────── */}
-        <View style={{ marginHorizontal: Spacing.screenH, marginTop: 28 }}>
-          <SectionHeader label="BY COUNTRY" icon={Globe} inline />
+        <View style={{ marginHorizontal: Spacing.screenH, marginTop: 26 }}>
+          <SectionHeader label="PASSPORT STAMPS BY COUNTRY" icon={Globe} inline />
           <View
             style={{
               backgroundColor: Colors.white,
-              borderRadius: Radius.lg,
+              borderRadius: 20,
               marginTop: 10,
               borderWidth: 1,
               borderColor: Colors.border,
@@ -604,21 +781,23 @@ export default function PassportScreen() {
             }}
           >
             {byCountry.length === 0 ? (
-              <View style={{ padding: 20 }}>
+              <View style={{ padding: 22 }}>
                 <Text
                   style={{
                     fontSize: 13,
                     color: Colors.textSecondary,
                     textAlign: "center",
+                    lineHeight: 20,
                   }}
                 >
-                  Mark courses as played to build your country breakdown.
+                  Mark courses as played to build your country passport stamps.
                 </Text>
               </View>
             ) : (
               byCountry.map((c, i, arr) => {
                 const maxCount = arr[0]?.count ?? 1;
                 const barPct = Math.round((c.count / maxCount) * 100);
+                const isTopCountry = i === 0;
                 return (
                   <View
                     key={c.country}
@@ -633,47 +812,51 @@ export default function PassportScreen() {
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        marginBottom: 7,
+                        marginBottom: 8,
                       }}
                     >
-                      <Text style={{ fontSize: 16, marginRight: 8 }}>
+                      <Text style={{ fontSize: 17, marginRight: 9 }}>
                         {countryFlag(c.country)}
                       </Text>
                       <Text
                         style={{
                           flex: 1,
-                          fontSize: 13,
-                          fontWeight: "600",
+                          fontSize: 13.5,
+                          fontWeight: "700",
                           color: Colors.textPrimary,
                         }}
                       >
                         {c.country}
                       </Text>
-                      <Text
+                      <View
                         style={{
-                          fontSize: 15,
-                          fontWeight: "700",
-                          color: Colors.green,
+                          backgroundColor: isTopCountry
+                            ? Colors.goldLight
+                            : Colors.greenLight,
+                          borderRadius: Radius.pill,
+                          paddingHorizontal: 9,
+                          paddingVertical: 3,
                         }}
                       >
-                        {c.count}
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          color: Colors.textMuted,
-                          marginLeft: 4,
-                          fontWeight: "600",
-                        }}
-                      >
-                        courses
-                      </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "800",
+                            color: isTopCountry ? "#9B7A26" : Colors.green,
+                          }}
+                        >
+                          {c.count}{" "}
+                          <Text style={{ fontSize: 10, fontWeight: "600" }}>
+                            {c.count === 1 ? "course" : "courses"}
+                          </Text>
+                        </Text>
+                      </View>
                     </View>
                     <View
                       style={{
-                        height: 4,
+                        height: 6,
                         backgroundColor: Colors.ivoryDeep,
-                        borderRadius: 2,
+                        borderRadius: 3,
                         overflow: "hidden",
                       }}
                     >
@@ -681,8 +864,10 @@ export default function PassportScreen() {
                         style={{
                           width: `${barPct}%`,
                           height: "100%",
-                          backgroundColor: Colors.green,
-                          borderRadius: 2,
+                          backgroundColor: isTopCountry
+                            ? Colors.gold
+                            : Colors.green,
+                          borderRadius: 3,
                         }}
                       />
                     </View>

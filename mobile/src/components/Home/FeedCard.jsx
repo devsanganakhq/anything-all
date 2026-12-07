@@ -46,13 +46,17 @@ export function FeedCard({
     <View
       style={{
         backgroundColor: Colors.white,
-        marginBottom: 10,
+        marginHorizontal: 14,
+        marginBottom: 14,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: Colors.border,
         ...Shadow.card,
         overflow: "hidden",
       }}
     >
       {/* Club accent stripe */}
-      {isClub && <View style={{ height: 3, backgroundColor: Colors.green }} />}
+      {isClub && <View style={{ height: 3, backgroundColor: Colors.gold }} />}
 
       {/* Header */}
       <CardHeader post={post} meta={meta} onMenu={onMenu} />

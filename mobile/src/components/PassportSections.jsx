@@ -89,28 +89,29 @@ export function PassportSections({ userId, isOwn, tabs, initialTab = "played" })
                 tab.kind ? setActive(tab.key) : tab.route && router.push(tab.route)
               }
               style={{
-                minHeight: 40,
+                minHeight: 38,
                 paddingHorizontal: 14,
                 borderRadius: Radius.pill,
                 justifyContent: "center",
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 4,
+                gap: 5,
                 borderWidth: 1,
                 borderColor: selected ? Colors.green : Colors.border,
                 backgroundColor: selected ? Colors.green : Colors.white,
+                ...(selected ? Shadow.card : {}),
               }}
             >
               <Text
                 numberOfLines={1}
                 style={{
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: "700",
                   color: selected ? Colors.ivory : Colors.textPrimary,
                 }}
               >
                 {tab.label}
-                {tab.count != null ? ` (${tab.count})` : ""}
+                {tab.count != null ? ` · ${tab.count}` : ""}
               </Text>
               {!tab.kind ? (
                 <ChevronRight

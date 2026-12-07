@@ -38,13 +38,13 @@ export function ActivityHeadline({ post, meta, md }) {
 
   if (!headline) return null;
   return (
-    <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+    <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
       <Text
         style={{
-          fontSize: 16,
-          fontWeight: "700",
-          color: Colors.textPrimary,
-          lineHeight: 23,
+          fontSize: 14,
+          fontWeight: "500",
+          color: Colors.textSecondary,
+          lineHeight: 20,
         }}
       >
         {headline}

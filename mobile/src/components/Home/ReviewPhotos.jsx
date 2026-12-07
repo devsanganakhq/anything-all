@@ -21,7 +21,7 @@ function PhotoFrame({ uri, onPress, width = "100%" }) {
   return (
     <TouchableOpacity
       onPress={onPress}
-      activeOpacity={0.9}
+      activeOpacity={0.92}
       style={{
         width,
         height: THUMB_H,
@@ -31,7 +31,7 @@ function PhotoFrame({ uri, onPress, width = "100%" }) {
       <Image
         source={{ uri }}
         style={{ width: "100%", height: "100%" }}
-        contentFit="contain"
+        contentFit="cover"
       />
     </TouchableOpacity>
   );
@@ -41,7 +41,7 @@ function PhotoFrame({ uri, onPress, width = "100%" }) {
 export function ReviewPhotos({ urls = [] }) {
   const photos = (urls || []).filter(Boolean);
   const [activeIdx, setActiveIdx] = useState(0);
-  const [frameWidth, setFrameWidth] = useState(SCREEN_W);
+  const [frameWidth, setFrameWidth] = useState(SCREEN_W - 52);
   const [lightbox, setLightbox] = useState(null);
 
   if (!photos.length) return null;
@@ -49,7 +49,18 @@ export function ReviewPhotos({ urls = [] }) {
   if (photos.length === 1) {
     return (
       <>
-        <View onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)} style={{ position: "relative", marginBottom: 4 }}>
+        <View
+          onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)}
+          style={{
+            position: "relative",
+            marginHorizontal: 12,
+            marginBottom: 10,
+            borderRadius: 15,
+            overflow: "hidden",
+            borderWidth: 1,
+            borderColor: Colors.borderLight,
+          }}
+        >
           <PhotoFrame
             uri={photos[0]}
             onPress={() => setLightbox({ uri: photos[0] })}
@@ -66,7 +77,18 @@ export function ReviewPhotos({ urls = [] }) {
 
   return (
     <>
-      <View onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)} style={{ position: "relative", marginBottom: 4 }}>
+      <View
+        onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)}
+        style={{
+          position: "relative",
+          marginHorizontal: 12,
+          marginBottom: 10,
+          borderRadius: 15,
+          overflow: "hidden",
+          borderWidth: 1,
+          borderColor: Colors.borderLight,
+        }}
+      >
         <ScrollView
           horizontal
           pagingEnabled

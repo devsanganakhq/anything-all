@@ -3,7 +3,7 @@ import { RatingStars } from "@/components/RatingStars";
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
-import { Star, Trophy } from "lucide-react-native";
+import { Calendar, Star, Trophy } from "lucide-react-native";
 import { Colors, Radius } from "@/constants/theme";
 import { countryFlag } from "@/components/Home/utils";
 import { THUMB_H } from "@/components/Home/constants";
@@ -20,53 +20,25 @@ export function CourseBlock({ post, onCoursePress }) {
     { holes: post.course_holes, par: post.course_par },
     { compact: true },
   );
+  const locationLine = [post.course_county, post.course_country]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <>
-      {/* Course image */}
-      {post.course_image_url && (
-        <TouchableOpacity activeOpacity={0.92} onPress={onCoursePress}>
-          <Image
-            source={{ uri: post.course_image_url }}
-            style={{ width: "100%", height: THUMB_H }}
-            contentFit="cover"
-          />
-          {hasRanking && (
-            <View
-              style={{
-                position: "absolute",
-                bottom: 10,
-                left: 10,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-                backgroundColor: "rgba(0,0,0,0.65)",
-                paddingHorizontal: 10,
-                paddingVertical: 5,
-                borderRadius: Radius.pill,
-              }}
-            >
-              <Trophy size={11} color="#C9952A" strokeWidth={2} />
-              <Text style={{ fontSize: 10, fontWeight: "800", color: "#fff" }}>
-                #{post.top_ranking_position} {post.top_ranking_name}
-              </Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      )}
-
-      {/* Course name row */}
+      {/* Editorial Course Title & Location */}
       <TouchableOpacity
         onPress={onCoursePress}
         activeOpacity={0.75}
-        style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}
+        style={{ paddingHorizontal: 14, paddingBottom: 10 }}
       >
         <Text
           style={{
             fontSize: 20,
-            fontWeight: "800",
+            fontWeight: "400",
+            fontStyle: "italic",
             color: Colors.textPrimary,
-            lineHeight: 25,
+            lineHeight: 26,
           }}
         >
           {post.course_name}
@@ -75,50 +47,132 @@ export function CourseBlock({ post, onCoursePress }) {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 5,
-            marginTop: 3,
+            flexWrap: "wrap",
+            gap: 6,
+            marginTop: 4,
           }}
         >
           <Text style={{ fontSize: 13 }}>{flag}</Text>
-          <Text style={{ fontSize: 12, color: Colors.textSecondary }}>
-            {[post.course_county, post.course_country]
-              .filter(Boolean)
-              .join(", ")}
-          </Text>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 2,
-              marginLeft: 8,
-            }}
-          >
-            <Text style={{ fontSize: 11, color: Colors.textMuted }}>
-              {holesPar}
+          {locationLine ? (
+            <Text style={{ fontSize: 12, color: Colors.textSecondary }}>
+              {locationLine}
             </Text>
-          </View>
+          ) : null}
+          {holesPar ? (
+            <Text style={{ fontSize: 11.5, color: Colors.textMuted }}>
+              · {holesPar}
+            </Text>
+          ) : null}
         </View>
       </TouchableOpacity>
 
-      {/* Rating stars */}
+      {/* Inset Rounded Course Image with Frosted Forest Overlay Pills */}
+      {post.course_image_url && (
+        <View style={{ paddingHorizontal: 12, marginBottom: 10 }}>
+          <TouchableOpacity
+            activeOpacity={0.92}
+            onPress={onCoursePress}
+            style={{
+              borderRadius: 15,
+              overflow: "hidden",
+              backgroundColor: Colors.ivoryDeep,
+              borderWidth: 1,
+              borderColor: Colors.borderLight,
+            }}
+          >
+            <Image
+              source={{ uri: post.course_image_url }}
+              style={{ width: "100%", height: THUMB_H }}
+              contentFit="cover"
+            />
+            <View
+              style={{
+                position: "absolute",
+                bottom: 10,
+                left: 10,
+                right: 10,
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              {post.rating != null && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    backgroundColor: "rgba(20, 40, 29, 0.86)",
+                    borderWidth: 1,
+                    borderColor: "rgba(201, 168, 76, 0.45)",
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: Radius.pill,
+                  }}
+                >
+                  <Star size={11} color={Colors.gold} fill={Colors.gold} />
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "800",
+                      color: Colors.ivory,
+                    }}
+                  >
+                    {Number(post.rating).toFixed(1)}
+                  </Text>
+                </View>
+              )}
+              {hasRanking && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    backgroundColor: "rgba(20, 40, 29, 0.82)",
+                    borderWidth: 1,
+                    borderColor: "rgba(201, 168, 76, 0.35)",
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: Radius.pill,
+                  }}
+                >
+                  <Trophy size={11} color={Colors.gold} strokeWidth={2} />
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      fontWeight: "800",
+                      color: Colors.ivory,
+                    }}
+                  >
+                    #{post.top_ranking_position} {post.top_ranking_name}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Rating stars row (shown cleanly when no course hero image, or with star breakdown) */}
       {post.rating != null && (
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 3,
-            paddingHorizontal: 16,
-            paddingTop: 6,
-            paddingBottom: 4,
+            gap: 4,
+            paddingHorizontal: 14,
+            paddingTop: post.course_image_url ? 2 : 0,
+            paddingBottom: 6,
           }}
         >
           <RatingStars rating={post.rating} />
           <Text
             style={{
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: "800",
-              color: "#C9952A",
-              marginLeft: 5,
+              color: Colors.gold,
+              marginLeft: 4,
             }}
           >
             {post.rating}/5
@@ -126,28 +180,48 @@ export function CourseBlock({ post, onCoursePress }) {
         </View>
       )}
 
-      {/* Review excerpt */}
+      {/* Editorial Pull-Quote Review Excerpt */}
       {post.review_text && (
         <View
-          style={{ paddingHorizontal: 16, paddingBottom: 10, paddingTop: 4 }}
+          style={{
+            marginHorizontal: 14,
+            marginBottom: 12,
+            marginTop: 2,
+            paddingLeft: 12,
+            paddingVertical: 2,
+            borderLeftWidth: 2.5,
+            borderLeftColor: Colors.gold,
+          }}
         >
           <Text
             style={{
-              fontSize: 13,
-              color: Colors.textSecondary,
-              lineHeight: 20,
+              fontSize: 13.5,
+              color: Colors.textPrimary,
+              lineHeight: 21,
               fontStyle: "italic",
             }}
             numberOfLines={expanded ? undefined : 3}
             onTextLayout={(event) => {
-              if (!expanded && event.nativeEvent.lines.length > 3) setTruncated(true);
+              if (!expanded && event.nativeEvent.lines.length > 3)
+                setTruncated(true);
             }}
           >
-            {post.review_text}
+            “{post.review_text}”
           </Text>
           {(truncated || expanded || post.review_text.length > 120) && (
-            <TouchableOpacity onPress={() => setExpanded(!expanded)} accessibilityRole="button" accessibilityState={{ expanded }}>
-              <Text style={{ color: Colors.green, fontSize: 13, fontWeight: "600", marginTop: 6 }}>
+            <TouchableOpacity
+              onPress={() => setExpanded(!expanded)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+            >
+              <Text
+                style={{
+                  color: Colors.green,
+                  fontSize: 12.5,
+                  fontWeight: "700",
+                  marginTop: 6,
+                }}
+              >
                 {expanded ? "Show less" : "Read more"}
               </Text>
             </TouchableOpacity>
@@ -157,15 +231,42 @@ export function CourseBlock({ post, onCoursePress }) {
 
       {/* Date played chip */}
       {post.date_played && (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-          <Text style={{ fontSize: 11, color: Colors.textMuted }}>
-            Played{" "}
-            {toCalendarDate(post.date_played).toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-          </Text>
+        <View
+          style={{
+            paddingHorizontal: 14,
+            paddingBottom: 12,
+            flexDirection: "row",
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              backgroundColor: Colors.ivory,
+              borderWidth: 1,
+              borderColor: Colors.borderLight,
+              borderRadius: Radius.pill,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+            }}
+          >
+            <Calendar size={11} color={Colors.textSecondary} strokeWidth={2} />
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: "600",
+                color: Colors.textSecondary,
+              }}
+            >
+              Played{" "}
+              {toCalendarDate(post.date_played)?.toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}
+            </Text>
+          </View>
         </View>
       )}
     </>

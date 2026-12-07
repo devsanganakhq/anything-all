@@ -315,7 +315,7 @@ export default function HomeScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#F0EDE7" }}>
+    <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
       {/* ── Header ──────────────────────────────────────────────────────── */}
       <FeedHeader
         insets={insets}
@@ -333,7 +333,7 @@ export default function HomeScreen() {
         data={posts}
         renderItem={renderPost}
         keyExtractor={keyExtractor}
-        contentContainerStyle={{ paddingTop: 10 }}
+        contentContainerStyle={{ paddingTop: 12 }}
         showsVerticalScrollIndicator={false}
         onEndReached={onEndReached}
         onEndReachedThreshold={0.5}

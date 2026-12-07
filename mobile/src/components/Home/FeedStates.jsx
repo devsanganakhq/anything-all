@@ -160,7 +160,11 @@ export function FeedCardSkeleton({ variant = "course" }) {
     <View
       style={{
         backgroundColor: Colors.white,
-        marginBottom: 10,
+        marginHorizontal: 14,
+        marginBottom: 14,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: Colors.border,
         ...Shadow.card,
         overflow: "hidden",
       }}
