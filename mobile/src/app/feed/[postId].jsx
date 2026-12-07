@@ -1,3 +1,4 @@
+import { shareContent } from "@/utils/shareContent";
 import { invalidateAfter } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 /**
@@ -188,10 +189,12 @@ export default function FeedPostScreen() {
     if (!post) return;
     try {
       const coursePart = post.course_name ? ` at ${post.course_name}` : "";
-      await Share.share({
-        message: `${post.author_name} on Heathland Links${coursePart}\n${shareLink("feed", post.id)}`,
-        url: shareLink("feed", post.id),
-      });
+      await Share.share(
+        shareContent(
+          `${post.author_name} on Heathland Links${coursePart}`,
+          shareLink("feed", post.id),
+        ),
+      );
     } catch {}
   }, [post]);
 

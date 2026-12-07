@@ -37,8 +37,9 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Colors, Spacing, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/theme";
+import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
+import { PassportHero } from "@/components/PassportHero";
 import { HomeClubIcon, MemberClubIcon } from "@/components/ClubIcons";
 import { Alert } from "react-native";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -83,22 +84,6 @@ const RANKING_ACCENTS = {
 };
 
 const PODIUM_COLORS = { 1: Colors.gold, 2: "#B8BEC6", 3: "#C4965A" };
-
-function passportLevel(playedCount) {
-  return Math.max(1, Math.floor(Number(playedCount || 0) / 5) + 1);
-}
-
-function memberSinceLabel(profile) {
-  if (profile?.member_since) {
-    const raw = String(profile.member_since);
-    const year = raw.match(/\d{4}/)?.[0] || raw;
-    return `MEMBER SINCE ${year}`;
-  }
-  if (profile?.created_at) {
-    return `MEMBER SINCE ${new Date(profile.created_at).getFullYear()}`;
-  }
-  return null;
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 export default function PassportScreen() {
@@ -180,8 +165,6 @@ export default function PassportScreen() {
 
   const totalAchievements = achievements.length;
   const unlockedCount = achievements.filter((a) => a.unlocked_at).length;
-  const level = passportLevel(stats.played_count);
-  const sinceLabel = memberSinceLabel(profile);
 
   // ── Section nav items ────────────────────────────────────────────────────
   const SECTIONS = [
@@ -235,7 +218,9 @@ export default function PassportScreen() {
     {
       label: "Lists",
       icon: BookOpen,
-      count: stats.lists_completed || 0,
+      count: stats.lists_total
+        ? `${stats.lists_completed || 0}/${stats.lists_total}`
+        : stats.lists_completed || 0,
       color: Colors.green,
       route: "/lists",
     },
@@ -381,260 +366,35 @@ export default function PassportScreen() {
         </View>
 
         {/* ── Embossed Leather-Bound Passport Booklet Hero Card ──────────── */}
-        <View
-          style={{
-            marginHorizontal: Spacing.screenH,
-            backgroundColor: Colors.green,
-            borderRadius: 24,
-            padding: 10,
-            marginBottom: 14,
-            ...Shadow.float,
-          }}
-        >
-          <View
-            style={{
-              borderRadius: 17,
-              borderWidth: 1,
-              borderColor: "rgba(201, 168, 76, 0.38)",
-              paddingHorizontal: 16,
-              paddingTop: 16,
-              paddingBottom: 14,
-              overflow: "hidden",
-              position: "relative",
-            }}
-          >
-            {/* Subtle embossed HL crest watermark */}
-            <Text
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                right: 12,
-                top: -2,
-                fontSize: 54,
-                fontWeight: "700",
-                fontStyle: "italic",
-                color: "rgba(201, 168, 76, 0.08)",
-                letterSpacing: -2,
-              }}
+        <PassportHero
+          avatar={
+            <TouchableOpacity
+              onPress={() => router.push("/profile/edit")}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Edit profile photo"
             >
-              HL
-            </Text>
-
-            {/* Member identity row */}
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 14,
-              }}
-            >
-              <TouchableOpacity
-                onPress={() => router.push("/profile/edit")}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel="Edit profile photo"
-              >
-                <UserAvatar
-                  uri={avatarUri}
-                  name={displayName}
-                  size={66}
-                  borderWidth={2.25}
-                  borderColor={Colors.gold}
-                />
-              </TouchableOpacity>
-
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={{
-                    fontSize: 23,
-                    fontWeight: "300",
-                    fontStyle: "italic",
-                    color: Colors.ivory,
-                    lineHeight: 27,
-                  }}
-                >
-                  {displayName}
-                </Text>
-
-                {homeClub && (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 5,
-                      marginTop: 3,
-                    }}
-                  >
-                    <HomeClubIcon
-                      size={11}
-                      color="rgba(229, 198, 117, 0.85)"
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        fontSize: 12,
-                        color: "rgba(245, 241, 235, 0.78)",
-                        flex: 1,
-                      }}
-                    >
-                      {homeClub.club_name}
-                    </Text>
-                  </View>
-                )}
-
-                <View
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    gap: 6,
-                    marginTop: 8,
-                  }}
-                >
-                  <View
-                    style={{
-                      backgroundColor: Colors.gold,
-                      paddingHorizontal: 10,
-                      paddingVertical: 3.5,
-                      borderRadius: Radius.pill,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 9,
-                        fontWeight: "800",
-                        letterSpacing: 1.4,
-                        color: "#162E20",
-                      }}
-                    >
-                      {`LEVEL ${level}`}
-                    </Text>
-                  </View>
-                  {sinceLabel && (
-                    <View
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 3.5,
-                        borderRadius: Radius.pill,
-                        borderWidth: 1,
-                        borderColor: "rgba(201, 168, 76, 0.45)",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 8.5,
-                          fontWeight: "700",
-                          letterSpacing: 1,
-                          color: "rgba(245, 241, 235, 0.86)",
-                        }}
-                      >
-                        {sinceLabel}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              </View>
-            </View>
-
-            {/* Fine gold hairline divider */}
-            <View
-              style={{
-                height: 1,
-                backgroundColor: "rgba(201, 168, 76, 0.28)",
-                marginVertical: 16,
-              }}
-            />
-
-            {/* Primary 3-column ledger */}
-            <View style={{ flexDirection: "row", marginBottom: 14 }}>
-              <HeroStat
-                label="COURSES PLAYED"
-                value={stats.played_count}
-                large
+              <UserAvatar
+                uri={avatarUri}
+                name={displayName}
+                size={66}
+                borderWidth={2.25}
+                borderColor={Colors.gold}
               />
-              <View
-                style={{
-                  width: 1,
-                  backgroundColor: "rgba(201, 168, 76, 0.22)",
-                }}
-              />
-              <HeroStat
-                label="ROUNDS"
-                value={stats.rounds_count}
-                large
-              />
-              <View
-                style={{
-                  width: 1,
-                  backgroundColor: "rgba(201, 168, 76, 0.22)",
-                }}
-              />
-              <HeroStat
-                label={SHOW_RANKINGS ? "TOP 100 B&I" : "REVIEWS"}
-                value={
-                  SHOW_RANKINGS
-                    ? stats.top100_bi_completed
-                    : stats.reviews_count
-                }
-                large
-                gold
-              />
-            </View>
-
-            {/* Secondary Passport Strip */}
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-around",
-                backgroundColor: "rgba(245, 241, 235, 0.08)",
-                borderRadius: 12,
-                paddingVertical: 9,
-                paddingHorizontal: 8,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: "600",
-                  color: "rgba(245, 241, 235, 0.86)",
-                }}
-              >
-                <Text style={{ fontWeight: "800", color: Colors.gold }}>
-                  {stats.countries_played}
-                </Text>{" "}
-                {stats.countries_played === 1 ? "Country" : "Countries"}
-              </Text>
-              <Text style={{ color: "rgba(201, 168, 76, 0.45)" }}>·</Text>
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: "600",
-                  color: "rgba(245, 241, 235, 0.86)",
-                }}
-              >
-                <Text style={{ fontWeight: "800", color: Colors.gold }}>
-                  {stats.lists_completed || 0}
-                </Text>{" "}
-                Lists
-              </Text>
-              <Text style={{ color: "rgba(201, 168, 76, 0.45)" }}>·</Text>
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: "600",
-                  color: "rgba(245, 241, 235, 0.86)",
-                }}
-              >
-                <Text style={{ fontWeight: "800", color: Colors.gold }}>
-                  {stats.achievements_unlocked}
-                </Text>{" "}
-                Badges
-              </Text>
-            </View>
-          </View>
-        </View>
+            </TouchableOpacity>
+          }
+          name={displayName}
+          homeClubName={homeClub?.club_name}
+          profile={profile}
+          played={stats.played_count}
+          rounds={stats.rounds_count}
+          reviews={stats.reviews_count}
+          top100={stats.top100_bi_completed}
+          countries={stats.countries_played}
+          listsCompleted={stats.lists_completed || 0}
+          listsTotal={stats.lists_total}
+          badges={stats.achievements_unlocked}
+        />
 
         {/* ── My Golf Map Atlas Banner ───────────────────────────────────── */}
         <TouchableOpacity
@@ -1133,38 +893,6 @@ export default function PassportScreen() {
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
-
-function HeroStat({ label, value, large, gold }) {
-  return (
-    <View style={{ flex: 1, alignItems: "center" }}>
-      <Text
-        style={{
-          fontSize: large ? 26 : 20,
-          fontWeight: "700",
-          color: gold ? Colors.gold : Colors.ivory,
-          letterSpacing: -0.5,
-        }}
-      >
-        {value}
-      </Text>
-      <Text
-        // Capped so a long word is never split across lines.
-        maxFontSizeMultiplier={TIGHT_FONT_SCALE}
-        style={{
-          fontSize: 7,
-          fontWeight: "700",
-          letterSpacing: 0.8,
-          color: "rgba(245,241,235,0.5)",
-          marginTop: 3,
-          textAlign: "center",
-          lineHeight: 10,
-        }}
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
 
 function SectionHeader({ label, icon: Icon, inline, gold, extra }) {
   return (

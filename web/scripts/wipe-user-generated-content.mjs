@@ -3,7 +3,10 @@
  * while keeping user accounts, courses, rankings, and the communities catalog.
  *
  * Usage:
- *   node scripts/wipe-user-generated-content.mjs
+ *   node scripts/wipe-user-generated-content.mjs --delete-all-user-content
+ *
+ * Without that flag it only prints the current counts. To find test data
+ * only, use scripts/report-test-data.mjs instead.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -70,6 +73,10 @@ async function main() {
       (SELECT COUNT(*)::int FROM courses) AS courses
   `;
   console.log("Before:", before[0]);
+  if (!process.argv.includes("--delete-all-user-content")) {
+    console.log("Dry run: nothing deleted. This wipes ALL user content, not just test data.");
+    return;
+  }
 
   // Break FKs that block deletes
   await trySql(sql, "notifications null FKs", () =>

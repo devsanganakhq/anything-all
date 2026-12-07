@@ -1,6 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import { usePushNotifications } from "@/utils/usePushNotifications";
 import { useAuth } from "@/utils/auth/useAuth";
+import { useSessionRenewal } from "@/utils/auth/renewSession";
 import { AuthModal } from "@/utils/auth/useAuthModal";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -20,6 +21,7 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   usePushNotifications();
   const { initiate, isReady } = useAuth();
+  useSessionRenewal(isReady);
 
   useEffect(() => {
     initiate();

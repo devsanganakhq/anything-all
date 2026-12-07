@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState, useRef } from "react";
-import { Search, Ban, CheckCircle2, Mail, Trash2, ShieldAlert, Download } from "lucide-react";
+import { Search, Ban, CheckCircle2, Trash2, ShieldAlert, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
@@ -73,15 +73,6 @@ export function PeoplePage({ admin }) {
     }
   };
 
-  const handleResendVerification = async (u) => {
-    try {
-      await apiRequest(`/api/users/${u.id}/resend-verification`, { method: "POST" });
-      toast.push(`Verification email token generated for ${u.email}.`);
-    } catch (err) {
-      toast.push(err.message || "Could not resend verification", "error");
-    }
-  };
-
   const handlePermanentDelete = async () => {
     if (!deleteTarget) return;
     setSubmitting(true);
@@ -108,8 +99,8 @@ export function PeoplePage({ admin }) {
         <div>
           <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">People</h1>
           <p className="mt-1 text-sm text-hl-secondary">
-            Search Heathland Links members, block or unblock accounts, resend verification emails, and
-            permanently delete accounts (Owner only).
+            Search Heathland Links members, block or unblock accounts, and permanently delete accounts
+            (Owner only).
           </p>
         </div>
         {isOwner && (
@@ -203,16 +194,6 @@ export function PeoplePage({ admin }) {
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <div className="inline-flex items-center gap-1.5">
-                      {!u.email_verified && (
-                        <button
-                          type="button"
-                          onClick={() => handleResendVerification(u)}
-                          className="hl-btn-ghost text-xs"
-                          title="Resend verification email"
-                        >
-                          <Mail className="h-3.5 w-3.5" /> Resend Verify
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => {

@@ -10,7 +10,7 @@
  *  - Reviews are compact rows (course, stars, date) — never full paragraphs —
  *    and open that exact review on the club page.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -67,10 +67,25 @@ export function PassportSections({ userId, isOwn, tabs, initialTab = "played" })
   const router = useRouter();
   const [active, setActive] = useState(initialTab);
   const current = tabs.find((t) => t.key === active && t.kind) || tabs.find((t) => t.kind);
+  const barRef = useRef(null);
+  const [bar, setBar] = useState({ width: 0, content: 0, x: 0 });
+  const hasMorePills = bar.content - bar.width - bar.x > 8;
 
   return (
     <View>
+      <View>
       <ScrollView
+        ref={barRef}
+        scrollEventThrottle={32}
+        onLayout={(e) => {
+          const { width } = e.nativeEvent.layout;
+          setBar((b) => ({ ...b, width }));
+        }}
+        onContentSizeChange={(content) => setBar((b) => ({ ...b, content }))}
+        onScroll={(e) => {
+          const { x } = e.nativeEvent.contentOffset;
+          setBar((b) => ({ ...b, x }));
+        }}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ flexGrow: 0 }}
@@ -124,6 +139,30 @@ export function PassportSections({ userId, isOwn, tabs, initialTab = "played" })
           );
         })}
       </ScrollView>
+      {hasMorePills ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Show more categories"
+          onPress={() => barRef.current?.scrollTo({ x: bar.x + bar.width * 0.7 })}
+          style={{
+            position: "absolute",
+            right: 0,
+            top: 4,
+            width: 30,
+            height: 30,
+            borderRadius: 15,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: Colors.white,
+            borderWidth: 1,
+            borderColor: Colors.border,
+            ...Shadow.card,
+          }}
+        >
+          <ChevronRight size={16} strokeWidth={2.2} color={Colors.green} />
+        </TouchableOpacity>
+      ) : null}
+      </View>
       {current ? (
         <InlinePreview
           key={current.key}

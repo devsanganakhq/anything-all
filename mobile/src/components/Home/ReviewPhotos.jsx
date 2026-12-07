@@ -242,6 +242,21 @@ export function ReviewPhotoLightbox({ lightbox, photos, onClose }) {
               onZoomChange={setZoomed}
             />
           ) : null}
+          {lightbox?.captions?.[photos.length > 1 ? activeIdx : lightbox.index || 0] ? (
+            <Text
+              style={{
+                position: "absolute",
+                bottom: 80,
+                left: 24,
+                right: 24,
+                textAlign: "center",
+                color: "#fff",
+                fontSize: 13,
+              }}
+            >
+              {lightbox.captions[photos.length > 1 ? activeIdx : lightbox.index || 0]}
+            </Text>
+          ) : null}
           {photos.length > 1 ? (
             <Text
               style={{

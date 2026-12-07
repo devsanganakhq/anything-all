@@ -1,5 +1,6 @@
 import { Alert, Share } from "react-native";
 import { shareLink } from "./shareLinks";
+import { shareContent } from "./shareContent";
 
 /**
  * Share a golfer's passport (#16). The link opens the passport in the app
@@ -20,11 +21,13 @@ export async function sharePassport({ userId, name, coursesPlayed, isOwn }) {
       ? ` — ${coursesPlayed} ${Number(coursesPlayed) === 1 ? "course" : "courses"} played`
       : "";
   try {
-    await Share.share({
-      title: `${who} golf passport on Heathland Links`,
-      message: `${who} golf passport on Heathland Links${stat}.\n${url}`,
-      url,
-    });
+    await Share.share(
+      shareContent(
+        `${who} golf passport on Heathland Links${stat}.`,
+        url,
+        `${who} golf passport on Heathland Links`,
+      ),
+    );
   } catch {
     // Dismissed share sheet or unsupported target: nothing to report.
   }

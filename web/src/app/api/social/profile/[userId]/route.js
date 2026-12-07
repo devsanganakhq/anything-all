@@ -131,7 +131,8 @@ export async function GET(request, { params }) {
              (SELECT COUNT(*)::int FROM wishlist WHERE user_id=$1) AS wishlist_count,
              (SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) AS rounds_count,
              (SELECT COUNT(*)::int FROM course_reviews WHERE user_id=$1 AND deleted_at IS NULL) AS reviews_count,
-             (SELECT COUNT(*)::int FROM list_completion_awards WHERE user_id=$1 AND active) AS lists_completed`,
+             (SELECT COUNT(*)::int FROM list_completion_awards WHERE user_id=$1 AND active) AS lists_completed,
+             (SELECT COUNT(*)::int FROM curated_lists WHERE is_published) AS lists_total`,
           [targetId],
         )
       : [null];

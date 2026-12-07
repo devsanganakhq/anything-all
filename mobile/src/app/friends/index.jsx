@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  ChevronLeft,
   UserPlus,
   Users,
   CheckCircle,
@@ -502,16 +503,37 @@ export default function FriendsScreen() {
             marginBottom: 14,
           }}
         >
-          <Text
-            style={{
-              fontSize: 24,
-              fontWeight: "300",
-              fontStyle: "italic",
-              color: Colors.textPrimary,
-            }}
-          >
-            Connections
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 1 }}>
+            <TouchableOpacity
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/(tabs)/passport")
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: Colors.greenLight,
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <ChevronLeft color={Colors.green} size={20} strokeWidth={1.8} />
+            </TouchableOpacity>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 24,
+                fontWeight: "300",
+                fontStyle: "italic",
+                color: Colors.textPrimary,
+                flexShrink: 1,
+              }}
+            >
+              Connections
+            </Text>
+          </View>
           <TouchableOpacity
             onPress={() => router.push("/friends/discover")}
             style={{

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -13,10 +13,13 @@ import { Image } from "expo-image";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
 import { CourseListRow } from "@/components/CourseListRow";
 import { RatingStars } from "@/components/RatingStars";
+import { ReviewPhotoLightbox } from "@/components/Home/ReviewPhotos";
 export default function ListDetail() {
   const { id } = useLocalSearchParams(),
     router = useRouter(),
     insets = useSafeAreaInsets();
+  const [reviewLimit, setReviewLimit] = useState(10);
+  const [lightbox, setLightbox] = useState(null);
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["curated-list", id],
     queryFn: async () => {
@@ -209,7 +212,7 @@ export default function ListDetail() {
                 Complete every course to review the list.
               </Text>
             ) : null}
-            {data.reviews.map((review) => (
+            {data.reviews.slice(0, reviewLimit).map((review) => (
               <View
                 key={review.id}
                 style={{
@@ -226,19 +229,43 @@ export default function ListDetail() {
                   {review.review_text}
                 </Text>
                 <View style={{ flexDirection: "row", gap: 6, marginTop: 10 }}>
-                  {review.photos.map((uri) => (
-                    <Image
+                  {review.photos.map((uri, index) => (
+                    <TouchableOpacity
                       key={uri}
-                      source={{ uri }}
-                      style={{ width: 80, height: 80, borderRadius: 6 }}
-                    />
+                      accessibilityRole="imagebutton"
+                      accessibilityLabel={`View photo from ${review.name}'s review`}
+                      onPress={() =>
+                        setLightbox({ uri, index, photos: review.photos })
+                      }
+                    >
+                      <Image
+                        source={{ uri }}
+                        style={{ width: 80, height: 80, borderRadius: 6 }}
+                      />
+                    </TouchableOpacity>
                   ))}
                 </View>
               </View>
             ))}
+            {data.reviews.length > reviewLimit ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setReviewLimit(reviewLimit + 10)}
+                style={{ paddingVertical: 12 }}
+              >
+                <Text style={{ color: Colors.green, textAlign: "center", fontWeight: "700" }}>
+                  See more reviews
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </>
         )}
       </ScrollView>
+      <ReviewPhotoLightbox
+        lightbox={lightbox}
+        photos={lightbox?.photos || []}
+        onClose={() => setLightbox(null)}
+      />
     </View>
   );
 }

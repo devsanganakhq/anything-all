@@ -1,3 +1,4 @@
+import { shareContent } from "@/utils/shareContent";
 import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Heathland Links — Explore / Golf Course Discovery
@@ -625,10 +626,8 @@ export default function ExploreScreen() {
       const title = mapOwner
         ? `${mapOwner.name}'s Heathland Links Golf Map`
         : "My Heathland Links Golf Map";
-      const message = url
-        ? `${title} — ${passportMapStats.played} Played · ${passportMapStats.saved} Saved\n${url}`
-        : `${title} — ${passportMapStats.played} Played · ${passportMapStats.saved} Saved`;
-      await Share.share(url ? { title, message, url } : { title, message });
+      const message = `${title} — ${passportMapStats.played} Played · ${passportMapStats.saved} Saved`;
+      await Share.share(shareContent(message, url, title));
     } catch {
       // User dismissed share sheet
     }

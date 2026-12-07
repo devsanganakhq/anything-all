@@ -75,8 +75,14 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
     const base = adminAppUrl.replace(/\/$/, "");
     const inviteUrl = `${base}/invite/${rawToken}`;
 
+    let emailSent = false;
     if (mailer?.sendInvite) {
-      await mailer.sendInvite({ to: email, role, inviteUrl, invitedBy: owner.full_name }).catch(() => {});
+      await mailer
+        .sendInvite({ to: email, role, inviteUrl, invitedBy: owner.full_name })
+        .then(() => {
+          emailSent = true;
+        })
+        .catch((err) => console.error("[admin-invite-email]", err?.message || err));
     }
 
     await writeAuditLog(sql, {
@@ -90,7 +96,7 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
       userAgent: getUserAgent(c),
     });
 
-    return c.json({ invite, inviteUrl, token: rawToken }, 201);
+    return c.json({ invite, inviteUrl, token: rawToken, emailSent }, 201);
   });
 
   // DELETE /api/admins/invites/:id — revoke invite

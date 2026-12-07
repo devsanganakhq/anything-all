@@ -1,3 +1,4 @@
+import { shareContent } from "@/utils/shareContent";
 import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 import { RoundsTab } from "./RoundsTab";
@@ -240,11 +241,13 @@ export default function CourseDetailScreen() {
   const handleShare = useCallback(async () => {
     if (!data?.course) return;
     try {
-      await Share.share({
-        message: `${formatCourseShareLabel(data.course)}. Discover it on Heathland Links.\n${shareLink("course", id)}`,
-        url: shareLink("course", id),
-        title: formatCourseShareLabel(data.course),
-      });
+      await Share.share(
+        shareContent(
+          `${formatCourseShareLabel(data.course)}. Discover it on Heathland Links.`,
+          shareLink("course", id),
+          formatCourseShareLabel(data.course),
+        ),
+      );
       const { title } = courseDisplayName(data.course);
       capture(AnalyticsEvents.COURSE_SHARED, {
         course_id: id,

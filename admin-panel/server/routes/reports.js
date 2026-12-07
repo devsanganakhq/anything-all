@@ -6,13 +6,14 @@ import {
   dispatchReportResolutionNotification,
 } from "../utils/notifications.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
+import { deliverPush, expoSend, queuePush } from "../utils/push.js";
 
 /**
  * Centralized Reports Inbox (/api/reports/*)
  * Handles missing_course, missing_club, and app_issue reports with
  * Mark as Done / Resolved checkbox + exact automated user notifications.
  */
-export function createReportsRoutes({ sql }) {
+export function createReportsRoutes({ sql, sendPush = expoSend }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
 
@@ -45,6 +46,13 @@ export function createReportsRoutes({ sql }) {
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
+    const page = Math.max(1, parseInt(c.req.query("page") || "1", 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(c.req.query("limit") || "50", 10) || 50));
+    const [{ total }] = await sql(
+      `SELECT COUNT(*)::int AS total FROM user_reports r LEFT JOIN users u ON u.id = r.reporter_user_id ${whereSql}`,
+      params,
+    );
+
     const rows = await sql(
       `SELECT r.*,
               u.email AS user_email,
@@ -61,9 +69,9 @@ export function createReportsRoutes({ sql }) {
        LEFT JOIN admin_accounts ra ON ra.id = r.resolved_by_admin_id
        LEFT JOIN courses c ON c.id = r.resolved_course_id
        ${whereSql}
-       ORDER BY CASE WHEN r.status IN ('open','in_review') THEN 0 ELSE 1 END, r.created_at DESC
-       LIMIT 200`,
-      params,
+       ORDER BY CASE WHEN r.status IN ('open','in_review') THEN 0 ELSE 1 END, r.created_at DESC, r.id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, (page - 1) * limit],
     );
 
     const countsRows = await sql(
@@ -96,7 +104,7 @@ export function createReportsRoutes({ sql }) {
       }),
     }));
 
-    return c.json({ reports, openCounts });
+    return c.json({ reports, openCounts, total, page, limit });
   });
 
   // POST /api/reports/:id/resolve — Mark as Done / Resolved + trigger exact automated notification
@@ -146,10 +154,17 @@ export function createReportsRoutes({ sql }) {
 
     const result = await sql.transaction(async (tx) => {
       let notification = null;
+      let pushJobs = [];
       if (sendNotification) {
         notification = await dispatchReportResolutionNotification(tx, existing, {
           resolvedCourseId,
         });
+        if (notification) {
+          pushJobs = await queuePush(tx, {
+            notificationId: notification.id,
+            userId: existing.reporter_user_id,
+          });
+        }
       }
 
       const [updated] = await tx(
@@ -186,10 +201,17 @@ export function createReportsRoutes({ sql }) {
         userAgent: getUserAgent(c),
       });
 
-      return { report: updated, notification };
+      return { report: updated, notification, pushJobs };
     });
 
-    return c.json({ ok: true, ...result });
+    const { pushJobs, ...saved } = result;
+    const pushSent = await deliverPush(sql, sendPush, pushJobs, {
+      notificationId: saved.notification?.id,
+      message: saved.notification?.message,
+      targetPath: saved.notification?.target_path,
+    });
+
+    return c.json({ ok: true, ...saved, pushSent });
   });
 
   // POST /api/reports/:id/dismiss — Dismiss report without sending resolution notification

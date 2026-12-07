@@ -5,6 +5,7 @@ import { formatRelativeDate } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
+import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 
 export function ModerationPage({ onCountsChanged }) {
   const toast = useToast();
@@ -12,6 +13,8 @@ export function ModerationPage({ onCountsChanged }) {
   const [type, setType] = useState("all");
   const [q, setQ] = useState("");
   const [items, setItems] = useState([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const [actionItem, setActionItem] = useState(null);
@@ -22,16 +25,22 @@ export function ModerationPage({ onCountsChanged }) {
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ status, type });
+      const qs = new URLSearchParams({ status, type, page: String(page), limit: String(PAGE_SIZE) });
       if (q.trim()) qs.set("q", q.trim());
       const data = await apiRequest(`/api/moderation?${qs.toString()}`);
+      const lastPage = Math.max(1, Math.ceil((data.total || 0) / PAGE_SIZE));
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+      setTotal(data.total || 0);
       setItems(data.items || []);
     } catch (err) {
       toast.push(err.message || "Failed to load moderation queue", "error");
     } finally {
       setLoading(false);
     }
-  }, [status, type, q, toast]);
+  }, [status, type, q, page, toast]);
 
   useEffect(() => {
     loadQueue();
@@ -62,6 +71,13 @@ export function ModerationPage({ onCountsChanged }) {
       onCountsChanged?.();
     } catch (err) {
       toast.push(err.message || "Moderation action failed", "error");
+      if (err.status === 409) {
+        // Someone else handled it: close the dialog and show the current queue.
+        setActionItem(null);
+        setNote("");
+        loadQueue();
+        onCountsChanged?.();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -83,7 +99,10 @@ export function ModerationPage({ onCountsChanged }) {
             <button
               key={s}
               type="button"
-              onClick={() => setStatus(s)}
+              onClick={() => {
+                setStatus(s);
+                setPage(1);
+              }}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition ${
                 status === s
                   ? "bg-hl-green text-white"
@@ -103,7 +122,10 @@ export function ModerationPage({ onCountsChanged }) {
             <button
               key={t.id}
               type="button"
-              onClick={() => setType(t.id)}
+              onClick={() => {
+                setType(t.id);
+                setPage(1);
+              }}
               className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                 type === t.id
                   ? "border-hl-green bg-hl-green/10 text-hl-green"
@@ -120,7 +142,10 @@ export function ModerationPage({ onCountsChanged }) {
           <input
             type="text"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search reported content..."
             className="hl-input pl-9"
           />
@@ -224,6 +249,7 @@ export function ModerationPage({ onCountsChanged }) {
           </div>
         )}
       </div>
+      <Pagination page={page} total={total} onPage={setPage} disabled={loading} />
 
       <Modal
         open={Boolean(actionItem)}

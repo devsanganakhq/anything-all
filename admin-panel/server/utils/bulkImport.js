@@ -282,6 +282,7 @@ export async function validateBulkCourses(sql, input) {
   // Load existing courses & countries from DB for duplicate + new-country detection
   const existingCourses = await sql(
     `SELECT id, LOWER(COALESCE(club_name,'')) AS club_l, LOWER(COALESCE(name,'')) AS name_l,
+            LOWER(TRIM(COALESCE(city,''))) AS city_l,
             LOWER(COALESCE(country,'')) AS country_l, LOWER(COALESCE(hl_course_id,'')) AS hl_id_l,
             country
      FROM courses`,
@@ -292,7 +293,9 @@ export async function validateBulkCourses(sql, input) {
   const existingByKey = new Map();
   const existingByHlId = new Map();
   for (const c of existingCourses) {
-    existingByKey.set(`${c.club_l}||${c.name_l}||${c.country_l}`, c.id);
+    const key = `${c.club_l}||${c.name_l}||${c.country_l}`;
+    if (!existingByKey.has(key)) existingByKey.set(key, []);
+    existingByKey.get(key).push({ id: c.id, city: c.city_l });
     if (c.hl_id_l) existingByHlId.set(c.hl_id_l, c.id);
   }
 
@@ -337,16 +340,20 @@ export async function validateBulkCourses(sql, input) {
     if (!record.name) errors.push("Missing required field: course_name.");
     if (!record.country) errors.push("Missing required field: country.");
 
-    const lat = Number(record.latitude);
-    const lng = Number(record.longitude);
-    if (record.latitude === "" || !Number.isFinite(lat) || lat < -90 || lat > 90) {
-      errors.push("Invalid latitude (must be a number between -90 and 90).");
-    }
-    if (record.longitude === "" || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-      errors.push("Invalid longitude (must be a number between -180 and 180).");
-    }
-    if (Number.isFinite(lat) && Number.isFinite(lng) && lat === 0 && lng === 0) {
-      errors.push("Coordinates (0, 0) are invalid.");
+    // Both blank is allowed: the course is imported without a map pin.
+    const noMapLocation = !record.latitude && !record.longitude;
+    const lat = record.latitude ? Number(record.latitude) : NaN;
+    const lng = record.longitude ? Number(record.longitude) : NaN;
+    if (!noMapLocation) {
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        errors.push("Invalid latitude (must be a number between -90 and 90).");
+      }
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        errors.push("Invalid longitude (must be a number between -180 and 180).");
+      }
+      if (lat === 0 && lng === 0) {
+        errors.push("Coordinates (0, 0) are invalid.");
+      }
     }
 
     let holes = null;
@@ -388,13 +395,18 @@ export async function validateBulkCourses(sql, input) {
     // In-file & DB duplicate checks
     const dedupeKey = `${(record.club_name || "").toLowerCase()}||${(record.name || "").toLowerCase()}||${(record.country || "").toLowerCase()}`;
     if (record.club_name && record.name && record.country) {
-      if (seenInFileKey.has(dedupeKey)) {
-        errors.push(`Duplicate course in file (matches row #${seenInFileKey.get(dedupeKey)}).`);
+      // Same club and course name is a duplicate unless the towns differ.
+      const town = (record.city || "").trim().toLowerCase();
+      const sameTown = (other) => !town || !other || town === other;
+      const inFile = seenInFileKey.get(dedupeKey)?.find((row) => sameTown(row.city));
+      if (inFile) {
+        errors.push(`Duplicate course in file (matches row #${inFile.rowNumber}).`);
       } else {
-        seenInFileKey.set(dedupeKey, rowNumber);
+        seenInFileKey.set(dedupeKey, [...(seenInFileKey.get(dedupeKey) || []), { rowNumber, city: town }]);
       }
-      if (existingByKey.has(dedupeKey)) {
-        errors.push(`Course already exists in database (ID #${existingByKey.get(dedupeKey)}).`);
+      const existing = existingByKey.get(dedupeKey)?.find((row) => sameTown(row.city));
+      if (existing) {
+        errors.push(`Course already exists in database (ID #${existing.id}).`);
       }
     }
 
@@ -440,6 +452,7 @@ export async function validateBulkCourses(sql, input) {
       rowNumber,
       valid: errors.length === 0,
       errors,
+      noMapLocation,
       preview: formatAdminCourseLabel(normalized),
       country: normalized.country,
       normalized,
@@ -457,6 +470,7 @@ export async function validateBulkCourses(sql, input) {
       totalRows: validatedRows.length,
       validRows,
       errorRows,
+      noMapLocationRows: validatedRows.filter((r) => r.valid && r.noMapLocation).length,
       newCountries: Array.from(newCountriesSet).sort(),
     },
   };

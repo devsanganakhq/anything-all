@@ -15,6 +15,7 @@ import { formatCourseLabel, formatDateTime, formatRelativeDate } from "../lib/fo
 import { Badge } from "../components/Badge.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
+import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 
 const TYPE_META = {
   missing_course: { label: "Missing Course", tone: "green", icon: MapPin },
@@ -28,6 +29,8 @@ export function ReportsPage({ onCountsChanged }) {
   const [type, setType] = useState("all");
   const [q, setQ] = useState("");
   const [reports, setReports] = useState([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [openCounts, setOpenCounts] = useState({ total: 0, missing_course: 0, missing_club: 0, app_issue: 0 });
   const [loading, setLoading] = useState(true);
 
@@ -42,9 +45,15 @@ export function ReportsPage({ onCountsChanged }) {
   const loadReports = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ status, type });
+      const params = new URLSearchParams({ status, type, page: String(page), limit: String(PAGE_SIZE) });
       if (q.trim()) params.set("q", q.trim());
       const data = await apiRequest(`/api/reports?${params.toString()}`);
+      const lastPage = Math.max(1, Math.ceil((data.total || 0) / PAGE_SIZE));
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+      setTotal(data.total || 0);
       setReports(data.reports || []);
       setOpenCounts(data.openCounts || { total: 0, missing_course: 0, missing_club: 0, app_issue: 0 });
     } catch (err) {
@@ -52,7 +61,7 @@ export function ReportsPage({ onCountsChanged }) {
     } finally {
       setLoading(false);
     }
-  }, [status, type, q, toast]);
+  }, [status, type, q, page, toast]);
 
   useEffect(() => {
     loadReports();
@@ -154,7 +163,10 @@ export function ReportsPage({ onCountsChanged }) {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setStatus(tab.id)}
+              onClick={() => {
+                setStatus(tab.id);
+                setPage(1);
+              }}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 status === tab.id
                   ? "bg-hl-green text-white"
@@ -176,7 +188,10 @@ export function ReportsPage({ onCountsChanged }) {
             <button
               key={t.id}
               type="button"
-              onClick={() => setType(t.id)}
+              onClick={() => {
+                setType(t.id);
+                setPage(1);
+              }}
               className={`rounded-lg px-2.5 py-1.5 text-xs font-medium border transition ${
                 type === t.id
                   ? "border-hl-green bg-hl-green/10 text-hl-green"
@@ -193,7 +208,10 @@ export function ReportsPage({ onCountsChanged }) {
           <input
             type="text"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search club, course, reporter..."
             className="hl-input pl-9"
           />
@@ -338,6 +356,8 @@ export function ReportsPage({ onCountsChanged }) {
           </div>
         )}
       </div>
+
+      <Pagination page={page} total={total} onPage={setPage} disabled={loading} />
 
       {/* Resolution & Exact Automated Notification Preview Modal */}
       <Modal

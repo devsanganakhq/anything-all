@@ -55,6 +55,7 @@ export async function GET(request) {
           (SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) AS rounds_count,
           (SELECT COUNT(*)::int FROM curated_lists l WHERE is_published AND EXISTS(SELECT 1 FROM curated_list_courses WHERE list_id=l.id AND counts_for_completion)
            AND NOT EXISTS(SELECT 1 FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion AND NOT EXISTS(SELECT 1 FROM played_courses p WHERE p.user_id=$1 AND p.course_id=lc.course_id))) AS lists_completed,
+          (SELECT COUNT(*)::int FROM curated_lists WHERE is_published) AS lists_total,
           ((SELECT COUNT(*)::int FROM user_achievements WHERE user_id=$1)
            + (SELECT COUNT(*)::int FROM list_completion_awards WHERE user_id=$1 AND active)) AS achievements_unlocked`,
       [USER_ID, VERIFIED_STATUSES],
@@ -129,7 +130,6 @@ export async function GET(request) {
       `SELECT ucm.club_name, ucm.membership_type, ucm.visibility, ucm.verified_status, ucm.joined_year
         FROM user_club_memberships ucm
         WHERE ucm.user_id = $1
-          AND ucm.visibility IN ('public', 'friends')
         ORDER BY CASE ucm.membership_type WHEN 'home' THEN 0 ELSE 1 END, ucm.display_order`,
       [USER_ID],
     );

@@ -7,6 +7,7 @@
  * - Private community: creates a pending join request
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 import { addCommunityMember } from "@/app/api/utils/addCommunityMember";
@@ -22,7 +23,8 @@ export async function POST(request) {
     await ensureCommunityJoinRequestsTable();
 
     const comm = await sql(
-      `SELECT id, name, community_type, created_by FROM communities WHERE id=$1`,
+      `SELECT id, name, community_type, created_by FROM communities c
+        WHERE id=$1 AND ${communityVisible("c")}`,
       [communityId],
     );
     if (!comm.length)

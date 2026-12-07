@@ -23,6 +23,7 @@ export function createAdminApp({
   secureCookie = true,
   mailer = null,
   storage = null,
+  sendPush,
 }) {
   const encryptionKey = parseEncryptionKey(encryptionKeyHex);
   const app = new Hono();
@@ -66,7 +67,7 @@ export function createAdminApp({
   app.route("/api/courses", createCoursesRoutes({ sql, storage }));
   app.route("/api/lists", createListsRoutes({ sql }));
   app.route("/api/moderation", createModerationRoutes({ sql }));
-  app.route("/api/reports", createReportsRoutes({ sql }));
+  app.route("/api/reports", createReportsRoutes({ sql, sendPush }));
   app.route("/api/users", createPeopleRoutes({ sql, mailer }));
   app.route("/api/club-claims", createClaimsRoutes({ sql }));
   app.route("/api/audit-log", createAuditRoutes({ sql }));

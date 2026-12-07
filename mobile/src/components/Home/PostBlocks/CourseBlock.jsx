@@ -154,15 +154,14 @@ export function CourseBlock({ post, onCoursePress }) {
         </View>
       )}
 
-      {/* Rating stars row (shown cleanly when no course hero image, or with star breakdown) */}
-      {post.rating != null && (
+      {/* Rating stars row — only without a hero image, which carries the rating pill */}
+      {post.rating != null && !post.course_image_url && (
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 4,
             paddingHorizontal: 14,
-            paddingTop: post.course_image_url ? 2 : 0,
             paddingBottom: 6,
           }}
         >

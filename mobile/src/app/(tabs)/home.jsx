@@ -1,3 +1,4 @@
+import { shareContent } from "@/utils/shareContent";
 import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 /**
@@ -268,10 +269,12 @@ export default function HomeScreen() {
   const handleShare = useCallback(async (post) => {
     try {
       const coursePart = post.course_name ? ` at ${post.course_name}` : "";
-      await Share.share({
-        message: `${post.author_name} on Heathland Links${coursePart}\n${shareLink("feed", post.id)}`,
-        url: shareLink("feed", post.id),
-      });
+      await Share.share(
+        shareContent(
+          `${post.author_name} on Heathland Links${coursePart}`,
+          shareLink("feed", post.id),
+        ),
+      );
     } catch {}
   }, []);
 

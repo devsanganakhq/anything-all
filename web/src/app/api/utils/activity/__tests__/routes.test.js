@@ -758,3 +758,40 @@ test("every list that shows a home club still runs its query", async () => {
     expect([url, response.status, response.status === 200 ? "" : await response.text()]).toEqual([url, 200, ""]);
   }
 });
+
+test("private golfers are findable by name only; followed clubs and counters are included", async () => {
+  await sql(`INSERT INTO users(id,email,password,first_name,last_name,location,privacy_settings) VALUES
+    (8101,'v@example.test','x','Viewer','One','Leeds','{}'),
+    (8102,'p@example.test','x','Quillon','Hidden','Secretville','{"profile_visible":false}'),
+    (8103,'o@example.test','x','Public','Poster','York','{}')`);
+  const { GET: search } = await import("@/app/api/social/search/route");
+  const found = async (q) => {
+    state.viewer = 8101;
+    return (await (await search(req(`social/search?q=${q}`))).json()).users;
+  };
+
+  const [hidden] = await found("Quillon");
+  expect(hidden).toMatchObject({ id: 8102, private: true, name: "Quillon Hidden" });
+  expect(Object.keys(hidden)).not.toContain("location");
+  expect(Object.keys(hidden)).not.toContain("courses_played");
+  expect(await found("Secretville")).toHaveLength(0);
+  expect((await found("")).map((u) => u.id)).not.toContain(8102);
+
+  await sql("INSERT INTO courses(id,name,club_name,country) VALUES(8201,'Old','Followed Club','England'),(8202,'New','Followed Club','England')");
+  await sql("INSERT INTO follows(follower_id,followee_type,followee_id) VALUES(8101,'course',8201)");
+  await sql(`INSERT INTO feed_posts(id,author_id,post_type,course_id,metadata) VALUES
+    (8301,8103,'played_course',8202,'{}'),(8302,8102,'played_course',8201,'{}')`);
+  const { GET: feed } = await import("@/app/api/feed/route");
+  state.viewer = 8101;
+  const posts = (await (await feed(req("feed?filter=clubs"))).json()).posts.map((p) => p.id);
+  expect(posts).toContain(8301);
+  expect(posts).not.toContain(8302);
+
+  await sql("INSERT INTO user_club_memberships(user_id,club_id,club_name,membership_type,visibility) VALUES(8101,8201,'Followed Club','home','private')");
+  const { GET: stats } = await import("@/app/api/user/passport-stats/route");
+  state.viewer = 8101;
+  const passport = await (await stats(req("user/passport-stats"))).json();
+  expect(passport.memberships).toHaveLength(1);
+  const [{ count }] = await sql("SELECT COUNT(*)::int AS count FROM curated_lists WHERE is_published");
+  expect(passport.stats?.lists_total ?? passport.headline?.lists_total).toBe(count);
+});

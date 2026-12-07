@@ -42,7 +42,7 @@ export function createModerationRoutes({ sql }) {
          LEFT JOIN courses c ON c.id = fp.course_id
          WHERE ${statusCond("r.status")}
          ORDER BY r.created_at DESC
-         LIMIT 100`,
+         LIMIT 5000`,
       );
       for (const r of feedReports) {
         items.push({
@@ -91,7 +91,7 @@ export function createModerationRoutes({ sql }) {
          LEFT JOIN communities comm ON comm.id = COALESCE(r.community_id, cp.community_id)
          WHERE ${statusCond("r.status")}
          ORDER BY r.created_at DESC
-         LIMIT 100`,
+         LIMIT 5000`,
       );
       for (const r of commReports) {
         items.push({
@@ -135,7 +135,7 @@ export function createModerationRoutes({ sql }) {
          LEFT JOIN courses c ON c.id = rv.course_id
          WHERE ${statusCond("r.status")}
          ORDER BY r.created_at DESC
-         LIMIT 100`,
+         LIMIT 5000`,
       );
       for (const r of reviewReports) {
         items.push({
@@ -186,7 +186,7 @@ export function createModerationRoutes({ sql }) {
          LEFT JOIN courses c ON c.id = p.course_id
          WHERE ${statusCond("r.status")}
          ORDER BY r.created_at DESC
-         LIMIT 100`,
+         LIMIT 5000`,
       );
       for (const r of photoReports) {
         items.push({
@@ -241,8 +241,18 @@ export function createModerationRoutes({ sql }) {
         )
       : items;
 
-    return c.json({ items: filtered, total: filtered.length });
+    const page = Math.max(1, parseInt(c.req.query("page") || "1", 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(c.req.query("limit") || "50", 10) || 50));
+    return c.json({
+      items: filtered.slice((page - 1) * limit, page * limit),
+      total: filtered.length,
+      page,
+      limit,
+    });
   });
+
+  const alreadyHandled = (c) =>
+    c.json({ error: "ALREADY_HANDLED", message: "This report has already been handled." }, 409);
 
   // POST /api/moderation/feed-posts/:reportId/action  { action: 'remove'|'dismiss', note }
   app.post("/feed-posts/:reportId/action", async (c) => {
@@ -260,7 +270,11 @@ export function createModerationRoutes({ sql }) {
     if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Report not found." }, 404);
     const report = rows[0];
 
-    await sql.transaction(async (tx) => {
+    const done = await sql.transaction(async (tx) => {
+      // Locked so a stale page or second tab cannot act on it again.
+      const [current] = await tx(`SELECT status FROM feed_post_reports WHERE id = $1 FOR UPDATE`, [reportId]);
+      if (current?.status !== "open") return false;
+
       const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
       if (action === "remove") {
         await tx(
@@ -297,7 +311,10 @@ export function createModerationRoutes({ sql }) {
         ipAddress: getClientIp(c),
         userAgent: getUserAgent(c),
       });
+      return true;
     });
+
+    if (!done) return alreadyHandled(c);
 
     return c.json({ ok: true, action, reportId, postId: report.post_id });
   });
@@ -318,7 +335,11 @@ export function createModerationRoutes({ sql }) {
     if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Report not found." }, 404);
     const report = rows[0];
 
-    await sql.transaction(async (tx) => {
+    const done = await sql.transaction(async (tx) => {
+      // Locked so a stale page or second tab cannot act on it again.
+      const [current] = await tx(`SELECT status FROM community_reports WHERE id = $1 FOR UPDATE`, [reportId]);
+      if (current?.status !== "open") return false;
+
       const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
       if (action === "remove" && report.post_id) {
         const updated = await tx(
@@ -360,7 +381,10 @@ export function createModerationRoutes({ sql }) {
         ipAddress: getClientIp(c),
         userAgent: getUserAgent(c),
       });
+      return true;
     });
+
+    if (!done) return alreadyHandled(c);
 
     return c.json({ ok: true, action, reportId });
   });
@@ -386,7 +410,11 @@ export function createModerationRoutes({ sql }) {
     if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Review report not found." }, 404);
     const report = rows[0];
 
-    await sql.transaction(async (tx) => {
+    const done = await sql.transaction(async (tx) => {
+      // Locked so a stale page or second tab cannot act on it again.
+      const [current] = await tx(`SELECT status FROM course_review_reports WHERE id = $1 FOR UPDATE`, [reportId]);
+      if (current?.status !== "open") return false;
+
       const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
       if (action === "remove") {
         await tx(
@@ -437,7 +465,10 @@ export function createModerationRoutes({ sql }) {
         ipAddress: getClientIp(c),
         userAgent: getUserAgent(c),
       });
+      return true;
     });
+
+    if (!done) return alreadyHandled(c);
 
     return c.json({ ok: true, action, reportId, reviewId: report.review_id });
   });
@@ -458,7 +489,17 @@ export function createModerationRoutes({ sql }) {
     if (!photos.length) return c.json({ error: "NOT_FOUND", message: "Photo not found." }, 404);
     const photo = photos[0];
 
-    await sql.transaction(async (tx) => {
+    const done = await sql.transaction(async (tx) => {
+      // The row lock makes a second request wait, then see the reports closed.
+      await tx(`SELECT id FROM course_photos WHERE id = $1 FOR UPDATE`, [photoId]);
+      const open = await tx(
+        `SELECT id FROM course_photo_reports WHERE photo_id = $1 AND status = 'open' LIMIT 1`,
+        [photoId],
+      );
+      const [latest] = await tx(`SELECT moderation_status FROM course_photos WHERE id = $1`, [photoId]);
+      // A photo still awaiting approval can be approved without any report.
+      if (!open.length && !(action === "approve" && latest?.moderation_status !== "approved")) return false;
+
       if (action === "remove") {
         await tx(
           `UPDATE course_photos
@@ -512,7 +553,10 @@ export function createModerationRoutes({ sql }) {
         ipAddress: getClientIp(c),
         userAgent: getUserAgent(c),
       });
+      return true;
     });
+
+    if (!done) return alreadyHandled(c);
 
     return c.json({ ok: true, action, photoId });
   });

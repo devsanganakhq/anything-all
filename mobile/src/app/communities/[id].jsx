@@ -1178,8 +1178,10 @@ export default function CommunityDetailScreen() {
   );
 
   const renderChat = () => {
+    // The detail query already lists the hosts and moderators. The full member
+    // list is only loaded on the MEMBERS tab, so it cannot drive these badges.
     const memberRoles = new Map(
-      members.map((m) => [Number(m.id), m.role || "member"]),
+      moderators.map((m) => [Number(m.id), m.role]),
     );
     const canSendChat = Boolean(chatText.trim() || chatPhotos.length > 0);
 
@@ -2328,6 +2330,8 @@ export default function CommunityDetailScreen() {
               </TouchableOpacity>
             )}
 
+            {/* Members only: a "..." button must never join a visitor. */}
+            {isMember && (
             <TouchableOpacity
               onPress={handleJoin}
               activeOpacity={0.75}
@@ -2344,6 +2348,7 @@ export default function CommunityDetailScreen() {
             >
               <MoreHorizontal color={Colors.ivory} size={18} strokeWidth={1.9} />
             </TouchableOpacity>
+            )}
           </View>
         </View>
       ) : (
@@ -2390,8 +2395,11 @@ export default function CommunityDetailScreen() {
           >
             <ChevronLeft color={Colors.ivory} size={20} strokeWidth={1.8} />
           </TouchableOpacity>
+          {isMember && (
           <TouchableOpacity
             onPress={handleJoin}
+            accessibilityRole="button"
+            accessibilityLabel="Community options"
             style={{
               width: 36,
               height: 36,
@@ -2403,6 +2411,7 @@ export default function CommunityDetailScreen() {
           >
             <MoreHorizontal color={Colors.ivory} size={18} strokeWidth={1.8} />
           </TouchableOpacity>
+          )}
         </View>
 
         {/* Community name + info on cover */}

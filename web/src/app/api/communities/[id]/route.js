@@ -2,6 +2,7 @@
  * GET /api/communities/:id  — community detail + membership status + moderators
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
 import { ensureCommunityInvitesTable } from "@/app/api/utils/ensureCommunityInvitesTable";
@@ -39,7 +40,7 @@ export async function GET(request, { params }) {
           ou.profile_photo_url AS owner_photo
         FROM communities c
         JOIN users ou ON c.created_by=ou.id
-        WHERE c.id=$1`,
+        WHERE c.id=$1 AND ${communityVisible("c")}`,
       [communityId, userId],
     );
 

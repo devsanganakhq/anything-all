@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Plus, ArrowUp, ArrowDown, Trash2, Save, Search } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
+import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 import { formatCourseLabel } from "../lib/format.js";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
@@ -8,6 +9,7 @@ import { useToast } from "../components/Toast.jsx";
 export function ListsPage() {
   const toast = useToast();
   const [lists, setLists] = useState([]);
+  const [listPage, setListPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -169,7 +171,7 @@ export function ListsPage() {
             <div className="p-6 text-xs text-hl-muted">No lists yet. Create one to get started.</div>
           ) : (
             <div className="divide-y divide-hl-border">
-              {lists.map((l) => (
+              {lists.slice((listPage - 1) * PAGE_SIZE, listPage * PAGE_SIZE).map((l) => (
                 <button
                   key={l.id}
                   type="button"
@@ -192,6 +194,9 @@ export function ListsPage() {
               ))}
             </div>
           )}
+          <div className="px-3 pb-3 empty:hidden">
+            <Pagination page={listPage} total={lists.length} onPage={setListPage} />
+          </div>
         </div>
 
         {/* Right List Detail & Order Editor */}

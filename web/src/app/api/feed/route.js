@@ -29,6 +29,14 @@ const SHARES_CLUB = `(
   OR EXISTS(SELECT 1 FROM users me WHERE me.id=$1
     AND NULLIF(LOWER(TRIM(me.home_club_name)),'') = LOWER(TRIM(${visibleHomeClub("u", "$1")})))
 )`;
+// A post about a club (any of its courses) that the viewer follows.
+const ABOUT_FOLLOWED_CLUB = `EXISTS(SELECT 1 FROM follows fw
+  JOIN courses followed ON followed.id=fw.followee_id
+  JOIN courses posted ON posted.id=fp.course_id
+  WHERE fw.follower_id=$1 AND fw.followee_type='course'
+    AND (posted.id=followed.id OR (NULLIF(TRIM(followed.club_name),'') IS NOT NULL
+      AND LOWER(posted.club_name)=LOWER(followed.club_name)
+      AND posted.country IS NOT DISTINCT FROM followed.country)))`;
 const SHARES_COMMUNITY = `EXISTS(SELECT 1 FROM community_members mine JOIN community_members theirs
   ON theirs.community_id=mine.community_id WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id)`;
 export const ACHIEVEMENT_POST_TYPES = `('achievement','milestone','list_complete','passport_complete','ranking_progress','ranking_complete')`;
@@ -37,7 +45,8 @@ export const ACHIEVEMENT_POST_TYPES = `('achievement','milestone','list_complete
  * News Feed tabs:
  *   all          own activity + friends + community co-members + public profiles
  *   friends      friends only
- *   clubs        friends / public profiles sharing a Home or Away club
+ *   clubs        friends / public profiles sharing a Home or Away club, plus
+ *                public profiles' activity on clubs you follow
  *   communities  friends / public profiles sharing a community group
  *   achievements achievements earned by friends / public profiles
  */
@@ -47,7 +56,7 @@ export function feedAudience(filter) {
     case "friends":
       return `fp.author_id<>$1 AND ${FRIEND_OF_VIEWER}`;
     case "clubs":
-      return `${others} AND ${SHARES_CLUB}`;
+      return `${others} AND (${SHARES_CLUB} OR (${PUBLIC_AUTHOR} AND ${ABOUT_FOLLOWED_CLUB}))`;
     case "communities":
       return `${others} AND ${SHARES_COMMUNITY}`;
     case "achievements":

@@ -6,10 +6,8 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
-  Modal,
-  Pressable,
 } from "react-native";
-import { Star, PenLine, CalendarDays, X } from "lucide-react-native";
+import { Star, PenLine, CalendarDays } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { Colors, Radius, Shadow } from "@/constants/theme";
@@ -18,6 +16,7 @@ import { formatDate } from "./utils";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PressableUser } from "@/components/PressableUser";
 import { useAuthStore } from "@/utils/auth/store";
+import { ReviewPhotoLightbox } from "@/components/Home/ReviewPhotos";
 
 function photosForReview(rev) {
   const raw = rev?.photos;
@@ -323,7 +322,7 @@ export function ReviewsTab({
                     style={{ flexGrow: 0, marginTop: rev.review_text ? 12 : 4 }}
                     contentContainerStyle={{ gap: 8 }}
                   >
-                    {photos.map((photo) => {
+                    {photos.map((photo, photoIndex) => {
                       const uri = photo.thumbnail_url || photo.image_url;
                       return (
                         <TouchableOpacity
@@ -331,7 +330,11 @@ export function ReviewsTab({
                           onPress={() =>
                             setLightbox({
                               uri: photo.image_url || uri,
-                              caption: photo.caption,
+                              index: photoIndex,
+                              photos: photos.map(
+                                (p) => p.image_url || p.thumbnail_url,
+                              ),
+                              captions: photos.map((p) => p.caption),
                             })
                           }
                           activeOpacity={0.85}
@@ -397,49 +400,11 @@ export function ReviewsTab({
         </TouchableOpacity>
       )}
 
-      <Modal
-        visible={!!lightbox}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLightbox(null)}
-      >
-        <Pressable
-          onPress={() => setLightbox(null)}
-          style={{
-            flex: 1,
-            backgroundColor: "rgba(0,0,0,0.92)",
-            justifyContent: "center",
-            alignItems: "center",
-            padding: 20,
-          }}
-        >
-          <TouchableOpacity
-            onPress={() => setLightbox(null)}
-            style={{ position: "absolute", top: 56, right: 20, zIndex: 2 }}
-          >
-            <X color="#fff" size={24} strokeWidth={2} />
-          </TouchableOpacity>
-          {lightbox?.uri ? (
-            <Image
-              source={{ uri: lightbox.uri }}
-              style={{ width: "100%", height: "70%" }}
-              contentFit="contain"
-            />
-          ) : null}
-          {lightbox?.caption ? (
-            <Text
-              style={{
-                color: "#fff",
-                fontSize: 13,
-                marginTop: 16,
-                textAlign: "center",
-              }}
-            >
-              {lightbox.caption}
-            </Text>
-          ) : null}
-        </Pressable>
-      </Modal>
+      <ReviewPhotoLightbox
+        lightbox={lightbox}
+        photos={lightbox?.photos || []}
+        onClose={() => setLightbox(null)}
+      />
     </>
   );
 }

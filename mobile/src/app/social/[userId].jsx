@@ -1,5 +1,6 @@
 import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { PassportSections } from "@/components/PassportSections";
+import { PassportHero } from "@/components/PassportHero";
 import { ExpandableAvatar } from "@/components/ExpandableAvatar";
 import { sharePassport } from "@/utils/sharePassport";
 import { PassportFavourites } from "@/components/PassportFavourites";
@@ -368,40 +369,45 @@ export default function GolferProfileScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
       >
+        {/* ── Same passport card as your own screen ─────────────────────── */}
+        <View style={{ paddingTop: 14, backgroundColor: Colors.ivory }}>
+          <PassportHero
+            avatar={
+              <ExpandableAvatar
+                uri={profile.avatar}
+                name={profile.name}
+                size={66}
+                borderWidth={2.25}
+                borderColor={Colors.gold}
+              />
+            }
+            name={profile.name}
+            homeClubName={homeClub?.club_name || profile.home_club}
+            profile={profile}
+            played={profile.courses_played}
+            rounds={passportCounts?.rounds_count}
+            reviews={passportCounts?.reviews_count}
+            countries={profile.countries_played}
+            listsCompleted={passportCounts?.lists_completed}
+            listsTotal={passportCounts?.lists_total}
+            badges={achievements.length}
+          />
+        </View>
+
         {/* ── Profile card ──────────────────────────────────────────────── */}
         <View
           style={{
             backgroundColor: Colors.white,
+            borderTopWidth: 1,
+            borderTopColor: Colors.border,
             borderBottomWidth: 1,
             borderBottomColor: Colors.border,
             paddingHorizontal: Spacing.screenH,
-            paddingTop: 24,
+            paddingTop: 14,
             paddingBottom: 20,
             alignItems: "center",
           }}
-        >
-          {/* Avatar */}
-          <ExpandableAvatar
-            uri={profile.avatar}
-            name={profile.name}
-            size={88}
-            borderWidth={2}
-            borderColor={Colors.border}
-            style={{ marginBottom: 12 }}
-          />
-
-          <Text
-            style={{
-              fontSize: 22,
-              fontWeight: "300",
-              fontStyle: "italic",
-              color: Colors.textPrimary,
-            }}
-          >
-            {profile.name}
-          </Text>
-
-          {profile.location && (
+        >          {profile.location && (
             <View
               style={{
                 flexDirection: "row",
@@ -603,9 +609,8 @@ export default function GolferProfileScreen() {
             </Text>
           )}
 
-          {/* Stats row */}
-          {(profile.courses_played != null ||
-            profile.follower_count != null) && (
+          {/* Stats row — courses and countries are on the card above */}
+          {profile.follower_count != null && (
             <View
               style={{
                 flexDirection: "row",
@@ -616,16 +621,6 @@ export default function GolferProfileScreen() {
                 width: "100%",
               }}
             >
-              {profile.courses_played != null && (
-                <StatPill label="COURSES" value={profile.courses_played} />
-              )}
-              {profile.countries_played != null &&
-                profile.countries_played > 0 && (
-                  <StatPill
-                    label="COUNTRIES"
-                    value={profile.countries_played}
-                  />
-                )}
               <StatPill label="FRIENDS" value={profile.friend_count ?? 0} />
               <StatPill label="FOLLOWERS" value={profile.follower_count ?? 0} />
             </View>
@@ -965,7 +960,9 @@ export default function GolferProfileScreen() {
                   {
                     key: "lists",
                     label: "Lists",
-                    count: passportCounts.lists_completed,
+                    count: passportCounts.lists_total
+                      ? `${passportCounts.lists_completed || 0}/${passportCounts.lists_total}`
+                      : passportCounts.lists_completed,
                     route: { pathname: "/lists", params: { userId: String(targetId), name: firstName } },
                   },
                   {

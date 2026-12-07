@@ -39,7 +39,7 @@ const CATEGORIES = [
   { key: "Course Recommendations", label: "Courses", emoji: "⭐" },
   { key: "Golf Photography", label: "Photography", emoji: "📸" },
   { key: "Golf Architecture", label: "Architecture", emoji: "🏗️" },
-  { key: "Club Communities", label: "Clubs", emoji: "🏌️" },
+  { key: "Club Communities", label: "Find A Game", emoji: "🏌️" },
 ];
 
 const ROLE_CONFIG = {

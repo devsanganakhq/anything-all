@@ -106,9 +106,9 @@ export function BulkUploadPage() {
             {file ? file.name : "Click to select a .csv or .xlsx file for dry-run validation"}
           </span>
           <span className="mt-1 text-xs text-hl-muted">
-            Required columns: club_name, course_name, country, latitude, longitude · Optional: city,
-            county, region, course_type, holes, par, description, website, course_image_url,
-            official_logo_url
+            Required columns: club_name, course_name, country, latitude, longitude (leave both
+            coordinates blank if unknown) · Optional: city, county, region, course_type, holes, par,
+            description, website, course_image_url, official_logo_url
           </span>
           <input
             type="file"
@@ -146,7 +146,7 @@ export function BulkUploadPage() {
                 {report.summary && (
                   <span className="font-mono text-xs text-hl-secondary">
                     Rows: {report.summary.totalRows} · Valid: {report.summary.validRows} · Errors:{" "}
-                    {report.summary.invalidRows}
+                    {report.summary.errorRows} · No map location: {report.summary.noMapLocationRows || 0}
                   </span>
                 )}
               </div>
@@ -208,7 +208,11 @@ export function BulkUploadPage() {
                         {r.formattedLabel || r.preview || "—"}
                       </td>
                       <td className="px-4 py-2.5 font-mono text-hl-secondary">
-                        {r.normalized?.latitude ?? "—"}, {r.normalized?.longitude ?? "—"}
+                        {r.noMapLocation ? (
+                          <Badge tone="gold">No map location</Badge>
+                        ) : (
+                          `${r.normalized?.latitude ?? "—"}, ${r.normalized?.longitude ?? "—"}`
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-hl-danger">
                         {r.errors?.length ? r.errors.join(" · ") : <span className="text-hl-success">OK</span>}

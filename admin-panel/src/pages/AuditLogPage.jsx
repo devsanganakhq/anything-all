@@ -4,6 +4,7 @@ import { apiRequest } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
 import { useToast } from "../components/Toast.jsx";
+import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 
 function DiffInspector({ prev, next }) {
   const [raw, setRaw] = useState(false);
@@ -62,13 +63,14 @@ export function AuditLogPage({ admin }) {
   const [role, setRole] = useState("");
   const [logs, setLogs] = useState([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState({});
   const [loading, setLoading] = useState(true);
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ limit: "60" });
+      const qs = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
       if (q.trim()) qs.set("q", q.trim());
       if (role) qs.set("role", role);
       const data = await apiRequest(`/api/audit-log?${qs.toString()}`);
@@ -79,7 +81,7 @@ export function AuditLogPage({ admin }) {
     } finally {
       setLoading(false);
     }
-  }, [q, role, toast]);
+  }, [q, role, page, toast]);
 
   useEffect(() => {
     const t = setTimeout(loadLogs, 180);
@@ -115,7 +117,10 @@ export function AuditLogPage({ admin }) {
           <input
             type="text"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search action, actor email, target ID, reason..."
             className="hl-input pl-9"
           />
@@ -129,7 +134,10 @@ export function AuditLogPage({ admin }) {
             <button
               key={f.id}
               type="button"
-              onClick={() => setRole(f.id)}
+              onClick={() => {
+                setRole(f.id);
+                setPage(1);
+              }}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 role === f.id
                   ? "bg-hl-green text-white"
@@ -205,6 +213,7 @@ export function AuditLogPage({ admin }) {
           </div>
         )}
       </div>
+      <Pagination page={page} total={total} onPage={setPage} disabled={loading} />
     </div>
   );
 }

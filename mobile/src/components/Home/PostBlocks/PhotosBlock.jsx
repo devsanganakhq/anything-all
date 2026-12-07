@@ -14,6 +14,8 @@ export function PhotosBlock({ post, onCoursePress }) {
       ? [post.primary_photo]
       : [];
   const scrollRef = useRef(null);
+  // The card is inset from the screen edges, so page by its real width.
+  const [frameWidth, setFrameWidth] = useState(SCREEN_W - 28);
 
   if (!photos.length) return null;
 
@@ -21,7 +23,10 @@ export function PhotosBlock({ post, onCoursePress }) {
 
   return (
     <>
-      <View style={{ position: "relative" }}>
+      <View
+        style={{ position: "relative" }}
+        onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)}
+      >
         {isSingle ? (
           <Image
             source={{ uri: photos[0] }}
@@ -37,7 +42,7 @@ export function PhotosBlock({ post, onCoursePress }) {
             style={{ flexGrow: 0 }}
             onMomentumScrollEnd={(e) => {
               const newIdx = Math.round(
-                e.nativeEvent.contentOffset.x / SCREEN_W,
+                e.nativeEvent.contentOffset.x / frameWidth,
               );
               setActiveIdx(newIdx);
             }}
@@ -46,7 +51,7 @@ export function PhotosBlock({ post, onCoursePress }) {
               <Image
                 key={i}
                 source={{ uri: url }}
-                style={{ width: SCREEN_W, height: CARD_PHOTO_H }}
+                style={{ width: frameWidth, height: CARD_PHOTO_H }}
                 contentFit="cover"
               />
             ))}

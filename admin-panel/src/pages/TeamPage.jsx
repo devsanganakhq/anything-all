@@ -77,7 +77,11 @@ export function TeamPage({ admin }) {
         body: { email: inviteEmail, fullName: inviteName, role: inviteRole },
       });
       setGeneratedLink(data.inviteUrl);
-      toast.push("Single-use 48-hour invite link generated.");
+      toast.push(
+        data.emailSent
+          ? "Invitation emailed. The link below also works once, for 48 hours."
+          : "No email was sent. Copy the single-use link below and send it yourself.",
+      );
       loadTeam();
     } catch (err) {
       toast.push(err.message || "Could not create invite", "error");

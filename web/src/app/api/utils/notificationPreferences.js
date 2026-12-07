@@ -7,6 +7,7 @@ export function pushCategorySQL(type) {
     WHEN ${type} IN ('follow','mention') THEN 'follows'
     WHEN ${type} IN ('review','course_review','list_review') THEN 'reviews'
     WHEN ${type} IN ('achievement','achievement_unlocked') THEN 'achievements'
+    WHEN ${type} IN ('report_missing_course_resolved','report_missing_club_resolved','report_app_issue_resolved') THEN 'reports'
     WHEN ${type} LIKE 'community_%' THEN 'community_notifications'
     ELSE NULL END`;
 }

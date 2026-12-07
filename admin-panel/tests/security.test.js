@@ -89,6 +89,8 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     return { res, status: res.status, data };
   }
 
+  const sentPushes = [];
+
   beforeAll(async () => {
     pg = new PGlite();
     sql = createPgliteAdapter(pg);
@@ -100,8 +102,20 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     await sql.exec(baseSchema);
     const migrationSql = fs.readFileSync(adminMigrationPath, "utf8");
     await sql.exec(migrationSql);
+    // The two push tables, exactly as the app server's activity migration creates them.
+    const activitySql = fs.readFileSync(
+      path.resolve(rootDir, "..", "web", "migrations", "20261017_activity.sql"),
+      "utf8",
+    );
+    for (const table of ["device_push_tokens", "push_outbox"]) {
+      await sql.exec(activitySql.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([\\s\\S]*?\\n\\);`))[0]);
+    }
 
     app = createAdminApp({
+      sendPush: async (messages) => {
+        sentPushes.push(...messages);
+        return messages.map((_, i) => ({ status: "ok", id: `ticket-${sentPushes.length}-${i}` }));
+      },
       sql,
       encryptionKeyHex,
       adminAppUrl: ORIGIN,
@@ -452,6 +466,29 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     });
     expect(goodCommit.status).toBe(201);
     expect(goodCommit.data.importedCount).toBe(2);
+
+    // Blank coordinates import without a pin; a same-named club in another town is not a duplicate.
+    const noPin = await req("/api/courses/import/validate", {
+      method: "POST",
+      cookie: editorCookie,
+      body: {
+        filename: "no-pin.csv",
+        csv: [
+          "club_name,course_name,city,country,latitude,longitude",
+          "Royal Dornoch Golf Club,Championship,Elsewhere,Scotland,,",
+          "Royal Dornoch Golf Club,Championship,Dornoch,Scotland,,",
+          "Half Pin Club,Main,Town,Scotland,56.1,",
+        ].join("\n"),
+      },
+    });
+    expect(noPin.data.rows.map((r) => r.valid)).toEqual([true, false, false]);
+    expect(noPin.data.summary.noMapLocationRows).toBe(1);
+
+    // Reports are paged and say how many there are in all.
+    const paged = await req("/api/reports?status=all&limit=1", { cookie: editorCookie });
+    expect(paged.status).toBe(200);
+    expect(paged.data).toMatchObject({ page: 1, limit: 1 });
+    expect(typeof paged.data.total).toBe("number");
   });
 
   // ── 7. LISTS, MODERATION QUEUE & CLUB CLAIMS ───────────────────────────────
@@ -494,6 +531,38 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     expect(modRemove.status).toBe(200);
     const [fpCheck] = await sql(`SELECT deleted_at FROM feed_posts WHERE id = $1`, [fp.id]);
     expect(fpCheck.deleted_at).toBeTruthy();
+
+    // A stale page cannot act on a handled report, so the log gets one entry.
+    for (const action of ["remove", "dismiss"]) {
+      const again = await req(`/api/moderation/feed-posts/${fpRep.id}/action`, {
+        method: "POST",
+        cookie: editorCookie,
+        body: { action },
+      });
+      expect(again.status).toBe(409);
+    }
+    const [{ n: logged }] = await sql(
+      `SELECT COUNT(*)::int AS n FROM admin_audit_log
+       WHERE target_type = 'feed_post' AND target_id::text = $1`,
+      [String(fp.id)],
+    );
+    expect(logged).toBe(1);
+
+    // Photo reports behave the same way.
+    const [photo] = await sql(
+      `INSERT INTO course_photos (course_id, user_id, image_url) VALUES ($1, $2, 'https://example.com/p.jpg') RETURNING id`,
+      [testCourseId, testUserId],
+    );
+    await sql(`INSERT INTO course_photo_reports (photo_id, reported_by_user_id, reason) VALUES ($1, $2, 'other')`, [photo.id, testUserId]);
+    const actOnPhoto = (action) =>
+      req(`/api/moderation/photos/${photo.id}/action`, {
+        method: "POST",
+        cookie: editorCookie,
+        body: { action },
+      });
+    expect((await actOnPhoto("dismiss")).status).toBe(200);
+    expect((await actOnPhoto("dismiss")).status).toBe(409);
+    expect((await actOnPhoto("remove")).status).toBe(409);
 
     // Club Claim approve
     const [claim] = await sql(
@@ -544,7 +613,10 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     });
     expect(noCourse.status).toBe(400);
 
-    // Resolve all 3
+    // Resolve all 3; the reporter has one phone registered
+    await sql(`INSERT INTO device_push_tokens (token, user_id) VALUES ('ExponentPushToken[reporter]', $1)`, [
+      testUserId,
+    ]);
     const res1 = await req(`/api/reports/${rCourse.id}/resolve`, {
       method: "POST",
       cookie: editorCookie,
@@ -573,6 +645,17 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     expect(res3.status).toBe(200);
     expect(res3.data.notification.message).toBe(REPORT_NOTIFICATION_TEMPLATES.app_issue.message);
     expect(res3.data.notification.cta_label).toBeNull();
+
+    // Each resolution also reaches the phone, once
+    expect([res1.data.pushSent, res2.data.pushSent, res3.data.pushSent]).toEqual([1, 1, 1]);
+    expect(sentPushes.map((p) => p.data.path)).toEqual([
+      `/course/${testCourseId}`,
+      "/profile/edit-memberships",
+      null,
+    ]);
+    expect(sentPushes[0].body).toBe(REPORT_NOTIFICATION_TEMPLATES.missing_course.message);
+    const queued = await sql(`SELECT ticket_id FROM push_outbox WHERE sent_at IS NOT NULL`);
+    expect(queued).toHaveLength(3);
   });
 
   // ── 9. PEOPLE MANAGEMENT & IMMUTABLE AUDIT LOG ENFORCEMENT ─────────────────
