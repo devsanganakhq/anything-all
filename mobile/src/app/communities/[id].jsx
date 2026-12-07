@@ -2999,7 +2999,7 @@ export default function CommunityDetailScreen() {
                         Share something with the community…
                       </Text>
                     </View>
-                    <TouchableOpacity
+                    <View
                       style={{
                         width: 38,
                         height: 38,
@@ -3010,7 +3010,7 @@ export default function CommunityDetailScreen() {
                       }}
                     >
                       <Plus color={Colors.ivory} size={17} strokeWidth={2} />
-                    </TouchableOpacity>
+                    </View>
                   </TouchableOpacity>
                 )}
               </View>

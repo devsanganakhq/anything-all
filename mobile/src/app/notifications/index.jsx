@@ -247,12 +247,12 @@ export default function NotificationsScreen() {
             n.notification_type === "feed_comment" ? "?openComments=1" : "";
           router.push(`/feed/${n.feed_post_id}${openComments}`);
         } else {
-          router.push("/(tabs)");
+          router.push("/(tabs)/home");
         }
       } else if (
         ["activity_like", "activity_comment"].includes(n.notification_type)
       ) {
-        router.push("/(tabs)");
+        router.push("/(tabs)/home");
       } else if (
         [
           "community_message",
