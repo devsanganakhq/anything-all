@@ -64,6 +64,10 @@ export default function RootLayout() {
                 name="communities/create"
                 options={{ presentation: "modal" }}
               />
+              <Stack.Screen
+                name="communities/premium"
+                options={{ presentation: "modal" }}
+              />
               <Stack.Screen name="friends/index" />
               <Stack.Screen name="friends/discover" />
               <Stack.Screen name="notifications/index" />

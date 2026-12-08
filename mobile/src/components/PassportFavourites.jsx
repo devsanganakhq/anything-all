@@ -22,7 +22,9 @@ const PODIUM_RANK_COLORS = {
   3: "#B48854",
 };
 
-export function PassportFavourites({ userId, editable = false }) {
+// `marginTop` applies only when the block is shown, so a golfer with no
+// signature courses does not get an empty gap.
+export function PassportFavourites({ userId, editable = false, marginTop = 0 }) {
   const router = useRouter(),
     qc = useQueryClient(),
     insets = useSafeAreaInsets(),
@@ -73,7 +75,9 @@ export function PassportFavourites({ userId, editable = false }) {
   if (!editable && !favourites.length) return null;
 
   return (
-    <View style={{ marginHorizontal: Spacing.screenH, marginBottom: 18 }}>
+    <View
+      style={{ marginHorizontal: Spacing.screenH, marginTop, marginBottom: 18 }}
+    >
       <View
         style={{
           flexDirection: "row",
@@ -144,6 +148,8 @@ export function PassportFavourites({ userId, editable = false }) {
                     fontWeight: "700",
                     fontStyle: "italic",
                     color: rankColor,
+                    // Android can cut off the lean of the last italic digit.
+                    paddingRight: 4,
                   }}
                 >
                   0{position}

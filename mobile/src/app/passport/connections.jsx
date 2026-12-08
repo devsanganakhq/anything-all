@@ -34,11 +34,11 @@ async function fetchConnections(userId, type) {
 }
 
 export default function PassportConnections() {
-  const { userId, name } = useLocalSearchParams();
+  const { userId, name, tab: openOn } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const openUserProfile = useOpenUserProfile();
-  const [tab, setTab] = useState("friends");
+  const [tab, setTab] = useState(openOn === "follows" ? "follows" : "friends");
   const id = String(userId || "");
 
   const friends = useQuery({

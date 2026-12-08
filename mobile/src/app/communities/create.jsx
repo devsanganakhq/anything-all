@@ -60,10 +60,20 @@ export default function CreateCommunityScreen() {
           rules: rules.filter((r) => r.trim()),
         }),
       });
-      if (!r.ok) throw new Error("Failed to create community");
+      if (!r.ok) {
+        // Only the "name already taken" reply is written for the user to read;
+        // other failures can carry technical text.
+        const body = await r.json().catch(() => null);
+        if (body?.code === "PREMIUM_REQUIRED") return { premium: true };
+        throw new Error((r.status === 409 && body?.error) || "");
+      }
       return r.json();
     },
     onSuccess: (data) => {
+      if (data.premium) {
+        router.replace("/communities/premium");
+        return;
+      }
       invalidateAfter("community");
       if (data.communityId) {
         router.replace(`/communities/${data.communityId}`);
@@ -71,8 +81,11 @@ export default function CreateCommunityScreen() {
         router.back();
       }
     },
-    onError: () =>
-      Alert.alert("Error", "Could not create community. Please try again."),
+    onError: (err) =>
+      Alert.alert(
+        "Error",
+        err?.message || "Could not create community. Please try again.",
+      ),
   });
 
   const handleCreate = () => {

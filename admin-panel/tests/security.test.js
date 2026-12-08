@@ -779,4 +779,97 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     expect((await req("/api/courses/export?q=Paging", { cookie: ownerCookie })).status).toBe(200);
     await sql("UPDATE admin_accounts SET role = 'owner' WHERE id = $1", [ownerId]);
   });
+
+  it("manages communities: list, edit, hide, remove content, and Owner-only delete", async () => {
+    await sql.exec(
+      fs.readFileSync(path.resolve(rootDir, "..", "web", "migrations", "20261207_communities_is_hidden.sql"), "utf8"),
+    );
+    // The photo columns the app server's activity migration adds.
+    for (const line of fs
+      .readFileSync(path.resolve(rootDir, "..", "web", "migrations", "20261017_activity.sql"), "utf8")
+      .match(/ALTER TABLE community_\w+ ADD COLUMN IF NOT EXISTS image_urls[^;]*;/g)) {
+      await sql.exec(line);
+    }
+    const [{ id: memberId }] = await sql(
+      `INSERT INTO users (email, first_name) VALUES ('community-tester@example.test', 'Cass') RETURNING id`,
+    );
+    const [community] = await sql(
+      `INSERT INTO communities (name, slug, description, community_type, created_by, category, cover_photo_url, member_count, post_count)
+       VALUES ('Links Lovers', 'links-lovers', 'People who love links golf.', 'public', $1, 'Golf Travel', 'https://img.test/c.jpg', 1, 1)
+       RETURNING id`,
+      [memberId],
+    );
+    await sql(`INSERT INTO communities (name, slug, description, community_type, created_by) VALUES ('Taken Name', 'taken-name', 'x', 'public', $1)`, [memberId]);
+    const id = community.id;
+    await sql(`INSERT INTO community_members (community_id, user_id, role) VALUES ($1, $2, 'admin')`, [id, memberId]);
+    const [post] = await sql(
+      `INSERT INTO community_posts (community_id, user_id, body, photo_urls) VALUES ($1, $2, 'A post', ARRAY['https://img.test/p.jpg']) RETURNING id`,
+      [id, memberId],
+    );
+    const [comment] = await sql(
+      `INSERT INTO community_post_comments (post_id, user_id, comment_text) VALUES ($1, $2, 'A comment') RETURNING id`,
+      [post.id, memberId],
+    );
+    const [message] = await sql(
+      `INSERT INTO community_chat_messages (community_id, user_id, message_text) VALUES ($1, $2, 'Hello') RETURNING id`,
+      [id, memberId],
+    );
+    // Rows that point at the community without ON DELETE CASCADE.
+    await sql(`INSERT INTO community_reports (reporter_id, community_id, post_id, reason) VALUES ($1, $2, $3, 'spam')`, [memberId, id, post.id]);
+    await sql(`INSERT INTO notifications (user_id, notification_type, message, community_id) VALUES ($1, 'community_post', 'x', $2)`, [memberId, id]);
+
+    expect((await req("/api/communities")).status).toBe(401);
+
+    const list = await req("/api/communities?q=links%20lov", { cookie: ownerCookie });
+    expect(list.status).toBe(200);
+    expect(list.data.total).toBe(1);
+    expect(list.data.communities[0]).toMatchObject({ name: "Links Lovers", member_count: 1, post_count: 1 });
+
+    const posts = await req(`/api/communities/${id}/content?type=posts`, { cookie: ownerCookie });
+    expect(posts.data.items[0].comments).toHaveLength(1);
+    const chat = await req(`/api/communities/${id}/content?type=chat`, { cookie: ownerCookie });
+    expect(chat.data.items).toHaveLength(1);
+
+    const patch = (body) => req(`/api/communities/${id}`, { method: "PATCH", cookie: ownerCookie, body });
+    expect((await patch({ name: "ab" })).status).toBe(400);
+    expect((await patch({ name: "taken name" })).status).toBe(409);
+    expect((await patch({ category: "Nonsense" })).status).toBe(400);
+    expect((await patch({ name: "Links Lovers Club", description: "New words." })).status).toBe(200);
+
+    const post_ = (p, body) => req(`/api/communities/${id}${p}`, { method: "POST", cookie: ownerCookie, body });
+    expect((await post_("/visibility", { hidden: true })).status).toBe(200);
+    expect((await req("/api/communities?filter=hidden", { cookie: ownerCookie })).data.total).toBe(1);
+    expect((await post_("/visibility", {})).status).toBe(400);
+    expect((await post_("/cover/remove")).status).toBe(200);
+
+    expect((await post_(`/comments/${comment.id}/remove`)).status).toBe(200);
+    expect((await post_(`/chat/${message.id}/remove`)).status).toBe(200);
+    expect((await post_(`/chat/${message.id}/remove`)).status).toBe(404);
+    expect((await post_(`/posts/${post.id}/remove`)).status).toBe(200);
+    expect((await req(`/api/communities/${id}/content?type=posts`, { cookie: ownerCookie })).data.total).toBe(0);
+    const [report] = await sql(`SELECT status FROM community_reports WHERE post_id = $1`, [post.id]);
+    expect(report.status).toBe("resolved_removed");
+
+    const del = (body) => req(`/api/communities/${id}`, { method: "DELETE", cookie: ownerCookie, body });
+    await sql("UPDATE admin_accounts SET role = 'editor' WHERE id = $1", [ownerId]);
+    expect((await del({ confirmName: "Links Lovers Club" })).status).toBe(403);
+    await sql("UPDATE admin_accounts SET role = 'owner' WHERE id = $1", [ownerId]);
+    expect((await del({ confirmName: "wrong" })).status).toBe(400);
+    expect((await del({ confirmName: "Links Lovers Club", reason: "test" })).status).toBe(200);
+    expect(await sql(`SELECT id FROM communities WHERE id = $1`, [id])).toHaveLength(0);
+    expect(await sql(`SELECT id FROM community_members WHERE community_id = $1`, [id])).toHaveLength(0);
+
+    const actions = (await sql(`SELECT action FROM admin_audit_log WHERE action LIKE 'community_%'`)).map((r) => r.action);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        "community_updated",
+        "community_hidden",
+        "community_cover_removed",
+        "community_comment_removed",
+        "community_message_removed",
+        "community_post_removed",
+        "community_deleted",
+      ]),
+    );
+  });
 });

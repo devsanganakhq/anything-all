@@ -6,6 +6,7 @@ import React from "react";
 import { View, Text } from "react-native";
 import { Colors, Spacing, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/theme";
 import { HomeClubIcon } from "@/components/ClubIcons";
+import { HLWatermark } from "@/components/HLWatermark";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 
 function passportLevel(playedCount) {
@@ -73,22 +74,8 @@ export function PassportHero({
           position: "relative",
         }}
       >
-        {/* Subtle embossed HL crest watermark */}
-        <Text
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            right: 12,
-            top: -2,
-            fontSize: 54,
-            fontWeight: "700",
-            fontStyle: "italic",
-            color: "rgba(201, 168, 76, 0.08)",
-            letterSpacing: -2,
-          }}
-        >
-          HL
-        </Text>
+        {/* Subtle HL monogram watermark */}
+        <HLWatermark width={130} top={6} right={6} />
 
         {/* Member identity row */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>

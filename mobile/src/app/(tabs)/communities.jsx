@@ -486,7 +486,15 @@ export default function CommunitiesScreen() {
             Communities
           </Text>
           <TouchableOpacity
-            onPress={() => router.push("/communities/create")}
+            // The server enforces this too; here it just saves filling in a
+            // form that would be refused.
+            onPress={() =>
+              router.push(
+                data?.can_create === false
+                  ? "/communities/premium"
+                  : "/communities/create",
+              )
+            }
             style={{
               width: 36,
               height: 36,

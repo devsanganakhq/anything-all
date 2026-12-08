@@ -4,6 +4,7 @@
  */
 import sql from "@/app/api/utils/sql";
 import { communityVisible } from "@/app/api/utils/communityVisible";
+import { canCreateCommunities } from "@/app/api/utils/canCreateCommunities";
 import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
 
@@ -84,7 +85,9 @@ export async function GET(request) {
       );
     }
 
-    return Response.json({ communities });
+    // Tells the app whether to open the create form or the premium message.
+    const can_create = await canCreateCommunities(userId);
+    return Response.json({ communities, can_create });
   } catch (error) {
     console.error("Communities list error:", error);
     return Response.json({ error: error.message }, { status: 500 });

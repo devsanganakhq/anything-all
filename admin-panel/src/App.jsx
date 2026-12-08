@@ -14,6 +14,7 @@ import { ListsPage } from "./pages/ListsPage.jsx";
 import { ModerationPage } from "./pages/ModerationPage.jsx";
 import { PeoplePage } from "./pages/PeoplePage.jsx";
 import { ClaimsPage } from "./pages/ClaimsPage.jsx";
+import { CommunitiesPage } from "./pages/CommunitiesPage.jsx";
 import { TeamPage } from "./pages/TeamPage.jsx";
 import { AuditLogPage } from "./pages/AuditLogPage.jsx";
 
@@ -152,6 +153,15 @@ export default function App() {
           element={
             <Protected>
               <ListsPage />
+            </Protected>
+          }
+        />
+
+        <Route
+          path="/communities"
+          element={
+            <Protected>
+              <CommunitiesPage admin={auth.admin} />
             </Protected>
           }
         />

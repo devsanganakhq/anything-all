@@ -770,7 +770,7 @@ export default function ProfileScreen() {
               marginTop: 6,
             }}
           >
-            Crafted with 💚@
+            Crafted by{" "}
             <Text
               style={{ fontWeight: "700", color: Colors.textPrimary }}
               onPress={() => Linking.openURL("https://www.sanganakhq.com/")}

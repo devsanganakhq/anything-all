@@ -337,8 +337,10 @@ function PassportRow({ kind, item, isOwn, last }) {
           // #24 — strict 4-line format for Recently Played, both on the
           // current user's passport and on other golfers' passports.
           <View>
-            <MetaLine label="Course" value={title} />
-            <MetaLine label="Club" value={subtitle || title} />
+            {/* The title is the club's name; the subtitle, when there is
+                one, is the course. */}
+            <MetaLine label="Course" value={subtitle || title} />
+            <MetaLine label="Club" value={item.club_name?.trim() || null} />
             <MetaLine
               label="Location"
               value={item.city || item.county || null}

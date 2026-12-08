@@ -75,6 +75,11 @@ export default function GolferProfileScreen() {
   const recentCourses = data?.recentCourses ?? [];
   const passportCounts = data?.passportCounts ?? null;
   const firstName = (profile?.name || "Golfer").split(" ")[0];
+  const openConnections = (tab) =>
+    router.push({
+      pathname: "/passport/connections",
+      params: { userId: String(targetId), name: firstName, tab },
+    });
   const mutualFriends = data?.mutualFriends ?? [];
   const clubMemberships = data?.clubMemberships ?? [];
   const homeClub = clubMemberships.find((m) => m.membership_type === "home");
@@ -614,15 +619,31 @@ export default function GolferProfileScreen() {
             <View
               style={{
                 flexDirection: "row",
-                marginTop: 18,
-                borderTopWidth: 1,
-                borderTopColor: Colors.divider,
-                paddingTop: 16,
                 width: "100%",
+                // The divider only makes sense when something sits above it.
+                ...((profile.location ||
+                  profile.handicap != null ||
+                  homeClub ||
+                  additionals.length > 0 ||
+                  profile.home_club ||
+                  profile.bio) && {
+                  marginTop: 18,
+                  borderTopWidth: 1,
+                  borderTopColor: Colors.divider,
+                  paddingTop: 16,
+                }),
               }}
             >
-              <StatPill label="FRIENDS" value={profile.friend_count ?? 0} />
-              <StatPill label="FOLLOWERS" value={profile.follower_count ?? 0} />
+              <StatPill
+                label="FRIENDS"
+                value={profile.friend_count ?? 0}
+                onPress={() => openConnections("friends")}
+              />
+              <StatPill
+                label="FOLLOWERS"
+                value={profile.follower_count ?? 0}
+                onPress={() => openConnections("follows")}
+              />
             </View>
           )}
 
@@ -937,7 +958,7 @@ export default function GolferProfileScreen() {
           </View>
         )}
 
-        <PassportFavourites userId={targetId} />
+        <PassportFavourites userId={targetId} marginTop={22} />
 
         {/* ── Passport categories — same layout as your own (#2/#6/#20/#27) ── */}
         {passportCounts && (
@@ -1123,9 +1144,14 @@ function ProfileHeader({ onBack, onMenu, onShare }) {
   );
 }
 
-function StatPill({ label, value }) {
+function StatPill({ label, value, onPress }) {
   return (
-    <View style={{ flex: 1, alignItems: "center" }}>
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${value} ${label.toLowerCase()}`}
+      style={{ flex: 1, alignItems: "center" }}
+    >
       <Text
         style={{ fontSize: 20, fontWeight: "700", color: Colors.textPrimary }}
       >
@@ -1146,7 +1172,7 @@ function StatPill({ label, value }) {
       >
         {label}
       </Text>
-    </View>
+    </TouchableOpacity>
   );
 }
 

@@ -4,6 +4,10 @@
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import {
+  canCreateCommunities,
+  PREMIUM_MESSAGE,
+} from "@/app/api/utils/canCreateCommunities";
 
 export async function POST(request) {
   let userId;
@@ -30,6 +34,13 @@ export async function POST(request) {
   }
 
   try {
+    if (!(await canCreateCommunities(userId))) {
+      return Response.json(
+        { error: PREMIUM_MESSAGE, code: "PREMIUM_REQUIRED" },
+        { status: 403 },
+      );
+    }
+
     // Check slug uniqueness
     const existing = await sql(`SELECT id FROM communities WHERE slug=$1`, [
       slug,

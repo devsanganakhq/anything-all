@@ -10,6 +10,7 @@ import { createModerationRoutes } from "./routes/moderation.js";
 import { createReportsRoutes } from "./routes/reports.js";
 import { createPeopleRoutes } from "./routes/people.js";
 import { createClaimsRoutes } from "./routes/claims.js";
+import { createCommunitiesRoutes } from "./routes/communities.js";
 
 /**
  * Factory for the Standalone Heathland Links Admin Panel Hono application.
@@ -71,6 +72,7 @@ export function createAdminApp({
   app.route("/api/users", createPeopleRoutes({ sql, mailer }));
   app.route("/api/club-claims", createClaimsRoutes({ sql }));
   app.route("/api/audit-log", createAuditRoutes({ sql }));
+  app.route("/api/communities", createCommunitiesRoutes({ sql }));
 
   app.notFound((c) => {
     if (c.req.path.startsWith("/api/")) {

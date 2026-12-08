@@ -5,6 +5,7 @@ import {
   ShieldAlert,
   Award,
   Flag,
+  MessagesSquare,
   Upload,
   ListOrdered,
   Users,
@@ -68,6 +69,7 @@ export function Shell({ admin, onLogout, children, countsVersion = 0 }) {
         { to: "/courses", label: "Courses & Clubs", icon: Flag },
         { to: "/bulk-upload", label: "Bulk Upload", icon: Upload },
         { to: "/lists", label: "Lists & Rankings", icon: ListOrdered },
+        { to: "/communities", label: "Communities", icon: MessagesSquare },
       ],
     },
     {
