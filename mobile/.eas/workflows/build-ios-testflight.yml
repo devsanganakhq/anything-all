@@ -1,0 +1,11 @@
+name: Build iOS client-testflight
+
+# Manual run only: builds the iPhone TestFlight build from the GitHub commit.
+jobs:
+  build_ios_testflight:
+    name: Build iOS client-testflight
+    type: build
+    environment: preview
+    params:
+      platform: ios
+      profile: client-testflight
