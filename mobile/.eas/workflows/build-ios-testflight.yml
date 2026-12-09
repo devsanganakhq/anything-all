@@ -1,11 +1,6 @@
 name: Build iOS client-testflight
 
-# Builds the iPhone TestFlight build from the pushed commit on the dev branch.
-# Remove the `on:` block after the build starts, or every push will start an iOS build.
-on:
-  push:
-    branches: ['dev/heathland-20-requirements-20261110']
-
+# Manual run only. Paused on push: the Expo Free plan's iOS builds are used up until the monthly reset.
 jobs:
   build_ios_testflight:
     name: Build iOS client-testflight
