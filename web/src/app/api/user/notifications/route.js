@@ -5,6 +5,7 @@
  */
 import { notificationTarget } from "@/app/api/utils/notificationTarget";
 import { feedVisibility } from "@/app/api/utils/feedVisibility";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
@@ -85,6 +86,7 @@ export async function GET(request) {
         LEFT JOIN activity_feed af ON af.id=n.activity_id
         LEFT JOIN achievements a ON a.id=af.achievement_id
         WHERE n.user_id = $1
+          AND (n.community_id IS NULL OR (c.id IS NOT NULL AND ${communityVisible("c")}))
           AND (n.from_user_id IS NULL OR NOT EXISTS(SELECT 1 FROM friendships b
             WHERE b.status='blocked' AND ((b.user_id=$1 AND b.friend_id=n.from_user_id)
               OR (b.friend_id=$1 AND b.user_id=n.from_user_id))))
@@ -97,7 +99,7 @@ export async function GET(request) {
                   ((f.user_id=$1 AND f.friend_id=af.user_id) OR (f.friend_id=$1 AND f.user_id=af.user_id))))))
           AND (n.community_post_id IS NULL OR EXISTS(SELECT 1 FROM community_posts cp
             JOIN communities community ON community.id=cp.community_id
-            WHERE cp.id=n.community_post_id AND NOT cp.is_deleted AND
+            WHERE cp.id=n.community_post_id AND NOT cp.is_deleted AND ${communityVisible("community")} AND
               (community.community_type<>'private' OR EXISTS(SELECT 1 FROM community_members m
                 WHERE m.community_id=community.id AND m.user_id=$1))))
         ORDER BY n.created_at DESC

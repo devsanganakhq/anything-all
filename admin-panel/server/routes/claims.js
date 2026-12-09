@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
 
 function extractDomain(emailOrUrl) {
   const s = String(emailOrUrl || "").trim().toLowerCase();
@@ -22,8 +23,8 @@ export function createClaimsRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
 
-  // GET /api/club-claims?status=pending|approved|rejected|all
-  app.get("/", async (c) => {
+  // The filter the list and its CSV export share.
+  const claimFilter = (c) => {
     const status = String(c.req.query("status") || "pending").toLowerCase();
 
     const where = [];
@@ -35,7 +36,40 @@ export function createClaimsRoutes({ sql }) {
       where.push(`cc.status = $1`);
     }
 
-    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    return { whereSql: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
+  };
+
+  // GET /api/club-claims/export — every claim matching the current filter.
+  app.get("/export", async (c) => {
+    const { whereSql, params } = claimFilter(c);
+    const rows = await sql(
+      `SELECT cc.id, cc.status, cc.contact_name, cc.contact_email, c.club_name, c.name AS course_name,
+              c.city, c.country, cc.created_at, cc.reviewed_at, ra.email AS reviewed_by
+       FROM club_claims cc
+       JOIN courses c ON c.id = cc.course_id
+       LEFT JOIN admin_accounts ra ON ra.id = cc.reviewed_by_admin_id
+       ${whereSql}
+       ORDER BY cc.created_at DESC, cc.id DESC`,
+      params,
+    );
+    await writeAuditLog(sql, {
+      admin: c.get("admin"),
+      action: "club_claims_exported",
+      targetType: "club_claim",
+      newValue: { exported_rows: rows.length },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return csvDownload(
+      c,
+      "heathland-club-claims",
+      toCsv(["id", "status", "contact_name", "contact_email", "club_name", "course_name", "city", "country", "created_at", "reviewed_at", "reviewed_by"], rows),
+    );
+  });
+
+  // GET /api/club-claims?status=pending|approved|rejected|all
+  app.get("/", async (c) => {
+    const { whereSql, params } = claimFilter(c);
     const page = Math.max(1, Number(c.req.query("page") || 1) || 1);
     const limit = Math.min(50, Math.max(1, Number(c.req.query("limit") || 50) || 50));
     const [{ total }] = await sql(

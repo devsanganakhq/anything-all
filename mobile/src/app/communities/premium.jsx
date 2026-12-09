@@ -138,7 +138,7 @@ export default function PremiumScreen() {
                 marginTop: 8,
               }}
             >
-              Premium feature coming soon
+              Coming soon with Heathland Links Premium
             </Text>
           </View>
 

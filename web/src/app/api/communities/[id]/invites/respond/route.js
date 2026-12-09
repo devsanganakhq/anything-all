@@ -3,6 +3,7 @@
  * Body: { inviteId, action: "accept" | "decline" }
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 import { addCommunityMember } from "@/app/api/utils/addCommunityMember";
@@ -29,7 +30,8 @@ export async function POST(request, { params }) {
       `SELECT ci.*, c.name AS community_name
        FROM community_invites ci
        JOIN communities c ON c.id = ci.community_id
-       WHERE ci.id = $1 AND ci.community_id = $2 AND ci.status = 'pending'`,
+       WHERE ci.id = $1 AND ci.community_id = $2 AND ci.status = 'pending'
+         AND ${communityVisible("c")}`,
       [inviteId, communityId],
     );
     if (!inviteRows.length) {

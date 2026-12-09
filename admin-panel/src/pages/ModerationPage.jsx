@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Trash2, CheckCircle, Search, MessageSquare, Star, Image as ImageIcon } from "lucide-react";
+import { Trash2, CheckCircle, Search, MessageSquare, Star, Image as ImageIcon, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatRelativeDate } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
@@ -85,12 +85,17 @@ export function ModerationPage({ onCountsChanged }) {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">Moderation Queue</h1>
-        <p className="mt-1 text-sm text-hl-secondary">
-          Review reported posts, course reviews, and course photos. Every removal or dismissal is
-          permanently recorded in the Audit Log.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <div>
+          <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">Moderation Queue</h1>
+          <p className="mt-1 text-sm text-hl-secondary">
+            Review reported posts, course reviews, and course photos. Every removal or dismissal is
+            permanently recorded in the Audit Log.
+          </p>
+        </div>
+        <a href={`/api/moderation/export?${new URLSearchParams({ status, type, ...(q.trim() ? { q: q.trim() } : {}) })}`} className="hl-btn-secondary text-xs" download>
+          <Download className="h-3.5 w-3.5" /> Export CSV
+        </a>
       </div>
 
       <div className="hl-card p-4 mb-5 flex flex-wrap items-center justify-between gap-3">

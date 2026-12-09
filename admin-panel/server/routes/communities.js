@@ -194,6 +194,61 @@ export function createCommunitiesRoutes({ sql }) {
     return c.json({ ok: true });
   });
 
+  // POST /api/communities/hide-except  { keepIds: [..] }  (Owner only)
+  // Shows the selected communities and hides every other one, in one step.
+  app.post("/hide-except", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const keepIds = [...new Set((Array.isArray(body.keepIds) ? body.keepIds : []).map(Number))];
+    if (!keepIds.length || keepIds.some((id) => !Number.isInteger(id) || id < 1)) {
+      return c.json(
+        { error: "INVALID_REQUEST", message: "Select at least one community to keep." },
+        400,
+      );
+    }
+    const found = await sql(`SELECT id FROM communities WHERE id = ANY($1::int[])`, [keepIds]);
+    if (found.length !== keepIds.length) {
+      return c.json({ error: "NOT_FOUND", message: "One of the selected communities no longer exists." }, 404);
+    }
+
+    const result = await sql.transaction(async (tx) => {
+      const toHide = await tx(
+        `UPDATE communities SET is_hidden = true
+         WHERE is_hidden = false AND NOT (id = ANY($1::int[]))
+         RETURNING id, name`,
+        [keepIds],
+      );
+      const toShow = await tx(
+        `UPDATE communities SET is_hidden = false
+         WHERE is_hidden = true AND id = ANY($1::int[])
+         RETURNING id, name`,
+        [keepIds],
+      );
+      for (const row of toHide) {
+        await audit(tx, c, {
+          action: "community_hidden",
+          targetType: "community",
+          targetId: row.id,
+          note: `${row.name} (bulk: hide all except selected)`,
+        });
+      }
+      for (const row of toShow) {
+        await audit(tx, c, {
+          action: "community_unhidden",
+          targetType: "community",
+          targetId: row.id,
+          note: `${row.name} (bulk: hide all except selected)`,
+        });
+      }
+      await audit(tx, c, {
+        action: "communities_bulk_hidden",
+        targetType: "community",
+        newValue: { kept: keepIds, hidden_count: toHide.length, shown_count: toShow.length },
+      });
+      return { hidden: toHide.length, shown: toShow.length };
+    });
+    return c.json({ ok: true, ...result, kept: keepIds.length });
+  });
+
   // POST /api/communities/:id/visibility  { hidden }
   app.post("/:id/visibility", async (c) => {
     const community = await findCommunity(sql, toId(c.req.param("id")));

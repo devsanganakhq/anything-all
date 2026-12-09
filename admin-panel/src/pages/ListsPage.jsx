@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, ArrowUp, ArrowDown, Trash2, Save, Search } from "lucide-react";
+import { Plus, ArrowUp, ArrowDown, Trash2, Save, Search, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 import { formatCourseLabel } from "../lib/format.js";
@@ -154,9 +154,14 @@ export function ListsPage() {
             Create curated lists, edit list descriptions, assign courses, and manage exact ranking order.
           </p>
         </div>
-        <button type="button" onClick={() => setNewModal(true)} className="hl-btn-primary">
-          <Plus className="h-4 w-4" /> New List
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href={"/api/lists/export"} className="hl-btn-secondary text-xs" download>
+          <Download className="h-3.5 w-3.5" /> Export CSV
+        </a>
+          <button type="button" onClick={() => setNewModal(true)} className="hl-btn-primary">
+            <Plus className="h-4 w-4" /> New List
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

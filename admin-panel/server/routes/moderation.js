@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
 
 /**
  * Unified Moderation Queue (/api/moderation/*)
@@ -11,8 +12,8 @@ export function createModerationRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
 
-  // GET /api/moderation?status=open|resolved|all&type=all|post|review|photo&q=
-  app.get("/", async (c) => {
+  // The queue the list and its CSV export share.
+  const loadQueue = async (c) => {
     const status = String(c.req.query("status") || "open").toLowerCase();
     const type = String(c.req.query("type") || "all").toLowerCase();
     const q = String(c.req.query("q") || "").trim().toLowerCase();
@@ -241,6 +242,33 @@ export function createModerationRoutes({ sql }) {
         )
       : items;
 
+    return filtered;
+  };
+
+  // GET /api/moderation/export — every queue item matching the current filter.
+  app.get("/export", async (c) => {
+    const rows = await loadQueue(c);
+    await writeAuditLog(sql, {
+      admin: c.get("admin"),
+      action: "moderation_exported",
+      targetType: "moderation",
+      newValue: { exported_rows: rows.length },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return csvDownload(
+      c,
+      "heathland-moderation",
+      toCsv(
+        ["kind", "status", "reason", "details", "content_text", "author_name", "author_email", "reporter_name", "course_label", "created_at", "reviewed_at", "resolution_note", "content_removed"],
+        rows,
+      ),
+    );
+  });
+
+  // GET /api/moderation?status=open|resolved|all&type=all|post|review|photo&q=
+  app.get("/", async (c) => {
+    const filtered = await loadQueue(c);
     const page = Math.max(1, parseInt(c.req.query("page") || "1", 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(c.req.query("limit") || "50", 10) || 50));
     return c.json({

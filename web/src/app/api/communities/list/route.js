@@ -87,7 +87,17 @@ export async function GET(request) {
 
     // Tells the app whether to open the create form or the premium message.
     const can_create = await canCreateCommunities(userId);
-    return Response.json({ communities, can_create });
+    // Chips on the Communities screen: only categories that still have a visible community.
+    const categoryRows = await sql(
+      `SELECT DISTINCT c.category FROM communities c
+        WHERE ${communityVisible("c")} AND NULLIF(TRIM(c.category), '') IS NOT NULL
+        ORDER BY c.category`,
+    );
+    return Response.json({
+      communities,
+      can_create,
+      categories: categoryRows.map((r) => r.category),
+    });
   } catch (error) {
     console.error("Communities list error:", error);
     return Response.json({ error: error.message }, { status: 500 });

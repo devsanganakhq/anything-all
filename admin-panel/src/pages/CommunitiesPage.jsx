@@ -38,6 +38,17 @@ export function CommunitiesPage({ admin }) {
   const [confirmName, setConfirmName] = useState("");
   const [reason, setReason] = useState("");
   const [open, setOpen] = useState(null);
+  // Owner only: communities ticked to keep, across pages.
+  const [selected, setSelected] = useState(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  const toggleSelected = (id) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const load = useCallback(async () => {
     const request = ++latest.current;
@@ -111,6 +122,26 @@ export function CommunitiesPage({ admin }) {
     if (ok) setEditing((e) => ({ ...e, cover_photo_url: null }));
   };
 
+  const confirmBulkHide = async () => {
+    setSubmitting(true);
+    try {
+      const result = await apiRequest("/api/communities/hide-except", {
+        method: "POST",
+        body: { keepIds: [...selected] },
+      });
+      toast.push(
+        `${result.hidden} hidden, ${result.shown} made visible, ${result.kept} kept visible.`,
+      );
+      setSelected(new Set());
+      setBulkOpen(false);
+      await load();
+    } catch (err) {
+      toast.push(err.message || "Action failed", "error");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const confirmDelete = async () => {
     const ok = await run(
       `/api/communities/${deleting.id}`,
@@ -165,6 +196,33 @@ export function CommunitiesPage({ admin }) {
         </div>
       </div>
 
+      {isOwner && (
+        <div className="hl-card p-3 mb-5 flex flex-wrap items-center justify-between gap-3 text-xs text-hl-secondary">
+          <span>
+            Tick the communities to keep, then hide all the others in one step.{" "}
+            <strong className="text-hl-ink">{selected.size} selected</strong>
+          </span>
+          <span className="flex items-center gap-2">
+            <button
+              type="button"
+              className="hl-btn-ghost text-xs"
+              disabled={!selected.size}
+              onClick={() => setSelected(new Set())}
+            >
+              Clear selection
+            </button>
+            <button
+              type="button"
+              className="hl-btn-danger text-xs"
+              disabled={!selected.size}
+              onClick={() => setBulkOpen(true)}
+            >
+              <EyeOff className="h-3.5 w-3.5" /> Hide all except selected
+            </button>
+          </span>
+        </div>
+      )}
+
       <div className="hl-card overflow-x-auto">
         {loading ? (
           <div className="p-10 text-center text-sm text-hl-secondary">Loading communities...</div>
@@ -174,6 +232,22 @@ export function CommunitiesPage({ admin }) {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-hl-border bg-hl-ivory/70 text-[11px] uppercase tracking-wider text-hl-secondary">
               <tr>
+                {isOwner && (
+                  <th className="pl-5 py-3 font-semibold w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Keep every community on this page"
+                      checked={rows.length > 0 && rows.every((r) => selected.has(r.id))}
+                      onChange={(e) =>
+                        setSelected((prev) => {
+                          const next = new Set(prev);
+                          rows.forEach((r) => (e.target.checked ? next.add(r.id) : next.delete(r.id)));
+                          return next;
+                        })
+                      }
+                    />
+                  </th>
+                )}
                 <th className="px-5 py-3 font-semibold">Community</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Members / Posts</th>
@@ -184,6 +258,16 @@ export function CommunitiesPage({ admin }) {
             <tbody className="divide-y divide-hl-border">
               {rows.map((row) => (
                 <tr key={row.id} className="hover:bg-hl-ivory/40">
+                  {isOwner && (
+                    <td className="pl-5 py-3.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`Keep ${row.name}`}
+                        checked={selected.has(row.id)}
+                        onChange={() => toggleSelected(row.id)}
+                      />
+                    </td>
+                  )}
                   <td className="px-5 py-3.5">
                     <div className="font-medium text-hl-ink">{row.name}</div>
                     <div className="text-xs text-hl-muted">
@@ -321,6 +405,29 @@ export function CommunitiesPage({ admin }) {
             )}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={bulkOpen}
+        onClose={() => !submitting && setBulkOpen(false)}
+        title="Hide all except selected"
+        footer={
+          <>
+            <button type="button" className="hl-btn-secondary" disabled={submitting} onClick={() => setBulkOpen(false)}>
+              Cancel
+            </button>
+            <button type="button" className="hl-btn-danger" disabled={submitting} onClick={confirmBulkHide}>
+              <EyeOff className="h-4 w-4" /> {submitting ? "Hiding..." : "Hide the others"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-hl-secondary">
+          The <strong className="text-hl-ink">{selected.size}</strong> selected{" "}
+          {selected.size === 1 ? "community stays" : "communities stay"} visible in the app. Every other
+          community is hidden from the app: its members, posts and chat are kept, and you can show it again
+          with Unhide. Each change is recorded in the Audit Log.
+        </p>
       </Modal>
 
       <Modal

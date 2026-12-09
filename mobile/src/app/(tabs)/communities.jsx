@@ -28,6 +28,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { communityCategoryLabel } from "@/utils/communityCategory";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const CATEGORIES = [
@@ -112,6 +113,22 @@ export default function CommunitiesScreen() {
   });
 
   const communities = data?.communities ?? [];
+
+  // Chips for categories that still have a visible community. The list is kept
+  // between tabs and refreshes so the chips don't jump while loading; an older
+  // server that doesn't send it shows them all.
+  const [visibleCategories, setVisibleCategories] = useState(null);
+  useEffect(() => {
+    if (Array.isArray(data?.categories)) setVisibleCategories(data.categories);
+  }, [data?.categories]);
+  const chips = visibleCategories
+    ? CATEGORIES.filter((c) => c.key === "" || visibleCategories.includes(c.key))
+    : CATEGORIES;
+  useEffect(() => {
+    // A filter whose category was just hidden would otherwise show nothing.
+    if (category && visibleCategories && !visibleCategories.includes(category))
+      patchFilters(tab, { category: "" });
+  }, [category, visibleCategories, tab, patchFilters]);
 
   const joinMutation = useMutation({
     mutationFn: async ({ communityId, communityType }) => {
@@ -226,7 +243,7 @@ export default function CommunitiesScreen() {
                       marginTop: 2,
                     }}
                   >
-                    {c.category.toUpperCase()}
+                    {communityCategoryLabel(c.category).toUpperCase()}
                   </Text>
                 )}
               </View>
@@ -588,7 +605,7 @@ export default function CommunitiesScreen() {
             gap: 6,
           }}
         >
-          {CATEGORIES.map((cat) => {
+          {chips.map((cat) => {
             const active = category === cat.key;
             return (
               <TouchableOpacity

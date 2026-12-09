@@ -107,7 +107,7 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
       path.resolve(rootDir, "..", "web", "migrations", "20261017_activity.sql"),
       "utf8",
     );
-    for (const table of ["device_push_tokens", "push_outbox"]) {
+    for (const table of ["device_push_tokens", "push_outbox", "course_rounds"]) {
       await sql.exec(activitySql.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([\\s\\S]*?\\n\\);`))[0]);
     }
 
@@ -761,7 +761,7 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     const members = await req("/api/users/export", { cookie: ownerCookie });
     expect(members.status).toBe(200);
     const header = members.data.split(/\r\n/)[0].replace("\uFEFF", "");
-    expect(header).toBe("id,first_name,last_name,email,status,email_verified,location,home_club,joined_at");
+    expect(header).toBe("id,first_name,last_name,email,status,email_verified,profile,location,home_club,courses_played,rounds,reviews,joined_at");
     expect(members.data).toContain("paging55@example.test");
     expect(members.data).toContain(`"'=HYPERLINK(""x"")"`);
 
@@ -871,5 +871,43 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
         "community_deleted",
       ]),
     );
+  });
+
+  it("bulk hide: Owner only, keeps the selected, hides the rest, and logs each change", async () => {
+    const mk = async (name) => (await sql(`INSERT INTO communities (name, slug, description, community_type, created_by, category) VALUES ($1, $2, 'x', 'public', (SELECT id FROM users LIMIT 1), 'Golf Travel') RETURNING id`, [name, name.toLowerCase().replace(/ /g, "-")]))[0].id;
+    const keep = await mk("Bulk Keep");
+    const other = await mk("Bulk Other");
+    await sql("UPDATE communities SET is_hidden = true WHERE id = $1", [keep]);
+    const post_ = (cookie, body) => req("/api/communities/hide-except", { method: "POST", cookie, body });
+    expect((await post_("", { keepIds: [keep] })).status).toBe(401);
+    expect((await post_(ownerCookie, { keepIds: [] })).status).toBe(400);
+    expect((await post_(ownerCookie, { keepIds: [999999] })).status).toBe(404);
+    await sql("UPDATE admin_accounts SET role = 'editor' WHERE id = $1", [ownerId]);
+    expect((await post_(ownerCookie, { keepIds: [keep] })).status).toBe(403);
+    await sql("UPDATE admin_accounts SET role = 'owner' WHERE id = $1", [ownerId]);
+    const done = await post_(ownerCookie, { keepIds: [keep] });
+    expect(done.status).toBe(200);
+    expect(done.data.kept).toBe(1);
+    expect((await sql("SELECT is_hidden FROM communities WHERE id = $1", [keep]))[0].is_hidden).toBe(false);
+    expect((await sql("SELECT is_hidden FROM communities WHERE id = $1", [other]))[0].is_hidden).toBe(true);
+    expect((await sql("SELECT COUNT(*)::int AS n FROM communities WHERE is_hidden = false"))[0].n).toBe(1);
+    const log = await sql("SELECT action, target_id FROM admin_audit_log WHERE action IN ('community_hidden', 'community_unhidden', 'communities_bulk_hidden') AND (target_id IN ($1, $2) OR target_id IS NULL) ORDER BY id DESC LIMIT 10", [String(keep), String(other)]);
+    const actions = log.map((r) => r.action);
+    expect(actions).toContain("communities_bulk_hidden");
+    expect(actions).toContain("community_unhidden");
+    expect(log.filter((r) => r.action === "community_hidden" && r.target_id === String(other))).toHaveLength(1);
+  });
+
+  it("exports Reports, Moderation, Club Claims and Lists as CSV and logs each export", async () => {
+    const files = { "/api/reports/export?status=all": "heathland-reports", "/api/moderation/export?status=all": "heathland-moderation", "/api/club-claims/export?status=all": "heathland-club-claims", "/api/lists/export": "heathland-lists" };
+    for (const [path, name] of Object.entries(files)) {
+      expect((await req(path)).status).toBe(401);
+      const ok = await req(path, { cookie: ownerCookie });
+      expect(ok.status).toBe(200);
+      expect(ok.res.headers.get("content-type")).toContain("text/csv");
+      expect(ok.res.headers.get("content-disposition")).toContain(name);
+    }
+    const log = (await sql("SELECT action FROM admin_audit_log WHERE action IN ('reports_exported', 'moderation_exported', 'club_claims_exported', 'lists_exported')")).map((r) => r.action);
+    expect(new Set(log)).toEqual(new Set(["reports_exported", "moderation_exported", "club_claims_exported", "lists_exported"]));
   });
 });

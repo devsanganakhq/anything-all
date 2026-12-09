@@ -2307,17 +2307,13 @@ function CourseCard({ item, imgIndex, onPress }) {
             {subtitle}
           </Text>
         ) : null}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginTop: 3,
-          }}
-        >
+        <View style={{ marginTop: 3, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
             <MapPin color={Colors.textMuted} size={10} strokeWidth={1.8} />
-            <Text style={{ fontSize: 11, color: Colors.textSecondary }}>
+            <Text
+              style={{ fontSize: 11, color: Colors.textSecondary, flexShrink: 1 }}
+              numberOfLines={2}
+            >
               {location || item.county || item.city || item.country}
             </Text>
           </View>

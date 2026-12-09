@@ -18,6 +18,7 @@ import { ChevronLeft, Globe, Lock, Users } from "lucide-react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { communityCategoryLabel } from "@/utils/communityCategory";
 
 const CATEGORIES = [
   "Golf Travel",
@@ -244,7 +245,7 @@ export default function CreateCommunityScreen() {
                     color: active ? Colors.ivory : Colors.textSecondary,
                   }}
                 >
-                  {cat.toUpperCase()}
+                  {communityCategoryLabel(cat).toUpperCase()}
                 </Text>
               </TouchableOpacity>
             );

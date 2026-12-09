@@ -48,7 +48,12 @@ export function createPeopleRoutes({ sql, mailer = null }) {
       `SELECT u.id, u.first_name, u.last_name, u.email,
               CASE WHEN COALESCE(u.is_suspended, false) THEN 'blocked' ELSE 'active' END AS status,
               CASE WHEN au."emailVerified" IS NULL THEN 'no' ELSE 'yes' END AS email_verified,
-              u.location, u.home_club_name AS home_club, u.created_at AS joined_at
+              u.location, u.home_club_name AS home_club,
+              CASE WHEN COALESCE((u.privacy_settings->>'profile_visible')::boolean, true) THEN 'public' ELSE 'private' END AS profile,
+              (SELECT COUNT(*)::int FROM played_courses pc WHERE pc.user_id = u.id) AS courses_played,
+              (SELECT COUNT(*)::int FROM course_rounds cr WHERE cr.user_id = u.id) AS rounds,
+              (SELECT COUNT(*)::int FROM course_reviews rv WHERE rv.user_id = u.id AND rv.deleted_at IS NULL) AS reviews,
+              u.created_at AS joined_at
        FROM users u
        LEFT JOIN auth_users au ON LOWER(au.email) = LOWER(u.email)
        ${whereSql}
@@ -67,7 +72,7 @@ export function createPeopleRoutes({ sql, mailer = null }) {
       c,
       "heathland-members",
       toCsv(
-        ["id", "first_name", "last_name", "email", "status", "email_verified", "location", "home_club", "joined_at"],
+        ["id", "first_name", "last_name", "email", "status", "email_verified", "profile", "location", "home_club", "courses_played", "rounds", "reviews", "joined_at"],
         rows,
       ),
     );

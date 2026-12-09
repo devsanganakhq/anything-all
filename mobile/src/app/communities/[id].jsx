@@ -52,6 +52,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { communityCategoryLabel } from "@/utils/communityCategory";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PressableUser } from "@/components/PressableUser";
 import { useOpenUserProfile } from "@/utils/openUserProfile";
@@ -1962,7 +1963,7 @@ export default function CommunityDetailScreen() {
             <Text
               style={{ fontSize: 10, fontWeight: "700", color: Colors.purple }}
             >
-              {community.category.toUpperCase()}
+              {communityCategoryLabel(community.category).toUpperCase()}
             </Text>
           </View>
         )}
@@ -2443,7 +2444,7 @@ export default function CommunityDetailScreen() {
                 color: "rgba(245,241,235,0.75)",
               }}
             >
-              {community.category?.toUpperCase() ?? "COMMUNITY"}
+              {communityCategoryLabel(community.category)?.toUpperCase() ?? "COMMUNITY"}
             </Text>
           </View>
           <Text

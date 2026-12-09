@@ -7,6 +7,7 @@ import {
 } from "../utils/notifications.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
 import { deliverPush, expoSend, queuePush } from "../utils/push.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
 
 /**
  * Centralized Reports Inbox (/api/reports/*)
@@ -17,8 +18,8 @@ export function createReportsRoutes({ sql, sendPush = expoSend }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
 
-  // GET /api/reports?status=open|resolved|all&type=all|missing_course|missing_club|app_issue&q=
-  app.get("/", async (c) => {
+  // The filter the list and its CSV export share.
+  const reportFilter = (c) => {
     const status = String(c.req.query("status") || "open").toLowerCase();
     const type = String(c.req.query("type") || "all").toLowerCase();
     const q = String(c.req.query("q") || "").trim();
@@ -44,8 +45,44 @@ export function createReportsRoutes({ sql, sendPush = expoSend }) {
       );
     }
 
-    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    return { whereSql: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
+  };
 
+  // GET /api/reports/export — every report matching the current filter.
+  app.get("/export", async (c) => {
+    const { whereSql, params } = reportFilter(c);
+    const rows = await sql(
+      `SELECT r.id, r.report_type, r.status, r.title, r.club_name, r.course_name, r.location_text, r.country,
+              r.description, COALESCE(r.reporter_email, u.email) AS reporter_email, r.created_at,
+              r.resolved_at, ra.email AS resolved_by
+       FROM user_reports r
+       LEFT JOIN users u ON u.id = r.reporter_user_id
+       LEFT JOIN admin_accounts ra ON ra.id = r.resolved_by_admin_id
+       ${whereSql}
+       ORDER BY r.created_at DESC, r.id DESC`,
+      params,
+    );
+    await writeAuditLog(sql, {
+      admin: c.get("admin"),
+      action: "reports_exported",
+      targetType: "report",
+      newValue: { exported_rows: rows.length },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return csvDownload(
+      c,
+      "heathland-reports",
+      toCsv(
+        ["id", "report_type", "status", "title", "club_name", "course_name", "location_text", "country", "description", "reporter_email", "created_at", "resolved_at", "resolved_by"],
+        rows,
+      ),
+    );
+  });
+
+  // GET /api/reports?status=open|resolved|all&type=all|missing_course|missing_club|app_issue&q=
+  app.get("/", async (c) => {
+    const { whereSql, params } = reportFilter(c);
     const page = Math.max(1, parseInt(c.req.query("page") || "1", 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(c.req.query("limit") || "50", 10) || 50));
     const [{ total }] = await sql(

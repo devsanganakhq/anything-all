@@ -3,6 +3,7 @@ import { RatingStars } from "@/components/RatingStars";
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
+import { useRouter } from "expo-router";
 import { Calendar, Star, Trophy } from "lucide-react-native";
 import { Colors, Radius } from "@/constants/theme";
 import { countryFlag } from "@/components/Home/utils";
@@ -11,6 +12,19 @@ import { formatCourseHolesPar } from "@/utils/courseDisplayName";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 
 export function CourseBlock({ post, onCoursePress }) {
+  const router = useRouter();
+  // A review post opens that exact review on the club page.
+  const reviewId = Number(post.metadata?.course_review_id);
+  const openReview = () => {
+    if (post.post_type === "review" && post.course_id && Number.isSafeInteger(reviewId) && reviewId > 0) {
+      router.push({
+        pathname: "/course/[id]",
+        params: { id: String(post.course_id), tab: "REVIEWS", reviewId: String(reviewId) },
+      });
+    } else {
+      onCoursePress?.();
+    }
+  };
   const [expanded, setExpanded] = useState(false);
   const [truncated, setTruncated] = useState(false);
   const flag = countryFlag(post.course_country);
@@ -40,6 +54,7 @@ export function CourseBlock({ post, onCoursePress }) {
             color: Colors.textPrimary,
             lineHeight: 26,
           }}
+          numberOfLines={3}
         >
           {post.course_name}
         </Text>
@@ -181,7 +196,11 @@ export function CourseBlock({ post, onCoursePress }) {
 
       {/* Editorial Pull-Quote Review Excerpt */}
       {post.review_text && (
-        <View
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={openReview}
+          accessibilityRole="button"
+          accessibilityLabel="Open this review"
           style={{
             marginHorizontal: 14,
             marginBottom: 12,
@@ -225,7 +244,7 @@ export function CourseBlock({ post, onCoursePress }) {
               </Text>
             </TouchableOpacity>
           )}
-        </View>
+        </TouchableOpacity>
       )}
 
       {/* Date played chip */}

@@ -58,7 +58,8 @@ export function feedAudience(filter) {
     case "clubs":
       return `${others} AND (${SHARES_CLUB} OR (${PUBLIC_AUTHOR} AND ${ABOUT_FOLLOWED_CLUB}))`;
     case "communities":
-      return `${others} AND ${SHARES_COMMUNITY}`;
+      // Community activity only: posts made in a community, and joined-community posts.
+      return `${others} AND ${SHARES_COMMUNITY} AND (fp.community_id IS NOT NULL OR fp.post_type='community_discussion')`;
     case "achievements":
       return `${others} AND fp.post_type IN ${ACHIEVEMENT_POST_TYPES}`;
     default:

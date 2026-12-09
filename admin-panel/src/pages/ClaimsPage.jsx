@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState, useRef } from "react";
-import { CheckCircle2, XCircle, ShieldCheck, AlertTriangle, ExternalLink } from "lucide-react";
+import { CheckCircle2, XCircle, ShieldCheck, AlertTriangle, ExternalLink, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
@@ -82,12 +82,17 @@ export function ClaimsPage({ onCountsChanged }) {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">Club Claims</h1>
-        <p className="mt-1 text-sm text-hl-secondary">
-          Verify official golf club ownership claims. Domain matching highlights whether the
-          claimant&apos;s email matches the club&apos;s official website domain.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <div>
+          <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">Club Claims</h1>
+          <p className="mt-1 text-sm text-hl-secondary">
+            Verify official golf club ownership claims. Domain matching highlights whether the
+            claimant&apos;s email matches the club&apos;s official website domain.
+          </p>
+        </div>
+        <a href={`/api/club-claims/export?${new URLSearchParams({ status })}`} className="hl-btn-secondary text-xs" download>
+          <Download className="h-3.5 w-3.5" /> Export CSV
+        </a>
       </div>
 
       <div className="hl-card p-4 mb-5 flex items-center gap-2">

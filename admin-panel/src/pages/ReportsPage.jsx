@@ -9,6 +9,7 @@ import {
   MapPin,
   Building2,
   Bug,
+  Download,
 } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatCourseLabel, formatDateTime, formatRelativeDate } from "../lib/format.js";
@@ -145,7 +146,10 @@ export function ReportsPage({ onCountsChanged }) {
             automated resolution notification directly to the reporting user.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <a href={`/api/reports/export?${new URLSearchParams({ status, type, ...(q.trim() ? { q: q.trim() } : {}) })}`} className="hl-btn-secondary text-xs" download>
+          <Download className="h-3.5 w-3.5" /> Export CSV
+        </a>
           <Badge tone="green">Missing Courses: {openCounts.missing_course}</Badge>
           <Badge tone="gold">Missing Clubs: {openCounts.missing_club}</Badge>
           <Badge tone="heather">App Issues: {openCounts.app_issue}</Badge>

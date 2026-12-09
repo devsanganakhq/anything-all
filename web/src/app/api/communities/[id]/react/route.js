@@ -4,6 +4,7 @@
  * reactionType: 'like' | 'love' | 'insightful' | 'funny' | null (to remove)
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 
@@ -31,6 +32,12 @@ export async function POST(request, { params }) {
       [postId],
     );
     if (!post.length)
+      return Response.json({ error: "Post not found" }, { status: 404 });
+    const visible = await sql(
+      `SELECT 1 FROM communities c WHERE c.id=$1 AND ${communityVisible("c")}`,
+      [post[0].community_id],
+    );
+    if (!visible.length)
       return Response.json({ error: "Post not found" }, { status: 404 });
 
     const existing = await sql(

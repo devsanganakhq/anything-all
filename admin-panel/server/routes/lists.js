@@ -2,10 +2,37 @@ import { Hono } from "hono";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
+import { csvDownload, toCsv } from "../utils/csv.js";
 
 export function createListsRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
+
+  // GET /api/lists/export — one row per course in each list.
+  app.get("/export", async (c) => {
+    const rows = await sql(
+      `SELECT l.id AS list_id, l.title AS list_title, CASE WHEN COALESCE(l.is_published, true) THEN 'published' ELSE 'draft' END AS list_status,
+              clc.position, c.club_name, c.name AS course_name, c.city, c.country,
+              CASE WHEN COALESCE(clc.counts_for_completion, true) THEN 'yes' ELSE 'no' END AS counts_for_completion
+       FROM curated_lists l
+       LEFT JOIN curated_list_courses clc ON clc.list_id = l.id
+       LEFT JOIN courses c ON c.id = clc.course_id
+       ORDER BY l.display_order ASC, l.id ASC, clc.position ASC, clc.id ASC`,
+    );
+    await writeAuditLog(sql, {
+      admin: c.get("admin"),
+      action: "lists_exported",
+      targetType: "list",
+      newValue: { exported_rows: rows.length },
+      ipAddress: getClientIp(c),
+      userAgent: getUserAgent(c),
+    });
+    return csvDownload(
+      c,
+      "heathland-lists",
+      toCsv(["list_id", "list_title", "list_status", "position", "club_name", "course_name", "city", "country", "counts_for_completion"], rows),
+    );
+  });
 
   // GET /api/lists — all curated lists with ordered courses
   app.get("/", async (c) => {
