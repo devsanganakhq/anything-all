@@ -5,6 +5,7 @@ import { Camera, MapPin } from "lucide-react-native";
 import { Colors, Radius } from "@/constants/theme";
 import { countryFlag } from "@/components/Home/utils";
 import { SCREEN_W, CARD_PHOTO_H } from "@/components/Home/constants";
+import { ReviewPhotoLightbox } from "@/components/Home/ReviewPhotos";
 
 export function PhotosBlock({ post, onCoursePress }) {
   const [activeIdx, setActiveIdx] = useState(0);
@@ -14,6 +15,7 @@ export function PhotosBlock({ post, onCoursePress }) {
       ? [post.primary_photo]
       : [];
   const scrollRef = useRef(null);
+  const [lightbox, setLightbox] = useState(null);
   // The card is inset from the screen edges, so page by its real width.
   const [frameWidth, setFrameWidth] = useState(SCREEN_W - 28);
 
@@ -28,11 +30,16 @@ export function PhotosBlock({ post, onCoursePress }) {
         onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)}
       >
         {isSingle ? (
-          <Image
-            source={{ uri: photos[0] }}
-            style={{ width: "100%", height: CARD_PHOTO_H }}
-            contentFit="cover"
-          />
+          <TouchableOpacity
+            activeOpacity={0.92}
+            onPress={() => setLightbox({ uri: photos[0], index: 0 })}
+          >
+            <Image
+              source={{ uri: photos[0] }}
+              style={{ width: "100%", height: CARD_PHOTO_H }}
+              contentFit="cover"
+            />
+          </TouchableOpacity>
         ) : (
           <ScrollView
             ref={scrollRef}
@@ -48,12 +55,17 @@ export function PhotosBlock({ post, onCoursePress }) {
             }}
           >
             {photos.map((url, i) => (
-              <Image
+              <TouchableOpacity
                 key={i}
-                source={{ uri: url }}
-                style={{ width: frameWidth, height: CARD_PHOTO_H }}
-                contentFit="cover"
-              />
+                activeOpacity={0.92}
+                onPress={() => setLightbox({ uri: url, index: i })}
+              >
+                <Image
+                  source={{ uri: url }}
+                  style={{ width: frameWidth, height: CARD_PHOTO_H }}
+                  contentFit="cover"
+                />
+              </TouchableOpacity>
             ))}
           </ScrollView>
         )}
@@ -109,6 +121,12 @@ export function PhotosBlock({ post, onCoursePress }) {
           </View>
         )}
       </View>
+
+      <ReviewPhotoLightbox
+        lightbox={lightbox}
+        photos={photos}
+        onClose={() => setLightbox(null)}
+      />
 
       {/* Course tag under photos */}
       {post.course_name && (

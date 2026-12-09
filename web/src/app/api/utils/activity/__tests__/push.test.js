@@ -52,7 +52,7 @@ test("accepted push tickets are recorded without claiming receipt delivery", asy
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock.mock.calls[0][0]).toBe("https://exp.host/--/api/v2/push/send");
   const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
-  expect(payload[0]).toMatchObject({ to: "ExponentPushToken[test-device]", data: { path: "/feed/1", notificationId: 1 } });
+  expect(payload[0]).toMatchObject({ to: "ExponentPushToken[test-device]", channelId: "default", priority: "high", data: { path: "/feed/1", notificationId: 1 } });
 });
 test("receipt errors remove only the corresponding user token and record failure", async () => {
   await state.db.exec(

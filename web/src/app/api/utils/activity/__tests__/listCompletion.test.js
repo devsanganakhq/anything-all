@@ -77,3 +77,29 @@ test("system messages have no sender name and keep their button", async () => {
   // A deleted person's notification must not be attributed to the app (#4).
   expect(by.friend_accepted.from_user_name).toBe("Golfer");
 });
+
+test("completing a list posts to the feed and shows on the passport; deleting a round reverses it (N9, N10, N11, N19)", async () => {
+  const slug = `list-completion-${listId}`;
+  const stats = async () => (await (await (await import("@/app/api/user/passport-stats/route")).GET(new Request("https://example.test/api/user/passport-stats"))).json());
+  const posts = async () => (await sql("SELECT id FROM feed_posts WHERE author_id=1 AND post_type='list_complete' AND metadata->>'list_id'=$1", [String(listId)])).length;
+  // N9: one feed post, and its metadata points at the list the card opens.
+  expect(await posts()).toBe(1);
+  // N10/N11: the completion is an unlocked achievement on the golfer's own passport...
+  const own = (await stats()).achievements.find((a) => a.slug === slug);
+  expect(own).toMatchObject({ name: "Completed Two courses" });
+  expect(own.unlocked_at).toBeTruthy();
+  // ...and on a friend's/other viewer's view of that passport.
+  await sql("INSERT INTO users(id,email,password,first_name) VALUES(2,'two@example.test','x','Two')");
+  const social = await (await (await import("@/app/api/social/profile/[userId]/route")).GET(new Request("https://example.test/api/social/profile/1"), { params: { userId: "1" } })).json();
+  expect(social.achievements.map((a) => a.slug)).toContain(slug);
+  // N19: deleting the only round at course 1 drops the list to 1/2 on the server.
+  expect((await lists.detail(1, listId)).played).toBe(2);
+  const [{ id: roundId }] = await sql("SELECT id FROM course_rounds WHERE user_id=1 AND course_id=1");
+  await activities.deleteRound(1, roundId);
+  const after = await lists.detail(1, listId);
+  expect([after.played, after.total, after.completed]).toEqual([1, 2, false]);
+  expect((await sql("SELECT count(*)::int AS n FROM played_courses WHERE user_id=1 AND course_id=1"))[0].n).toBe(0);
+  expect((await sql("SELECT count(*)::int AS n FROM course_rounds WHERE user_id=1"))[0].n).toBe(2);
+  expect(await posts()).toBe(0);
+  expect((await stats()).achievements.find((a) => a.slug === slug)).toBeUndefined();
+});

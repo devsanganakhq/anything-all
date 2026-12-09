@@ -4,8 +4,10 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Colors, Radius } from "@/constants/theme";
 import { UserAvatar } from "@/components/UserAvatar";
+import { useAuthStore } from "@/utils/auth/store";
 export function RoundsTab({ rounds = [], courseId, courseName, onOpenReview }) {
   const router = useRouter();
+  const currentUserId = useAuthStore((state) => state.auth?.user?.id);
   return (
     <View>
       {rounds.map((r) => (
@@ -57,6 +59,32 @@ export function RoundsTab({ rounds = [], courseId, courseName, onOpenReview }) {
             >
               <Text style={{ color: Colors.green, fontSize: 12, fontWeight: "700" }}>
                 ★ Reviewed — see review
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          {/* Own rounds can be edited or deleted, like reviews (N18). A review's
+              round is managed through its review. */}
+          {String(r.user_id) === String(currentUserId) && !r.review_id ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Edit or delete your round"
+              onPress={() =>
+                router.push({
+                  pathname: "/activity/mark-played",
+                  params: {
+                    courseId: String(courseId),
+                    courseName,
+                    mode: "round",
+                    activityId: String(r.id),
+                  },
+                })
+              }
+              style={{ alignSelf: "flex-start", paddingVertical: 10 }}
+            >
+              <Text
+                style={{ color: Colors.green, fontSize: 12, fontWeight: "700" }}
+              >
+                Edit / delete round
               </Text>
             </TouchableOpacity>
           ) : null}

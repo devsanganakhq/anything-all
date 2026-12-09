@@ -1860,11 +1860,19 @@ export default function ExploreScreen() {
             backgroundColor: Colors.green, borderRadius: Radius.md,
             flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
         >
-          <View>
+          {/* HL monogram (gold on transparent): no box or white corners. */}
+          <Image
+            source={require("../../../assets/images/hl-monogram.png")}
+            style={{ width: 46, height: 40, marginRight: 14 }}
+            contentFit="contain"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: Colors.ivory, fontSize: 16, fontWeight: "700" }}>Heathland Links Lists</Text>
             <Text style={{ color: Colors.ivory, opacity: 0.8, marginTop: 4 }}>Explore curated golf challenges</Text>
           </View>
-          <ChevronRight color={Colors.ivory} size={20} />
+          <ChevronRight color={Colors.ivory} size={20} style={{ marginLeft: 10 }} />
         </TouchableOpacity>
 
         {/* ── GOLF DESTINATIONS ── */}

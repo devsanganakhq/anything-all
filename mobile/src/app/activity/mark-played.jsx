@@ -727,8 +727,8 @@ export default function MarkPlayedScreen() {
             <TouchableOpacity
               onPress={() =>
                 Alert.alert(
-                  mode === "review" ? "Delete review?" : "Delete round?",
-                  "This may change your Passport totals, played courses and list progress. Other valid activity at this course remains.",
+                  mode === "review" ? "Delete this review?" : "Delete this round?",
+                  "This can't be undone. It may change your Passport totals, played courses and list progress.",
                   [
                     { text: "Cancel", style: "cancel" },
                     {

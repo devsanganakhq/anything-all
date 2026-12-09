@@ -60,7 +60,7 @@ export function usePushNotifications() {
         if (Platform.OS === "android")
           await Notifications.setNotificationChannelAsync("default", {
             name: "Heathland Links",
-            importance: Notifications.AndroidImportance.DEFAULT,
+            importance: Notifications.AndroidImportance.HIGH,
           });
         let permission = await Notifications.getPermissionsAsync();
         if (permission.canAskAgain && permission.status !== "granted")

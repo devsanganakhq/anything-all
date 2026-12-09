@@ -48,6 +48,10 @@ export async function flushPushOutbox({ notificationId = null } = {}) {
           to: j.token,
           ...pushText(j),
           sound: "default",
+          // Android: use the app's "Heathland Links" channel at high priority so
+          // the notification shows the Heathland Links icon and a heads-up banner.
+          channelId: "default",
+          priority: "high",
           data: { path: j.target_path, notificationId: j.notification_id },
         })),
       ),

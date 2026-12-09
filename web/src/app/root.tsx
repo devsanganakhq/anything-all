@@ -473,12 +473,20 @@ export function Layout({ children }: { children: ReactNode }) {
         {share ? (
           <>
             <meta property="og:url" content={share.url} />
-            <meta property="og:image" content={`${share.origin}/share-image.png`} />
-            <meta property="og:image:width" content="1200" />
-            <meta property="og:image:height" content="630" />
+            <meta property="og:image" content={share.image || `${share.origin}/share-image.png`} />
+            <meta property="og:image:alt" content={share.image ? title : SITE_NAME} />
+            {share.image ? null : (
+              <>
+                <meta property="og:image:width" content="1200" />
+                <meta property="og:image:height" content="630" />
+              </>
+            )}
+            <meta name="twitter:image" content={share.image || `${share.origin}/share-image.png`} />
           </>
         ) : null}
         <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={title} />
+        <meta name="twitter:description" content={description} />
         <meta name="application-name" content={SITE_NAME} />
         <meta name="apple-mobile-web-app-title" content={SITE_NAME} />
         <Meta />

@@ -32,6 +32,16 @@ test("shared pages get their own preview text", async () => {
   expect((await shareMeta(sql, "/feed/7")).title).toBe("A post on Heathland Links");
 });
 
+test("a course preview uses an approved course photo, else the logo image is used by the page", async () => {
+  await db.exec(`INSERT INTO course_photos(course_id,user_id,image_url,photo_type,moderation_status) VALUES
+    (1,1,'http://insecure.example/a.jpg','community','approved'),
+    (1,1,'https://cdn.example/pending.jpg','community','pending'),
+    (1,1,'https://cdn.example/dunluce.jpg','community','approved')`);
+  expect((await shareMeta(sql, "/course/1")).image).toBe("https://cdn.example/dunluce.jpg");
+  expect("image" in (await shareMeta(sql, "/passport/1"))).toBe(false);
+  expect("image" in (await shareMeta(sql, "/feed/7"))).toBe(false);
+});
+
 test("nothing private or hidden appears in a preview", async () => {
   expect(await shareMeta(sql, "/course/2")).toEqual(DEFAULT_SHARE_META);
   expect(await shareMeta(sql, "/course/999")).toEqual(DEFAULT_SHARE_META);

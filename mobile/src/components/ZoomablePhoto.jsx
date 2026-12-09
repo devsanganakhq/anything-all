@@ -68,6 +68,12 @@ export function ZoomablePhoto({ uri, width, height, onZoomChange }) {
   // Panning only engages once zoomed, so an unzoomed swipe still pages.
   const pan = Gesture.Pan()
     .averageTouches(true)
+    .manualActivation(true)
+    .onTouchesMove((_e, manager) => {
+      // Unzoomed: fail at once so the horizontal drag reaches the paging strip.
+      if (savedScale.value > 1) manager.activate();
+      else manager.fail();
+    })
     .onUpdate((e) => {
       if (savedScale.value <= 1) return;
       tx.value = clamp(savedTx.value + e.translationX, scale.value, width);
