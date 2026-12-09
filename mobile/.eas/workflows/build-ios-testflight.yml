@@ -1,6 +1,11 @@
 name: Build iOS client-testflight
 
-# Manual run only: builds the iPhone TestFlight build from the GitHub commit.
+# Builds the iPhone TestFlight build from the pushed commit on the dev branch.
+# Remove the `on:` block after the build starts, or every push will start an iOS build.
+on:
+  push:
+    branches: ['dev/heathland-20-requirements-20261110']
+
 jobs:
   build_ios_testflight:
     name: Build iOS client-testflight
