@@ -1,19 +1,32 @@
-import React from "react";
-import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Colors, Spacing, Radius } from "@/constants/theme";
 import { RatingStars } from "@/components/RatingStars";
+import { BrandImage } from "@/components/BrandImage";
+import { refreshBranding } from "@/utils/branding";
 export function CuratedLists({ userId, passport = false, scrollable = false }) {
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["curated-lists", userId],
+    // Opening the page again picks up an image changed in the admin panel.
+    refetchOnMount: "always",
     queryFn: async () => {
       const r = await fetch(`/api/lists${userId ? `?userId=${userId}` : ""}`);
       if (!r.ok) throw Error();
       return r.json();
     },
   });
+  const [pulling, setPulling] = useState(false);
+  useEffect(() => {
+    refreshBranding();
+  }, []);
+  const pullToRefresh = async () => {
+    setPulling(true);
+    await Promise.all([refetch(), refreshBranding()]);
+    setPulling(false);
+  };
   if (isError)
     return (
       <TouchableOpacity onPress={refetch} style={{ padding: Spacing.screenH }}>
@@ -45,10 +58,12 @@ export function CuratedLists({ userId, passport = false, scrollable = false }) {
             borderRadius: Radius.md,
             borderWidth: 1,
             borderColor: Colors.border,
-            padding: passport ? 12 : 14,
             marginBottom: 10,
+            overflow: "hidden",
           }}
         >
+          <BrandImage list={list} label={`${list.title} image`} style={{ height: passport ? 110 : 160 }} />
+          <View style={{ padding: passport ? 12 : 14 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <Text style={{ flex: 1, color: Colors.textPrimary, fontSize: passport ? 13 : 15, fontWeight: passport ? "600" : "400" }}>
               {list.title}
@@ -77,9 +92,19 @@ export function CuratedLists({ userId, passport = false, scrollable = false }) {
           {!passport && <Text style={{ color: Colors.green, marginTop: 6, fontSize: 11 }}>
             {list.started} golfers started
           </Text>}
+          </View>
         </TouchableOpacity>
       ))}
     </View>
   );
-  return scrollable ? <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>{content}</ScrollView> : content;
+  return scrollable ? (
+    <ScrollView
+      contentContainerStyle={{ paddingBottom: 40 }}
+      refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullToRefresh} tintColor={Colors.green} />}
+    >
+      {content}
+    </ScrollView>
+  ) : (
+    content
+  );
 }

@@ -91,6 +91,8 @@ import {
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 import { RANKING_COLLECTIONS, ACCENT_HEX } from "@/data/rankingCollections";
 import { CourseImagePlaceholder } from "@/components/CourseImagePlaceholder";
+import { BrandImage } from "@/components/BrandImage";
+import { useDefaultCourseImage } from "@/utils/branding";
 import { CourseListRow } from "@/components/CourseListRow";
 import { ReportModal } from "@/components/ReportModal";
 import {
@@ -1860,14 +1862,7 @@ export default function ExploreScreen() {
             backgroundColor: Colors.green, borderRadius: Radius.md,
             flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
         >
-          {/* HL monogram (gold on transparent): no box or white corners. */}
-          <Image
-            source={require("../../../assets/images/hl-monogram.png")}
-            style={{ width: 46, height: 40, marginRight: 14 }}
-            contentFit="contain"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          />
+          <ListsShortcutImage />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: Colors.ivory, fontSize: 16, fontWeight: "700" }}>Heathland Links Lists</Text>
             <Text style={{ color: Colors.ivory, opacity: 0.8, marginTop: 4 }}>Explore curated golf challenges</Text>
@@ -2234,6 +2229,23 @@ function RankingCollectionCard({ col, onPress }) {
         </View>
       ) : null}
     </TouchableOpacity>
+  );
+}
+
+// The owner's default list image once one is uploaded; until then the HL
+// monogram (gold on transparent), which stays legible at this size.
+function ListsShortcutImage() {
+  const custom = useDefaultCourseImage();
+  return custom ? (
+    <BrandImage style={{ width: 56, height: 56, borderRadius: 10, marginRight: 14 }} />
+  ) : (
+    <Image
+      source={require("../../../assets/images/hl-monogram.png")}
+      style={{ width: 46, height: 40, marginRight: 14 }}
+      contentFit="contain"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    />
   );
 }
 

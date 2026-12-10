@@ -13,16 +13,16 @@ const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve,
 const reply = (url) => ({ ok: true, json: async () => ({ defaultCourseImage: { url } }) });
 
 test("placeholder follows the server setting and survives being offline", async () => {
-  global.fetch = jest.fn(async () => reply("/api/branding/default-course-image?v=7"));
+  global.fetch = jest.fn(async () => reply("/api/branding/image?v=7"));
   const { CourseImagePlaceholder, DEFAULT_COURSE_BANNER } = require("../CourseImagePlaceholder");
   const { refreshBranding } = require("@/utils/branding");
   let tree;
   act(() => {
     tree = create(<CourseImagePlaceholder />);
   });
-  const source = () => tree.root.find((n) => n.type === "ExpoImage").props.source;
+  const source = () => tree.root.find((n) => n.type === "ExpoImage" && n.props.testID === "brand-image").props.source;
   await flush();
-  const remote = { uri: "https://api.test/api/branding/default-course-image?v=7" };
+  const remote = { uri: "https://api.test/api/branding/image?v=7" };
   expect(source()).toEqual(remote);
   expect(await AsyncStorage.getItem("hl.defaultCourseImage")).toBe(remote.uri);
 
@@ -36,8 +36,8 @@ test("placeholder follows the server setting and survives being offline", async 
   await act(() => refreshBranding());
   expect(source()).toEqual(DEFAULT_COURSE_BANNER);
 
-  global.fetch = jest.fn(async () => reply("/api/branding/default-course-image?v=9"));
+  global.fetch = jest.fn(async () => reply("/api/branding/image?v=9"));
   await act(() => refreshBranding());
-  act(() => tree.root.find((n) => n.type === "ExpoImage").props.onError()); // image fails to load
+  act(() => tree.root.find((n) => n.type === "ExpoImage" && n.props.testID === "brand-image").props.onError()); // image fails to load
   expect(source()).toEqual(DEFAULT_COURSE_BANNER);
 });

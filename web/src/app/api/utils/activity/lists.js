@@ -5,6 +5,7 @@ import {
   LIST_CATEGORIES,
   photoUrls,
 } from "./validation";
+import { brandingService } from "../branding";
 // Curated-list source metadata comes from the client workbooks and includes
 // import/verification bookkeeping. Golfers only see the fields the app renders,
 // and notes written for the data team (master-record matching, candidate
@@ -22,7 +23,7 @@ export function publicListMetadata(metadata) {
 
 export function listService(sql) {
   async function collections(userId = null) {
-    return sql(
+    const rows = await sql(
       `SELECT l.*,
    (SELECT COUNT(*)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS total,
    (SELECT COUNT(*)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id JOIN played_courses pc ON pc.course_id=lc.course_id AND pc.user_id=$1 WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS played,
@@ -42,6 +43,7 @@ export function listService(sql) {
    FROM curated_lists l WHERE l.is_published ORDER BY started DESC,l.display_order,l.id`,
       [userId],
     );
+    return brandingService(sql).withListImages(rows);
   }
   async function detail(userId, id) {
     id = positiveId(id);
@@ -89,6 +91,8 @@ export function listService(sql) {
     return {
       list: {
         ...rows[0],
+        image_url: summary.image_url,
+        has_image: summary.has_image,
         started: summary.started,
         completed: summary.completed,
       },

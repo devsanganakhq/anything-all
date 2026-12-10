@@ -4,6 +4,7 @@ import { apiRequest } from "../lib/api.js";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 import { formatCourseLabel } from "../lib/format.js";
 import { Modal } from "../components/Modal.jsx";
+import { ListImage } from "../components/ListImage.jsx";
 import { useToast } from "../components/Toast.jsx";
 
 export function ListsPage() {
@@ -78,6 +79,10 @@ export function ListsPage() {
       clearTimeout(t);
     };
   }, [courseSearch]);
+
+  // Only the image changes: unsaved title or course edits stay on screen.
+  const setListImage = (id, imageId) =>
+    setLists((prev) => prev.map((l) => (l.id === id ? { ...l, image_id: imageId } : l)));
 
   const moveItem = (idx, dir) => {
     const next = entries.slice();
@@ -234,6 +239,13 @@ export function ListsPage() {
                   />
                 </div>
               </div>
+
+              <ListImage
+                key={selectedId}
+                listId={selectedId}
+                imageId={lists.find((l) => l.id === selectedId)?.image_id ?? null}
+                onChange={setListImage}
+              />
 
               {/* Add Course Inline Search */}
               <div className="relative">

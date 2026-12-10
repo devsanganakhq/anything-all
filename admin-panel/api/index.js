@@ -2,6 +2,7 @@ import { getRequestListener } from "@hono/node-server";
 import { createDb } from "../server/db.js";
 import { createAdminApp } from "../server/app.js";
 import { createMailer } from "../server/utils/mailer.js";
+import { createStorage } from "../server/utils/storage.js";
 
 let cachedListener = null;
 
@@ -24,6 +25,7 @@ function getListener() {
     adminAppUrl: ADMIN_APP_URL,
     secureCookie: true,
     mailer: createMailer(),
+    storage: createStorage(),
   });
 
   cachedListener = getRequestListener(app.fetch);

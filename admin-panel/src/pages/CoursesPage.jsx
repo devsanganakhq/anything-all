@@ -5,14 +5,14 @@ import {
   Pencil,
   EyeOff,
   Eye,
-  Image as ImageIcon,
-  Trash2, Download } from "lucide-react";
+  Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatCourseLabel } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
 import { SlideOverDrawer, Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
+import { CoursePhotos, ImageField, useUploadReady } from "../components/CourseImages.jsx";
 
 const EMPTY_FORM = {
   club_name: "",
@@ -44,11 +44,13 @@ export function CoursesPage() {
   const latest = useRef(0);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const uploadReady = useUploadReady(drawerOpen);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [photos, setPhotos] = useState([]);
-  const [newPhotoUrl, setNewPhotoUrl] = useState("");
-  const [newPhotoCaption, setNewPhotoCaption] = useState("");
+  // Save waits for uploads in progress, so their URLs are not left behind.
+  const [uploads, setUploads] = useState(0);
+  const countUploads = useCallback((n) => setUploads((u) => u + n), []);
   const [saving, setSaving] = useState(false);
 
   const [hideTarget, setHideTarget] = useState(null);
@@ -156,33 +158,6 @@ export function CoursesPage() {
       loadCourses();
     } catch (err) {
       toast.push(err.message || "Failed to update visibility", "error");
-    }
-  };
-
-  const handleAddPhoto = async () => {
-    if (!editingId || !newPhotoUrl.trim()) return;
-    try {
-      const res = await apiRequest(`/api/courses/${editingId}/photos`, {
-        method: "POST",
-        body: { image_url: newPhotoUrl.trim(), caption: newPhotoCaption.trim(), is_official: true },
-      });
-      setPhotos((prev) => [res.photo, ...prev]);
-      setNewPhotoUrl("");
-      setNewPhotoCaption("");
-      toast.push("Photo added.");
-    } catch (err) {
-      toast.push(err.message || "Could not add photo", "error");
-    }
-  };
-
-  const handleDeletePhoto = async (photoId) => {
-    if (!editingId) return;
-    try {
-      await apiRequest(`/api/courses/${editingId}/photos/${photoId}`, { method: "DELETE" });
-      setPhotos((prev) => prev.filter((p) => p.id !== photoId));
-      toast.push("Photo removed.", "info");
-    } catch (err) {
-      toast.push(err.message || "Could not remove photo", "error");
     }
   };
 
@@ -356,8 +331,8 @@ export function CoursesPage() {
             >
               Cancel
             </button>
-            <button type="button" onClick={handleSave} disabled={saving} className="hl-btn-primary">
-              {saving ? "Saving..." : editingId ? "Save Changes" : "Create Course"}
+            <button type="button" onClick={handleSave} disabled={saving || uploads > 0} className="hl-btn-primary">
+              {uploads > 0 ? "Uploading..." : saving ? "Saving..." : editingId ? "Save Changes" : "Create Course"}
             </button>
           </>
         }
@@ -491,27 +466,30 @@ export function CoursesPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-hl-secondary mb-1">Club Logo URL</label>
-              <input
-                type="url"
-                value={form.official_logo_url}
-                onChange={(e) => setForm({ ...form, official_logo_url: e.target.value })}
-                placeholder="https://.../logo.png"
-                className="hl-input"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-hl-secondary mb-1">Hero Image URL</label>
-              <input
-                type="url"
-                value={form.course_image_url}
-                onChange={(e) => setForm({ ...form, course_image_url: e.target.value })}
-                placeholder="https://.../hero.jpg"
-                className="hl-input"
-              />
-            </div>
+            <ImageField
+              key={`logo-${editingId}`}
+              label="Club Logo"
+              kind="logo"
+              value={form.official_logo_url}
+              onChange={(url) => setForm((f) => ({ ...f, official_logo_url: url }))}
+              uploadReady={uploadReady}
+              onBusy={countUploads}
+            />
+            <ImageField
+              key={`hero-${editingId}`}
+              label="Hero Image"
+              kind="hero"
+              value={form.course_image_url}
+              onChange={(url) => setForm((f) => ({ ...f, course_image_url: url }))}
+              uploadReady={uploadReady}
+              onBusy={countUploads}
+            />
           </div>
+          {!uploadReady && (
+            <p className="text-xs text-hl-danger">
+              File upload isn't set up on this admin site yet, so only image URLs can be used.
+            </p>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-hl-secondary mb-1">Club & Course Description</label>
@@ -526,48 +504,14 @@ export function CoursesPage() {
 
           {/* Course Photos Manager (when editing) */}
           {editingId && (
-            <div className="border-t border-hl-border pt-4">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-hl-ink mb-2.5">
-                <ImageIcon className="h-4 w-4 text-hl-green" /> Course Photos ({photos.length})
-              </div>
-              <div className="flex gap-2 mb-3">
-                <input
-                  type="url"
-                  value={newPhotoUrl}
-                  onChange={(e) => setNewPhotoUrl(e.target.value)}
-                  placeholder="Photo image URL (https://...)"
-                  className="hl-input flex-1"
-                />
-                <input
-                  type="text"
-                  value={newPhotoCaption}
-                  onChange={(e) => setNewPhotoCaption(e.target.value)}
-                  placeholder="Caption"
-                  className="hl-input w-40"
-                />
-                <button type="button" onClick={handleAddPhoto} className="hl-btn-secondary shrink-0">
-                  Add
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2.5">
-                {photos.map((p) => (
-                  <div
-                    key={p.id}
-                    className="group relative overflow-hidden rounded-lg border border-hl-border bg-hl-ivory"
-                  >
-                    <img src={p.image_url} alt={p.caption || ""} className="h-24 w-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePhoto(p.id)}
-                      className="absolute right-1.5 top-1.5 rounded-md bg-hl-danger/90 p-1 text-white opacity-90 hover:opacity-100"
-                      title="Delete photo"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <CoursePhotos
+              key={editingId}
+              courseId={editingId}
+              photos={photos}
+              setPhotos={setPhotos}
+              uploadReady={uploadReady}
+              onBusy={countUploads}
+            />
           )}
         </form>
       </SlideOverDrawer>

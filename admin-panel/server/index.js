@@ -5,6 +5,7 @@ import { serve } from "@hono/node-server";
 import { createDb } from "./db.js";
 import { createAdminApp } from "./app.js";
 import { createMailer } from "./utils/mailer.js";
+import { createStorage } from "./utils/storage.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -51,6 +52,7 @@ const app = createAdminApp({
   adminAppUrl: ADMIN_APP_URL,
   secureCookie: IS_PROD || ADMIN_APP_URL.startsWith("https://"),
   mailer: createMailer(),
+  storage: createStorage(),
 });
 
 // Serve built Vite SPA in production

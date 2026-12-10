@@ -45,7 +45,7 @@ export function CourseListLogo({ url, label, size = LOGO_SIZE }) {
         width: size,
         height: size,
         borderRadius: radius,
-        backgroundColor: Colors.ivoryDeep,
+        backgroundColor: !showRemote && customDefault ? "#0b160f" : Colors.ivoryDeep,
         overflow: "hidden",
         flexShrink: 0,
       }}
@@ -53,7 +53,8 @@ export function CourseListLogo({ url, label, size = LOGO_SIZE }) {
       <Image
         source={showRemote ? { uri: url } : customDefault || DEFAULT_COURSE_LOGO}
         style={{ width: size, height: size, borderRadius: radius }}
-        contentFit="cover"
+        // A default image is shown whole; a club logo fills its square.
+        contentFit={showRemote ? "cover" : "contain"}
         onError={() => {
           if (showRemote) setFailed(true);
           else if (customDefault) setFailedDefault(custom);

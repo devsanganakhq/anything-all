@@ -77,6 +77,7 @@ export async function GET(request, { params }) {
              OR EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted' AND
                ((f.user_id=$4 AND f.friend_id=cp.user_id) OR (f.friend_id=$4 AND f.user_id=cp.user_id))))))
        ORDER BY cp.is_featured DESC,
+                NULLIF(cp.display_order,0) ASC NULLS LAST,
                 cp.uploaded_at DESC, cp.id DESC
        LIMIT  $2 OFFSET $3`,
       [courseId, limit, offset, userId],

@@ -48,7 +48,7 @@ function courseFilter(c) {
   return { clause: where.length ? `WHERE ${where.join(" AND ")}` : "", params, push };
 }
 
-export function createCoursesRoutes({ sql, storage = null }) {
+export function createCoursesRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
 
@@ -277,9 +277,10 @@ export function createCoursesRoutes({ sql, storage = null }) {
     if (!rows.length) return c.json({ error: "NOT_FOUND" }, 404);
     const course = rows[0];
     const photos = await sql(
+      // Same order as the app's Photos tab.
       `SELECT id, image_url, caption, moderation_status, is_featured, is_official, uploaded_at
        FROM course_photos WHERE course_id = $1 AND deleted_at IS NULL
-       ORDER BY is_featured DESC, uploaded_at DESC`,
+       ORDER BY is_featured DESC, NULLIF(display_order, 0) ASC NULLS LAST, uploaded_at DESC, id DESC`,
       [id],
     );
     return c.json({
@@ -513,23 +514,22 @@ export function createCoursesRoutes({ sql, storage = null }) {
     return c.json({ course: { ...updated, formatted_label: formatAdminCourseLabel(updated) } });
   });
 
-  // POST /api/courses/:id/photos — add course photo URL or S3 upload
+  // POST /api/courses/:id/photos — add a course photo by URL (uploads go to /api/uploads first)
   app.post("/:id/photos", async (c) => {
     const admin = c.get("admin");
     const id = Number(c.req.param("id"));
     const body = await c.req.json().catch(() => ({}));
-    let imageUrl = cleanUrl(body.image_url);
-    if (body.dataUrl && storage?.uploadDataUrl) {
-      imageUrl = await storage.uploadDataUrl(body.dataUrl, `courses/${id}/photos`);
-    }
+    const imageUrl = cleanUrl(body.image_url);
     if (!imageUrl || imageUrl === "__INVALID__") {
       return c.json({ error: "INVALID_URL", message: "A valid image URL or file is required." }, 400);
     }
     const caption = String(body.caption || "").trim() || null;
 
     const [photo] = await sql(
-      `INSERT INTO course_photos (course_id, image_url, caption, photo_type, is_official, moderation_status, moderated_by_admin_id)
-       VALUES ($1, $2, $3, 'official', true, 'approved', $4)
+      // New photos go to the end of the admin's order.
+      `INSERT INTO course_photos (course_id, image_url, caption, photo_type, is_official, moderation_status, moderated_by_admin_id, display_order)
+       VALUES ($1, $2, $3, 'official', true, 'approved', $4,
+               (SELECT COALESCE(MAX(display_order), 0) + 1 FROM course_photos WHERE course_id = $1 AND deleted_at IS NULL))
        RETURNING *`,
       [id, imageUrl, caption, admin.id],
     );
@@ -543,6 +543,81 @@ export function createCoursesRoutes({ sql, storage = null }) {
       userAgent: getUserAgent(c),
     });
     return c.json({ photo }, 201);
+  });
+
+  // PUT /api/courses/:id/photos/order — { ids } in the order to show them
+  app.put("/:id/photos/order", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = await c.req.json().catch(() => ({}));
+    const ids = Array.isArray(body.ids) ? body.ids.map(Number) : [];
+    const current = Number.isInteger(id) && id > 0
+      ? await sql(
+          `SELECT id FROM course_photos WHERE course_id = $1 AND deleted_at IS NULL
+           ORDER BY is_featured DESC, NULLIF(display_order, 0) ASC NULLS LAST, uploaded_at DESC, id DESC`,
+          [id],
+        )
+      : [];
+    const known = new Set(current.map((p) => p.id));
+    if (!ids.length || ids.length !== known.size || new Set(ids).size !== ids.length || !ids.every((p) => known.has(p)))
+      return c.json({ error: "INVALID_INPUT", message: "The photos have changed. Close and reopen the course." }, 409);
+
+    await sql.transaction(async (tx) => {
+      for (let i = 0; i < ids.length; i++)
+        await tx(`UPDATE course_photos SET display_order = $1 WHERE id = $2`, [i + 1, ids[i]]);
+      await writeAuditLog(tx, {
+        admin: c.get("admin"),
+        action: "course_photos_reordered",
+        targetType: "course",
+        targetId: id,
+        previousValue: { photo_ids: current.map((p) => p.id) },
+        newValue: { photo_ids: ids },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+    });
+    return c.json({ ok: true });
+  });
+
+  // PATCH /api/courses/:id/photos/:photoId — caption or replacement image of an official photo
+  app.patch("/:id/photos/:photoId", async (c) => {
+    const id = Number(c.req.param("id"));
+    const photoId = Number(c.req.param("photoId"));
+    const body = await c.req.json().catch(() => ({}));
+    const [prev] = Number.isInteger(id) && Number.isInteger(photoId)
+      ? await sql(
+          `SELECT id, image_url, caption, is_official FROM course_photos
+           WHERE id = $1 AND course_id = $2 AND deleted_at IS NULL`,
+          [photoId, id],
+        )
+      : [];
+    if (!prev) return c.json({ error: "NOT_FOUND" }, 404);
+    // A member's own photo and words are never rewritten; it can only be removed.
+    if (!prev.is_official)
+      return c.json({ error: "NOT_OFFICIAL", message: "Members' photos can be removed but not edited." }, 403);
+
+    const imageUrl = "image_url" in body ? cleanUrl(body.image_url) : prev.image_url;
+    if (!imageUrl || imageUrl === "__INVALID__")
+      return c.json({ error: "INVALID_URL", message: "A valid image URL is required." }, 400);
+    const caption = "caption" in body ? String(body.caption || "").trim().slice(0, 300) || null : prev.caption;
+    const [photo] = await sql(
+      `UPDATE course_photos
+         SET image_url = $1, caption = $2,
+             thumbnail_url = CASE WHEN image_url = $1 THEN thumbnail_url ELSE NULL END
+       WHERE id = $3 RETURNING *`,
+      [imageUrl, caption, photoId],
+    );
+    if (imageUrl !== prev.image_url || caption !== prev.caption)
+      await writeAuditLog(sql, {
+        admin: c.get("admin"),
+        action: "course_photo_updated",
+        targetType: "course_photo",
+        targetId: photoId,
+        previousValue: { image_url: prev.image_url, caption: prev.caption },
+        newValue: { course_id: id, image_url: imageUrl, caption },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+    return c.json({ photo });
   });
 
   // DELETE /api/courses/:id/photos/:photoId

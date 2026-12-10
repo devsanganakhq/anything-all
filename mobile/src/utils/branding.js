@@ -1,7 +1,7 @@
 /**
- * The owner-managed default course image. The last value is cached on the
- * device, and refreshed on every app open and return to the foreground.
- * null = use the image built into the app.
+ * The owner-managed default image for lists and courses without their own. The
+ * last value is cached on the device, and refreshed on every app open, return to
+ * the foreground and visit to the lists. null = use the image built into the app.
  */
 import { useEffect } from "react";
 import { AppState } from "react-native";
@@ -13,12 +13,17 @@ const useBranding = create(() => ({ url: null }));
 let started = false;
 let fresh = false;
 
+/** Server paths are relative to the API. */
+export const resolveImageUrl = (path) =>
+  path?.startsWith("/") ? `${process.env.EXPO_PUBLIC_BASE_URL}${path}` : path;
+
 export async function refreshBranding() {
   try {
     const response = await fetch("/api/branding");
     if (!response.ok) return; // keep the cached image
-    const path = (await response.json())?.defaultCourseImage?.url;
-    const url = path ? `${process.env.EXPO_PUBLIC_BASE_URL}${path}` : null;
+    const body = await response.json();
+    const path = (body?.defaultListingImage || body?.defaultCourseImage)?.url;
+    const url = path ? resolveImageUrl(path) : null;
     fresh = true;
     useBranding.setState({ url });
     if (url) await AsyncStorage.setItem(STORAGE_KEY, url);

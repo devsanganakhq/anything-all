@@ -1,4 +1,4 @@
-/** GET /api/branding/default-course-image?v=<id> — public image bytes. */
+/** GET /api/branding/image?v=<id> — public bytes of a list or default image. */
 import sql from "@/app/api/utils/sql";
 import { brandingService } from "@/app/api/utils/branding";
 
@@ -17,7 +17,7 @@ export async function GET(request) {
       },
     });
   } catch (error) {
-    console.error("GET /api/branding/default-course-image", { name: error?.name, code: error?.code });
+    console.error("GET /api/branding/image", { name: error?.name, code: error?.code });
     return Response.json({ error: "Unable to load image" }, { status: 500 });
   }
 }

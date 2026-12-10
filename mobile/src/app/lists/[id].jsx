@@ -13,6 +13,7 @@ import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
 import { CourseListRow } from "@/components/CourseListRow";
 import { RatingStars } from "@/components/RatingStars";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
+import { BrandImage } from "@/components/BrandImage";
 export default function ListDetail() {
   const { id } = useLocalSearchParams(),
     router = useRouter(),
@@ -20,6 +21,7 @@ export default function ListDetail() {
   const [reviewLimit, setReviewLimit] = useState(10);
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["curated-list", id],
+    refetchOnMount: "always",
     queryFn: async () => {
       const r = await fetch(`/api/lists/${id}`);
       const j = await r.json();
@@ -51,6 +53,11 @@ export default function ListDetail() {
           </TouchableOpacity>
         ) : (
           <>
+            <BrandImage
+              list={data.list}
+              label={`${data.list.title} image`}
+              style={{ height: 190, borderRadius: Radius.lg, marginBottom: 16 }}
+            />
             <Text
               style={{
                 color: Colors.textPrimary,

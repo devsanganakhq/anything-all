@@ -90,6 +90,8 @@ describe("Branding: default course image", () => {
     expect((await res.json()).error).toBe("MIGRATION_REQUIRED");
     await pg.exec(read("..", "web", "migrations", "20261210_branding.sql"));
     await pg.exec(read("..", "web", "migrations", "20261210_branding.sql")); // safe to run twice
+    await pg.exec(read("..", "web", "migrations", "20261211_list_images.sql"));
+    await pg.exec(read("..", "web", "migrations", "20261211_list_images.sql"));
   });
 
   it("is owner-only: no session 401, editor 403, forged origin 403", async () => {
@@ -112,14 +114,17 @@ describe("Branding: default course image", () => {
       expect(res.status).toBe(400);
       expect((await res.json()).message).toMatch(pattern);
     };
-    await reject(Buffer.from("<svg onload=alert(1)></svg>".padEnd(64)), "image/png", /Only JPEG, PNG and WebP/);
-    await reject(Buffer.from("GIF89a".padEnd(64, "x")), "image/jpeg", /Only JPEG, PNG and WebP/);
-    await reject(png(200, 900), "image/png", /too small/);
-    await reject(Buffer.concat([png(500, 500), Buffer.alloc(2 * 1024 * 1024)]), "image/png", /larger than 2 MB/);
+    await reject(Buffer.from("<svg onload=alert(1)></svg>".padEnd(64)), "image/png", /Only JPG, PNG and WebP/);
+    await reject(Buffer.from("GIF89a".padEnd(64, "x")), "image/jpeg", /Only JPG, PNG and WebP/);
+    await reject(png(100, 900), "image/png", /too small/);
+    await reject(Buffer.concat([png(500, 500), Buffer.alloc(5 * 1024 * 1024)]), "image/png", /larger than 5 MB/);
     const empty = await call("/api/branding/default-course-image", { method: "POST", cookie: owner, body: {} });
     expect(empty.status).toBe(400);
     expect((await restore(owner)).status).toBe(409);
     expect(await audits()).toHaveLength(0);
+    // Just under the limit is accepted.
+    expect((await upload(owner, Buffer.concat([png(500, 500), Buffer.alloc(4 * 1024 * 1024)]))).status).toBe(201);
+    await pg.exec("UPDATE branding_settings SET image_id=NULL, previous_image_id=NULL, has_previous=false");
   });
 
   it("reads the size of the real current banner (JPEG)", () => {
@@ -136,7 +141,7 @@ describe("Branding: default course image", () => {
     let state = await res.json();
     const firstId = state.current.id;
     expect(state).toMatchObject({ canRestore: true, previous: null }); // previous = built-in
-    expect(await appApi.current()).toEqual({ id: firstId, url: `/api/branding/default-course-image?v=${firstId}` });
+    expect(await appApi.current()).toEqual({ id: firstId, url: `/api/branding/image?v=${firstId}` });
     const served = await appApi.image(String(firstId));
     expect(served.contentType).toBe("image/png");
     expect(served.body.equals(first)).toBe(true);
@@ -154,7 +159,7 @@ describe("Branding: default course image", () => {
     expect(state.previous.id).toBe(secondId);
     expect((await appApi.current()).id).toBe(firstId);
 
-    const log = await audits();
+    const log = (await audits()).slice(1); // after the accepted size check above
     expect(log.map((l) => l.action)).toEqual([
       "branding_default_image_uploaded",
       "branding_default_image_uploaded",

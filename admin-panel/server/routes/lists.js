@@ -3,10 +3,17 @@ import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js"
 import { writeAuditLog } from "../security/audit.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
 import { csvDownload, toCsv } from "../utils/csv.js";
+import {
+  describeImage, isMissingSchema, MIGRATION_NEEDED, readImageUpload, storeImage,
+} from "../utils/imageUpload.js";
 
 export function createListsRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
+  app.onError((err, c) => {
+    if (isMissingSchema(err)) return c.json(MIGRATION_NEEDED, 503);
+    throw err;
+  });
 
   // GET /api/lists/export — one row per course in each list.
   app.get("/export", async (c) => {
@@ -37,9 +44,8 @@ export function createListsRoutes({ sql }) {
   // GET /api/lists — all curated lists with ordered courses
   app.get("/", async (c) => {
     const lists = await sql(
-      `SELECT id, title, description, display_order,
-              COALESCE(is_published, true) AS is_published,
-              created_at, updated_at
+      // * so the page still loads before the image_id column exists.
+      `SELECT *, COALESCE(is_published, true) AS is_published
        FROM curated_lists
        ORDER BY display_order ASC, id ASC`,
     );
@@ -181,6 +187,62 @@ export function createListsRoutes({ sql }) {
 
   app.post("/", (c) => saveList(c, null));
   app.put("/:id", (c) => saveList(c, Number(c.req.param("id"))));
+
+  // A list's own image. Any admin who can edit lists can change it.
+  const listId = (c) => {
+    const id = Number(c.req.param("id"));
+    return Number.isSafeInteger(id) && id > 0 && id < 2 ** 31 ? id : null;
+  };
+  const noList = (c) => c.json({ error: "NOT_FOUND", message: "List not found." }, 404);
+
+  // The image the app shows for this list: its own, else the default.
+  app.get("/:id/image", async (c) => {
+    const id = listId(c);
+    const [list] = id ? await sql("SELECT image_id FROM curated_lists WHERE id=$1", [id]) : [];
+    if (!list) return noList(c);
+    const [row] = await sql(
+      `SELECT content_type, encode(data,'base64') AS data FROM branding_images
+        WHERE id = COALESCE($1::int, (SELECT image_id FROM branding_settings WHERE key='default_listing_image'))`,
+      [list.image_id],
+    );
+    if (!row) return c.redirect("/default-course-banner.jpg", 302);
+    return c.body(Buffer.from(row.data, "base64"), 200, { "Content-Type": row.content_type });
+  });
+
+  const setImage = (c, id, image) =>
+    sql.transaction(async (tx) => {
+      const [before] = await tx("SELECT title, image_id FROM curated_lists WHERE id=$1 FOR UPDATE", [id]);
+      if (!before) return null;
+      if (!image && !before.image_id) return { image_id: null };
+      const next = image ? await storeImage(tx, "list", image, c.get("admin").email) : null;
+      await tx("UPDATE curated_lists SET image_id=$2, updated_at=NOW() WHERE id=$1", [id, next]);
+      await writeAuditLog(tx, {
+        admin: c.get("admin"),
+        action: image ? "list_image_updated" : "list_image_reset_to_default",
+        targetType: "curated_list",
+        targetId: id,
+        previousValue: { title: before.title, imageId: before.image_id ?? "default" },
+        newValue: { title: before.title, imageId: next ?? "default", ...(image ? describeImage(image) : {}) },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+      return { image_id: next };
+    });
+
+  app.post("/:id/image", async (c) => {
+    const id = listId(c);
+    if (!id) return noList(c);
+    const { image, message } = await readImageUpload(c);
+    if (!image) return c.json({ error: "INVALID_IMAGE", message }, 400);
+    const result = await setImage(c, id, image);
+    return result ? c.json(result, 201) : noList(c);
+  });
+
+  app.delete("/:id/image", async (c) => {
+    const id = listId(c);
+    const result = id ? await setImage(c, id, null) : null;
+    return result ? c.json(result) : noList(c);
+  });
 
   // DELETE /api/lists/:id — Owner-only
   app.delete("/:id", requireAdmin(sql, { ownerOnly: true }), async (c) => {

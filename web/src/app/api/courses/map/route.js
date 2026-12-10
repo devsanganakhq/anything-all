@@ -165,7 +165,7 @@ export async function GET(request) {
            WHERE  cp.course_id         = c.id
              AND  cp.moderation_status = 'approved'
              AND  cp.deleted_at        IS NULL
-           ORDER BY cp.is_featured DESC, cp.like_count DESC, cp.uploaded_at DESC
+           ORDER BY cp.is_featured DESC, NULLIF(cp.display_order,0) ASC NULLS LAST, cp.like_count DESC, cp.uploaded_at DESC
            LIMIT 1)                                       AS community_thumbnail_url,
 
           -- user status (safe for null userId; cast so Neon can type $1)

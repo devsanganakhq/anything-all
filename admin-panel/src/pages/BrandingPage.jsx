@@ -3,8 +3,8 @@ import { RotateCcw, Upload } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 import { useToast } from "../components/Toast.jsx";
+import { IMAGE_TYPES, prepareImage } from "../lib/imageUpload.js";
 
-const TYPES = ["image/jpeg", "image/png", "image/webp"];
 const BUILT_IN = "/default-course-banner.jpg";
 
 const src = (image) => (image ? `/api/branding/images/${image.id}` : BUILT_IN);
@@ -13,18 +13,19 @@ const describe = (image) =>
     ? `${image.width} × ${image.height} · ${Math.round(image.byteSize / 1024)} KB · ${image.uploadedBy} · ${formatDateTime(image.createdAt)}`
     : "Original Heathland Links image (built in)";
 
-// The three shapes the app crops this image to.
+// The shapes the app shows this image in. It is always shown whole.
 function Previews({ url }) {
   const frames = [
+    ["List card", "w-[260px] h-[150px] rounded-2xl"],
     ["Course card (Explore, Most played)", "w-[210px] h-[144px] rounded-2xl"],
     ["Club page header", "w-[320px] h-[220px]"],
-    ["List thumbnail", "w-[52px] h-[52px] rounded-2xl"],
+    ["Course row thumbnail", "w-[52px] h-[52px] rounded-2xl"],
   ];
   return (
     <div className="flex flex-wrap items-end gap-6">
       {frames.map(([label, size]) => (
         <figure key={label}>
-          <img src={url} alt={label} className={`${size} object-cover bg-hl-deep`} />
+          <img src={url} alt={label} className={`${size} object-contain bg-hl-deep`} />
           <figcaption className="mt-1.5 text-[11px] text-hl-muted">{label}</figcaption>
         </figure>
       ))}
@@ -58,23 +59,16 @@ export function BrandingPage() {
     if (input.current) input.current.value = "";
   };
 
-  const choose = (event) => {
+  const choose = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    const max = data?.limits.maxBytes ?? 2 * 1024 * 1024;
-    if (!TYPES.includes(file.type) || file.size > max) {
-      toast.push(
-        !TYPES.includes(file.type) ? "Only JPEG, PNG and WebP images are allowed." : "The image is larger than 2 MB.",
-        "error",
-      );
+    try {
+      setPicked({ name: file.name, dataUrl: await prepareImage(file) });
+    } catch (err) {
+      toast.push(err.message, "error");
       clearPicked();
-      return;
     }
-    const reader = new FileReader();
-    reader.onload = () => setPicked({ name: file.name, dataUrl: reader.result });
-    reader.readAsDataURL(file);
   };
-
   const send = async (path, body, done) => {
     setBusy(true);
     try {
@@ -92,8 +86,8 @@ export function BrandingPage() {
     <div>
       <h1 className="font-serif italic text-3xl font-semibold text-hl-ink">Branding</h1>
       <p className="mt-1 mb-6 text-sm text-hl-secondary">
-        The image the app shows for a course that has no photo. A change appears in the app the next
-        time it is opened. Every change is recorded in the Audit Log.
+        The image the app shows for every list and course that has no image of its own. A change appears
+        in the app after a refresh or reopen. Every change is recorded in the Audit Log.
       </p>
 
       {error ? (
@@ -103,7 +97,7 @@ export function BrandingPage() {
       ) : (
         <div className="space-y-5">
           <section className="hl-card p-5">
-            <h2 className="text-sm font-semibold text-hl-ink">Current default course image</h2>
+            <h2 className="text-sm font-semibold text-hl-ink">Current default image</h2>
             <p className="mt-1 mb-4 text-xs text-hl-muted">{describe(data.current)}</p>
             <Previews url={src(data.current)} />
             {data.canRestore && (
@@ -128,10 +122,10 @@ export function BrandingPage() {
           <section className="hl-card p-5">
             <h2 className="text-sm font-semibold text-hl-ink">Replace image</h2>
             <p className="mt-1 mb-3 text-xs text-hl-muted">
-              JPEG, PNG or WebP, up to 2 MB, at least {data.limits.minSide} × {data.limits.minSide} pixels.
-              A square image with the artwork in the middle works best, because screens trim the edges.
+              JPG, PNG or WebP, up to 5 MB, at least {data.limits.minSide} × {data.limits.minSide} pixels.
+              Recommended: 1600 × 1000 pixels or larger, under 2 MB. The app shows the whole image.
             </p>
-            <input ref={input} type="file" accept={TYPES.join(",")} onChange={choose} className="text-xs" />
+            <input ref={input} type="file" accept={IMAGE_TYPES.join(",")} onChange={choose} className="text-xs" />
             {picked && (
               <div className="mt-4">
                 <div className="mb-2 text-xs font-semibold text-hl-ink">Preview of {picked.name}</div>

@@ -1,11 +1,13 @@
-/** GET /api/branding — public: which default course image the app should show. */
+/** GET /api/branding — public: the default image for lists and courses without one. */
 import sql from "@/app/api/utils/sql";
 import { brandingService } from "@/app/api/utils/branding";
 
 export async function GET() {
   try {
+    const current = await brandingService(sql).current();
     return Response.json(
-      { defaultCourseImage: await brandingService(sql).current() },
+      // defaultCourseImage is what the previous app build reads.
+      { defaultListingImage: current, defaultCourseImage: current },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

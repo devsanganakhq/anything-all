@@ -1,12 +1,11 @@
 import { Hono } from "hono";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
-import { imageInfo } from "../utils/imageInfo.js";
+import {
+  describeImage, isMissingSchema, MAX_BYTES, MIGRATION_NEEDED, MIN_SIDE, readImageUpload, storeImage,
+} from "../utils/imageUpload.js";
 
-const KEY = "default_course";
-export const MAX_BYTES = 2 * 1024 * 1024;
-export const MIN_SIDE = 400;
-const MAX_SIDE = 6000;
+const KEY = "default_listing_image";
 
 const summary = (row) =>
   row
@@ -21,16 +20,12 @@ const summary = (row) =>
       }
     : null;
 
-/** Owner-only management of the default course image. Every change is audited. */
+/** Owner-only management of the default list and course image. Every change is audited. */
 export function createBrandingRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql, { ownerOnly: true }));
   app.onError((err, c) => {
-    if (err?.code === "42P01")
-      return c.json(
-        { error: "MIGRATION_REQUIRED", message: "Branding is not set up on this database yet (migration 20261210_branding)." },
-        503,
-      );
+    if (isMissingSchema(err)) return c.json(MIGRATION_NEEDED, 503);
     throw err;
   });
 
@@ -79,45 +74,22 @@ export function createBrandingRoutes({ sql }) {
   });
 
   app.post("/default-course-image", async (c) => {
-    const bad = (message) => c.json({ error: "INVALID_IMAGE", message }, 400);
-    // Base64 is 4/3 of the file; reject oversized bodies before parsing them.
-    if (Number(c.req.header("content-length") || 0) > MAX_BYTES * 1.4 + 1024)
-      return bad("The image is larger than 2 MB.");
-    const body = await c.req.json().catch(() => null);
-    const match = /^data:[^;,]*;base64,([A-Za-z0-9+/]+={0,2})$/.exec(body?.dataUrl || "");
-    if (!match) return bad("Choose a JPEG, PNG or WebP image.");
-    const buf = Buffer.from(match[1], "base64");
-    if (buf.length > MAX_BYTES) return bad("The image is larger than 2 MB.");
-    const info = imageInfo(buf);
-    if (!info) return bad("Only JPEG, PNG and WebP images are allowed.");
-    if (Math.min(info.width, info.height) < MIN_SIDE)
-      return bad(`The image is too small. Both sides must be at least ${MIN_SIDE} pixels.`);
-    if (Math.max(info.width, info.height) > MAX_SIDE)
-      return bad(`The image is too large. Neither side may exceed ${MAX_SIDE} pixels.`);
+    const { image, message } = await readImageUpload(c);
+    if (!image) return c.json({ error: "INVALID_IMAGE", message }, 400);
 
     await sql.transaction(async (tx) => {
       await tx("INSERT INTO branding_settings(key) VALUES($1) ON CONFLICT (key) DO NOTHING", [KEY]);
       // Lock the row so two uploads cannot both record the same "previous".
       const [before] = await tx("SELECT image_id FROM branding_settings WHERE key=$1 FOR UPDATE", [KEY]);
-      const [image] = await tx(
-        `INSERT INTO branding_images(kind,content_type,data,byte_size,width,height,uploaded_by)
-         VALUES($1,$2,decode($3,'base64'),$4,$5,$6,$7) RETURNING id`,
-        [KEY, info.type, buf.toString("base64"), buf.length, info.width, info.height, c.get("admin").email],
-      );
+      const id = await storeImage(tx, KEY, image, c.get("admin").email);
       await tx(
         "UPDATE branding_settings SET previous_image_id=image_id, has_previous=true, image_id=$2, updated_at=NOW() WHERE key=$1",
-        [KEY, image.id],
+        [KEY, id],
       );
-      await audit(tx, c, "branding_default_image_uploaded", before.image_id, image.id, {
-        contentType: info.type,
-        byteSize: buf.length,
-        width: info.width,
-        height: info.height,
-      });
+      await audit(tx, c, "branding_default_image_uploaded", before.image_id, id, describeImage(image));
     });
     return c.json(await state(), 201);
   });
-
   // Swaps current and previous, so a restore can itself be undone.
   app.post("/default-course-image/restore", async (c) => {
     const restored = await sql.transaction(async (tx) => {
