@@ -149,7 +149,7 @@ describe("List images", () => {
       ["list_image_updated", "editor", String(b)],
     ]);
     // Editing the list's text keeps its image.
-    await call(`/api/lists/${b}`, { method: "PUT", body: { title: "B2", description: "", course_ids: [], is_published: true } });
+    await call(`/api/lists/${b}`, { method: "PUT", body: { title: "B2", description: "", course_ids: [], is_published: false } });
     expect((await appLists())[b].own).toBe(true);
   });
 });

@@ -7,8 +7,11 @@ import { Modal } from "../components/Modal.jsx";
 import { ListImage } from "../components/ListImage.jsx";
 import { useToast } from "../components/Toast.jsx";
 
-export function ListsPage() {
+export function ListsPage({ admin }) {
   const toast = useToast();
+  const isOwner = admin?.role === "owner";
+  const [deleting, setDeleting] = useState(null); // what the confirmation shows
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [lists, setLists] = useState([]);
   const [listPage, setListPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
@@ -132,6 +135,29 @@ export function ListsPage() {
     }
   };
 
+  const askDelete = async () => {
+    try {
+      const id = selectedId;
+      setDeleting({ id, ...(await apiRequest(`/api/lists/${id}/usage`)) });
+    } catch (err) {
+      toast.push(err.message || "Could not check the list", "error");
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleteBusy(true);
+    try {
+      await apiRequest(`/api/lists/${deleting.id}`, { method: "DELETE" });
+      toast.push(`"${deleting.title}" deleted.`);
+      setDeleting(null);
+      selectList(null); // reloads and opens the first remaining list
+    } catch (err) {
+      toast.push(err.message || "Could not delete the list", "error");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   const handleCreateList = async (e) => {
     e.preventDefault();
     try {
@@ -142,9 +168,9 @@ export function ListsPage() {
       setNewModal(false);
       setNewTitle("");
       setNewDesc("");
-      toast.push("List created.");
+      toast.push("List created as a draft. Add courses, tick Published and save.");
+      // Changing the selection reloads the lists and opens the new one.
       setSelectedId(res.list.id);
-      loadLists();
     } catch (err) {
       toast.push(err.message || "Could not create list", "error");
     }
@@ -246,6 +272,14 @@ export function ListsPage() {
                 imageId={lists.find((l) => l.id === selectedId)?.image_id ?? null}
                 onChange={setListImage}
               />
+
+              {isOwner && (
+                <div className="flex justify-end">
+                  <button type="button" onClick={askDelete} className="hl-btn-secondary text-xs text-hl-danger">
+                    <Trash2 className="h-3.5 w-3.5" /> Delete list
+                  </button>
+                </div>
+              )}
 
               {/* Add Course Inline Search */}
               <div className="relative">
@@ -362,6 +396,36 @@ export function ListsPage() {
           )}
         </div>
       </div>
+
+      <Modal
+        open={Boolean(deleting)}
+        onClose={() => !deleteBusy && setDeleting(null)}
+        title="Delete this list?"
+        footer={
+          <>
+            <button type="button" onClick={() => setDeleting(null)} disabled={deleteBusy} className="hl-btn-secondary">
+              Cancel
+            </button>
+            <button type="button" onClick={handleDelete} disabled={deleteBusy} className="hl-btn-danger">
+              {deleteBusy ? "Deleting..." : "Delete list"}
+            </button>
+          </>
+        }
+      >
+        {deleting && (
+          <div className="space-y-2 text-sm text-hl-secondary">
+            <p>
+              <strong className="text-hl-ink">{deleting.title}</strong> ({deleting.courses} courses) will be removed from
+              the app. This cannot be undone.
+            </p>
+            <p>
+              Golfers who have started it: <strong>{deleting.started}</strong>. Completed it:{" "}
+              <strong>{deleting.completed}</strong>. List reviews that will be deleted: <strong>{deleting.reviews}</strong>.
+            </p>
+            <p>Their completion achievement and post for this list are removed. Their rounds and course reviews are kept.</p>
+          </div>
+        )}
+      </Modal>
 
       {/* Create New List Modal */}
       <Modal

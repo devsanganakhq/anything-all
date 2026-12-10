@@ -77,114 +77,122 @@ export function createListsRoutes({ sql }) {
     });
   });
 
+  // Writes the ranked courses by moving rows rather than recreating them, so each
+  // course keeps its display name, fee and history details. Rows that do not
+  // count towards completion (not shown on the page) keep their places.
+  async function writeCourses(tx, listId, courseIds) {
+    const rows = await tx(`SELECT * FROM curated_list_courses WHERE list_id = $1 ORDER BY position, id`, [listId]);
+    const wanted = new Set(courseIds);
+    const byCourse = new Map(rows.filter((r) => r.course_id != null).map((r) => [r.course_id, r]));
+    const removed = rows.filter((r) => r.counts_for_completion !== false && !wanted.has(r.course_id));
+    for (const row of removed) await tx(`DELETE FROM curated_list_courses WHERE id = $1`, [row.id]);
+    // Positions are unique within a list: move everything aside before renumbering.
+    await tx(`UPDATE curated_list_courses SET position = position + 1000000 WHERE list_id = $1`, [listId]);
+
+    const kept = rows.filter((r) => r.counts_for_completion === false && !wanted.has(r.course_id));
+    const ranked = [...courseIds];
+    for (let position = 1; ranked.length || kept.length; position++) {
+      if (kept.length && (kept[0].position <= position || !ranked.length)) {
+        await tx(`UPDATE curated_list_courses SET position = $1 WHERE id = $2`, [position, kept.shift().id]);
+        continue;
+      }
+      const courseId = ranked.shift();
+      const row = byCourse.get(courseId);
+      if (row)
+        await tx(`UPDATE curated_list_courses SET position = $1, counts_for_completion = true WHERE id = $2`, [position, row.id]);
+      else
+        await tx(
+          `INSERT INTO curated_list_courses (list_id, course_id, position, counts_for_completion) VALUES ($1, $2, $3, true)`,
+          [listId, courseId, position],
+        );
+    }
+  }
+
+  const rankedIds = async (tx, listId) =>
+    (await tx(
+      `SELECT course_id FROM curated_list_courses
+        WHERE list_id = $1 AND COALESCE(counts_for_completion, true) ORDER BY position`,
+      [listId],
+    )).map((r) => r.course_id);
+
   async function saveList(c, existingId) {
     const admin = c.get("admin");
     const body = await c.req.json().catch(() => ({}));
     const title = String(body.title || "").trim();
     const description = String(body.description || "").trim();
-    const isPublished =
-      body.is_published !== undefined
-        ? Boolean(body.is_published)
-        : body.status === "draft"
-          ? false
-          : true;
-    const displayOrder = Number.isFinite(Number(body.display_order))
-      ? Number(body.display_order)
-      : 0;
     const rawCourseIds = Array.isArray(body.course_ids)
       ? body.course_ids
       : Array.isArray(body.courseIds)
         ? body.courseIds
-        : [];
-    const courseIds = [...new Set(rawCourseIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+        : null; // not sent: leave the courses as they are
+    const courseIds = rawCourseIds && [...new Set(rawCourseIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    const invalid = (message) => c.json({ error: "INVALID_INPUT", message }, 400);
 
-    if (!title) {
-      return c.json({ error: "INVALID_INPUT", message: "List title is required." }, 400);
-    }
+    if (!title) return invalid("List title is required.");
 
     const result = await sql.transaction(async (tx) => {
       let prev = null;
-      let listRow;
-
       if (existingId) {
-        const rows = await tx(`SELECT * FROM curated_lists WHERE id = $1 LIMIT 1`, [existingId]);
-        if (!rows.length) throw Object.assign(new Error("List not found."), { status: 404 });
-        prev = rows[0];
-
-        const [updated] = await tx(
-          `UPDATE curated_lists
-           SET title = $1,
-               description = $2,
-               is_published = $3,
-               display_order = $4,
-               updated_at = NOW()
-           WHERE id = $5
-           RETURNING *`,
-          [title, description, isPublished, displayOrder, existingId],
-        );
-        listRow = updated;
-
-        // Only clear the ranked (counts_for_completion=true) rows. Bonus /
-        // non-counted rows do not appear in the admin edit UI, so wiping
-        // everything used to delete them silently.
-        await tx(
-          `DELETE FROM curated_list_courses
-            WHERE list_id = $1 AND COALESCE(counts_for_completion, true) = true`,
-          [existingId],
-        );
-      } else {
-        const [inserted] = await tx(
-          `INSERT INTO curated_lists (title, description, is_published, display_order)
-           VALUES ($1, $2, $3, $4)
-           RETURNING *`,
-          [title, description, isPublished, displayOrder],
-        );
-        listRow = inserted;
+        [prev] = await tx(`SELECT * FROM curated_lists WHERE id = $1 FOR UPDATE`, [existingId]);
+        if (!prev) return { status: 404 };
       }
+      // A new list is a draft until the admin publishes it.
+      const isPublished =
+        body.is_published !== undefined
+          ? Boolean(body.is_published)
+          : body.status !== undefined
+            ? body.status === "published"
+            : Boolean(prev?.is_published);
+      const previousIds = prev ? await rankedIds(tx, existingId) : [];
+      const nextIds = courseIds ?? previousIds;
+      if (isPublished && !nextIds.length) return { status: 400 };
+      // Kept when not sent: the page has no field for it.
+      const displayOrder = Number.isInteger(body.display_order) ? body.display_order : (prev?.display_order ?? 0);
 
-      for (let i = 0; i < courseIds.length; i++) {
-        // ON CONFLICT: a bonus row may already exist for this course; keep it
-        // but move it into the ranked set at the position the admin chose.
-        await tx(
-          `INSERT INTO curated_list_courses (list_id, course_id, position, counts_for_completion)
-           VALUES ($1, $2, $3, true)
-           ON CONFLICT (list_id, course_id)
-           DO UPDATE SET position = EXCLUDED.position, counts_for_completion = true`,
-          [listRow.id, courseIds[i], i + 1],
-        );
-      }
+      const [listRow] = prev
+        ? await tx(
+            `UPDATE curated_lists SET title = $1, description = $2, is_published = $3, display_order = $4, updated_at = NOW()
+             WHERE id = $5 RETURNING *`,
+            [title, description, isPublished, displayOrder, existingId],
+          )
+        : await tx(
+            `INSERT INTO curated_lists (title, description, is_published, display_order) VALUES ($1, $2, $3, $4) RETURNING *`,
+            [title, description, isPublished, displayOrder],
+          );
+      if (courseIds) await writeCourses(tx, listRow.id, courseIds);
 
       await writeAuditLog(tx, {
         admin,
-        action: existingId ? "list_updated" : "list_created",
+        action: prev ? "list_updated" : "list_created",
         targetType: "curated_list",
         targetId: listRow.id,
         previousValue: prev
-          ? { title: prev.title, description: prev.description, is_published: prev.is_published }
+          ? { title: prev.title, description: prev.description, is_published: prev.is_published, course_ids: previousIds }
           : null,
         newValue: {
           title: listRow.title,
           description: listRow.description,
           is_published: listRow.is_published,
-          course_count: courseIds.length,
-          course_ids: courseIds,
+          course_count: nextIds.length,
+          course_ids: nextIds,
         },
         ipAddress: getClientIp(c),
         userAgent: getUserAgent(c),
       });
-
-      return listRow;
+      return { listRow, courseIds: nextIds };
     });
 
+    if (result.status === 404) return c.json({ error: "NOT_FOUND", message: "List not found." }, 404);
+    if (result.status === 400) return invalid("Add at least one course before publishing this list.");
+    const { listRow } = result;
     return c.json(
       {
-        list: { ...result, status: result.is_published ? "published" : "draft" },
-        course_ids: courseIds,
+        list: { ...listRow, status: listRow.is_published ? "published" : "draft" },
+        course_ids: result.courseIds,
       },
       existingId ? 200 : 201,
     );
   }
-
   app.post("/", (c) => saveList(c, null));
   app.put("/:id", (c) => saveList(c, Number(c.req.param("id"))));
 
@@ -244,27 +252,60 @@ export function createListsRoutes({ sql }) {
     return result ? c.json(result) : noList(c);
   });
 
-  // DELETE /api/lists/:id — Owner-only
-  app.delete("/:id", requireAdmin(sql, { ownerOnly: true }), async (c) => {
-    const admin = c.get("admin");
-    const id = Number(c.req.param("id"));
-    const rows = await sql(`SELECT id, title FROM curated_lists WHERE id = $1`, [id]);
-    if (!rows.length) return c.json({ error: "NOT_FOUND" }, 404);
+  // Older databases may not have the review and award tables yet.
+  const hasTable = async (db, name) => (await db(`SELECT to_regclass($1) IS NOT NULL AS ok`, [name]))[0].ok;
 
-    await sql(`DELETE FROM curated_list_courses WHERE list_id = $1`, [id]);
-    await sql(`DELETE FROM curated_lists WHERE id = $1`, [id]);
+  async function usage(db, id) {
+    const [row] = await db(
+      `SELECT
+         (SELECT COUNT(*)::int FROM curated_list_courses WHERE list_id = $1 AND COALESCE(counts_for_completion, true)) AS courses,
+         (SELECT COUNT(DISTINCT p.user_id)::int FROM curated_list_courses lc JOIN played_courses p ON p.course_id = lc.course_id
+           WHERE lc.list_id = $1 AND COALESCE(lc.counts_for_completion, true)) AS started`,
+      [id],
+    );
+    const count = async (table, where) =>
+      (await hasTable(db, table)) ? (await db(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${where}`, [id]))[0].n : 0;
+    return {
+      ...row,
+      completed: await count("list_completion_awards", "list_id = $1 AND active"),
+      reviews: await count("list_reviews", "list_id = $1"),
+    };
+  }
 
-    await writeAuditLog(sql, {
-      admin,
-      action: "list_deleted",
-      targetType: "curated_list",
-      targetId: id,
-      previousValue: rows[0],
-      ipAddress: getClientIp(c),
-      userAgent: getUserAgent(c),
-    });
-    return c.json({ ok: true });
+  // GET /api/lists/:id/usage — what deleting the list would affect (Owner-only)
+  app.get("/:id/usage", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    const id = listId(c);
+    const [list] = id ? await sql(`SELECT title FROM curated_lists WHERE id = $1`, [id]) : [];
+    if (!list) return noList(c);
+    return c.json({ title: list.title, ...(await usage(sql, id)) });
   });
 
+  // DELETE /api/lists/:id — Owner-only. All or nothing; golfers' rounds are kept.
+  app.delete("/:id", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    const id = listId(c);
+    if (!id) return noList(c);
+    const deleted = await sql.transaction(async (tx) => {
+      const [list] = await tx(`SELECT id, title, description, is_published FROM curated_lists WHERE id = $1 FOR UPDATE`, [id]);
+      if (!list) return false;
+      const affected = await usage(tx, id);
+      const courseIds = await rankedIds(tx, id);
+      await tx(`DELETE FROM feed_posts WHERE post_type = 'list_complete' AND metadata->>'list_id' = $1`, [String(id)]);
+      if (await hasTable(tx, "list_reviews")) await tx(`DELETE FROM list_reviews WHERE list_id = $1`, [id]);
+      if (await hasTable(tx, "list_completion_awards")) await tx(`DELETE FROM list_completion_awards WHERE list_id = $1`, [id]);
+      await tx(`DELETE FROM curated_list_courses WHERE list_id = $1`, [id]);
+      await tx(`DELETE FROM curated_lists WHERE id = $1`, [id]);
+      await writeAuditLog(tx, {
+        admin: c.get("admin"),
+        action: "list_deleted",
+        targetType: "curated_list",
+        targetId: id,
+        previousValue: { ...list, course_ids: courseIds, golfers_started: affected.started, golfers_completed: affected.completed, reviews_removed: affected.reviews },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+      return true;
+    });
+    return deleted ? c.json({ ok: true }) : noList(c);
+  });
   return app;
 }

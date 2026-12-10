@@ -153,7 +153,7 @@ export default function App() {
           path="/lists"
           element={
             <Protected>
-              <ListsPage />
+              <ListsPage admin={auth.admin} />
             </Protected>
           }
         />
