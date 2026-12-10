@@ -12,6 +12,8 @@ export function ListsPage({ admin }) {
   const isOwner = admin?.role === "owner";
   const [deleting, setDeleting] = useState(null); // what the confirmation shows
   const [deletedLists, setDeletedLists] = useState([]);
+  const [purging, setPurging] = useState(null); // saved copy awaiting confirmation
+  const [keepDays, setKeepDays] = useState(30);
   // One request per click, however slow the server is.
   const creating = useRef(false);
   const [creatingList, setCreatingList] = useState(false);
@@ -71,13 +73,27 @@ export function ListsPage({ admin }) {
   const loadDeleted = useCallback(() => {
     if (!isOwner) return;
     apiRequest("/api/lists/deleted")
-      .then((d) => setDeletedLists(d.lists || []))
+      .then((d) => {
+        setDeletedLists(d.lists || []);
+        if (d.keepDays) setKeepDays(d.keepDays);
+      })
       .catch(() => {});
   }, [isOwner]);
 
   useEffect(() => {
     loadDeleted();
   }, [loadDeleted]);
+
+  const handlePurge = async () => {
+    try {
+      await apiRequest(`/api/lists/deleted/${purging.id}`, { method: "DELETE" });
+      toast.push(`"${purging.title}" permanently deleted.`);
+    } catch (err) {
+      toast.push(err.message || "Could not delete the copy", "error");
+    }
+    setPurging(null);
+    loadDeleted();
+  };
 
   const handleRestore = async (record) => {
     try {
@@ -273,14 +289,19 @@ export function ListsPage({ admin }) {
               </div>
               <ul className="divide-y divide-hl-border">
                 {deletedLists.map((d) => (
-                  <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm text-hl-ink">{d.title}</div>
-                      <div className="text-xs text-hl-muted">Deleted {formatDateTime(d.deleted_at)}</div>
+                  <li key={d.id} className="px-4 py-3">
+                    <div className="truncate text-sm text-hl-ink">{d.title}</div>
+                    <div className="text-xs text-hl-muted">
+                      Deleted {formatDateTime(d.deleted_at)} · {d.days_left} {d.days_left === 1 ? "day" : "days"} left
                     </div>
-                    <button type="button" onClick={() => handleRestore(d)} className="hl-btn-secondary shrink-0 text-xs">
-                      Restore
-                    </button>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" onClick={() => handleRestore(d)} className="hl-btn-secondary text-xs">
+                        Restore
+                      </button>
+                      <button type="button" onClick={() => setPurging(d)} className="hl-btn-secondary text-xs text-hl-danger">
+                        Delete permanently
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -469,7 +490,7 @@ export function ListsPage({ admin }) {
           <div className="space-y-2 text-sm text-hl-secondary">
             <p>
               <strong className="text-hl-ink">{deleting.title}</strong> ({deleting.courses} courses) will be removed from
-              the app. You can restore it afterwards under Deleted lists.
+              the app. You can restore it for {keepDays} days under Deleted lists.
             </p>
             <p>
               Golfers who have started it: <strong>{deleting.started}</strong>. Completed it:{" "}
@@ -478,6 +499,27 @@ export function ListsPage({ admin }) {
             <p>Their completion achievement and post for this list are removed. Their rounds and course reviews are kept.</p>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(purging)}
+        onClose={() => setPurging(null)}
+        title="Delete permanently?"
+        footer={
+          <>
+            <button type="button" onClick={() => setPurging(null)} className="hl-btn-secondary">
+              Cancel
+            </button>
+            <button type="button" onClick={handlePurge} className="hl-btn-danger">
+              Delete permanently
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-hl-secondary">
+          <strong className="text-hl-ink">{purging?.title}</strong> can no longer be restored after this. This cannot be
+          undone.
+        </p>
       </Modal>
 
       {/* Create New List Modal */}

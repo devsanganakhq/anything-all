@@ -7,6 +7,10 @@ import {
   describeImage, isMissingSchema, MIGRATION_NEEDED, readImageUpload, storeImage,
 } from "../utils/imageUpload.js";
 
+// How long a deleted list can still be restored. The app server's daily job
+// removes expired copies too (web/src/app/api/internal/push-retry).
+const KEEP_DAYS = 30;
+
 export function createListsRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
@@ -307,21 +311,55 @@ export function createListsRoutes({ sql }) {
     );
   }
 
+  const purgeExpired = () =>
+    sql(`DELETE FROM deleted_lists WHERE deleted_at < NOW() - make_interval(days => $1)`, [KEEP_DAYS]);
+  const recordId = (c) => {
+    const id = Number(c.req.param("deletedId"));
+    return Number.isSafeInteger(id) && id > 0 && id < 2 ** 31 ? id : null;
+  };
+
+  // DELETE /api/lists/deleted/:deletedId — remove the saved copy for good (Owner-only)
+  app.delete("/deleted/:deletedId", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    const id = recordId(c);
+    const removed = id
+      ? await sql.transaction(async (tx) => {
+          const [record] = await tx(`DELETE FROM deleted_lists WHERE id = $1 RETURNING list_id, title`, [id]);
+          if (!record) return false;
+          await writeAuditLog(tx, {
+            admin: c.get("admin"),
+            action: "list_permanently_deleted",
+            targetType: "curated_list",
+            targetId: record.list_id,
+            previousValue: { title: record.title },
+            ipAddress: getClientIp(c),
+            userAgent: getUserAgent(c),
+          });
+          return true;
+        })
+      : false;
+    return removed ? c.json({ ok: true }) : noList(c);
+  });
+
   // GET /api/lists/deleted — lists that can still be restored (Owner-only)
   app.get("/deleted", requireAdmin(sql, { ownerOnly: true }), async (c) => {
-    if (!(await hasTable(sql, "deleted_lists"))) return c.json({ lists: [] });
+    if (!(await hasTable(sql, "deleted_lists"))) return c.json({ lists: [], keepDays: KEEP_DAYS });
+    await purgeExpired();
     const lists = await sql(
-      `SELECT id, title, deleted_by, deleted_at FROM deleted_lists WHERE restored_at IS NULL ORDER BY deleted_at DESC, id DESC`,
+      `SELECT id, title, deleted_by, deleted_at,
+              GREATEST(1, CEIL(EXTRACT(EPOCH FROM deleted_at + make_interval(days => $1) - NOW()) / 86400))::int AS days_left
+         FROM deleted_lists ORDER BY deleted_at DESC, id DESC`,
+      [KEEP_DAYS],
     );
-    return c.json({ lists });
+    return c.json({ lists, keepDays: KEEP_DAYS });
   });
 
   // POST /api/lists/deleted/:deletedId/restore (Owner-only)
   app.post("/deleted/:deletedId/restore", requireAdmin(sql, { ownerOnly: true }), async (c) => {
-    const deletedId = Number(c.req.param("deletedId"));
-    if (!Number.isSafeInteger(deletedId) || deletedId < 1 || deletedId >= 2 ** 31) return noList(c);
+    const deletedId = recordId(c);
+    if (!deletedId) return noList(c);
+    await purgeExpired();
     const outcome = await sql.transaction(async (tx) => {
-      const [record] = await tx(`SELECT * FROM deleted_lists WHERE id = $1 AND restored_at IS NULL FOR UPDATE`, [deletedId]);
+      const [record] = await tx(`SELECT * FROM deleted_lists WHERE id = $1 FOR UPDATE`, [deletedId]);
       if (!record) return { status: 404 };
       const { list, courses = [], reviews = [], awards = [], posts = [] } = record.snapshot;
       const clash = await tx(`SELECT 1 FROM curated_lists WHERE id = $1 OR to_jsonb(curated_lists)->>'source_key' = $2`, [
@@ -360,7 +398,8 @@ export function createListsRoutes({ sql }) {
           ]);
       }
 
-      await tx(`UPDATE deleted_lists SET restored_at = NOW() WHERE id = $1`, [deletedId]);
+      // The copy has done its job; nothing extra is kept.
+      await tx(`DELETE FROM deleted_lists WHERE id = $1`, [deletedId]);
       await writeAuditLog(tx, {
         admin: c.get("admin"),
         action: "list_restored",
@@ -372,7 +411,7 @@ export function createListsRoutes({ sql }) {
       });
       return { status: 200, id: list.id };
     });
-    if (outcome.status === 404) return c.json({ error: "NOT_FOUND", message: "This list has already been restored." }, 404);
+    if (outcome.status === 404) return c.json({ error: "NOT_FOUND", message: "This list is no longer available to restore." }, 404);
     if (outcome.status === 409)
       return c.json({ error: "ALREADY_EXISTS", message: "A list from the same source exists again, so this copy cannot be restored." }, 409);
     return c.json({ list_id: outcome.id });

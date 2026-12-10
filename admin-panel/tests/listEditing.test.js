@@ -53,6 +53,8 @@ describe("List editing and deleting", () => {
       await pg.exec(read("..", "web", "migrations", `${f}.sql`));
     await pg.exec(read("migrations", "20261130_admin_panel.sql"));
     await pg.exec(read("..", "web", "migrations", "20261213_deleted_lists.sql"));
+    await pg.exec(read("..", "web", "migrations", "20261214_deleted_lists_privacy.sql"));
+    await pg.exec(read("..", "web", "migrations", "20261214_deleted_lists_privacy.sql")); // safe to run twice
     app = createAdminApp({ sql, encryptionKeyHex: crypto.randomBytes(32).toString("hex"), adminAppUrl: ORIGIN });
     const session = async (email, role) => {
       const [row] = await sql(
@@ -110,6 +112,43 @@ describe("List editing and deleting", () => {
     expect(empty.status).toBe(400);
     expect(empty.data.message).toMatch(/at least one course/);
     expect((await call(`/api/lists/${made.data.list.id}`, { method: "DELETE" })).status).toBe(200);
+  });
+
+  it("saved copies expire after 30 days, can be removed for good, and forget deleted golfers", async () => {
+    const [golfer] = await sql("INSERT INTO users(email,password,first_name) VALUES('z@example.test','x','Z') RETURNING id");
+    const [other] = await sql("INSERT INTO users(email,password,first_name) VALUES('y@example.test','x','Y') RETURNING id");
+    const make = async (title) => {
+      const [list] = await sql("INSERT INTO curated_lists(title,is_published,created_by) VALUES($1,true,$2) RETURNING id", [title, golfer.id]);
+      for (const u of [golfer, other])
+        await sql("INSERT INTO list_reviews(list_id,user_id,scores,rating,review_text) VALUES($1,$2,'{}',4,$3)", [list.id, u.id, `words of ${u.id}`]);
+      expect((await call(`/api/lists/${list.id}`, { method: "DELETE" })).status).toBe(200);
+      return (await call("/api/lists/deleted")).data.lists.find((d) => d.title === title);
+    };
+
+    const kept = await make("Kept copy");
+    expect(kept.days_left).toBe(30);
+
+    // Account deletion strips that golfer from every saved copy.
+    await sql("DELETE FROM users WHERE id=$1", [golfer.id]);
+    const [{ snapshot }] = await sql("SELECT snapshot FROM deleted_lists WHERE id=$1", [kept.id]);
+    expect(snapshot.reviews.map((r) => r.user_id)).toEqual([other.id]);
+    expect(snapshot.list.created_by).toBeNull();
+    expect(JSON.stringify(snapshot)).not.toContain(`words of ${golfer.id}`);
+
+    // Day 29: still there. Day 31: gone, and cannot be restored.
+    await sql("UPDATE deleted_lists SET deleted_at = NOW() - INTERVAL '29 days' WHERE id=$1", [kept.id]);
+    expect((await call("/api/lists/deleted")).data.lists.find((d) => d.id === kept.id).days_left).toBe(1);
+    await sql("UPDATE deleted_lists SET deleted_at = NOW() - INTERVAL '31 days' WHERE id=$1", [kept.id]);
+    expect((await call(`/api/lists/deleted/${kept.id}/restore`, { method: "POST", body: {} })).status).toBe(404);
+    expect(await n("SELECT COUNT(*) n FROM deleted_lists WHERE id=$1", [kept.id])).toBe(0);
+
+    await sql("INSERT INTO users(id,email,password,first_name) VALUES($1,'z2@example.test','x','Z')", [golfer.id]);
+    const doomed = await make("Doomed copy");
+    expect((await call(`/api/lists/deleted/${doomed.id}`, { method: "DELETE", cookie: editor })).status).toBe(403);
+    expect((await call(`/api/lists/deleted/${doomed.id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await call(`/api/lists/deleted/${doomed.id}`, { method: "DELETE" })).status).toBe(404);
+    expect(await n("SELECT COUNT(*) n FROM deleted_lists WHERE id=$1", [doomed.id])).toBe(0);
+    expect(await n("SELECT COUNT(*) n FROM admin_audit_log WHERE action='list_permanently_deleted'")).toBe(1);
   });
 
   it("deleting a reviewed, completed list removes it cleanly and keeps rounds", async () => {
