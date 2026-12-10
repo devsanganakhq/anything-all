@@ -11,6 +11,7 @@ import {
   formatCourseLocation,
 } from "@/utils/courseDisplayName";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
+import { useDefaultCourseImage } from "@/utils/branding";
 
 const LOGO_SIZE = 52;
 
@@ -32,6 +33,9 @@ export function resolveCourseLogoUrl(item) {
 export function CourseListLogo({ url, label, size = LOGO_SIZE }) {
   const [failed, setFailed] = useState(false);
   const showRemote = Boolean(url) && !failed;
+  const custom = useDefaultCourseImage();
+  const [failedDefault, setFailedDefault] = useState(null);
+  const customDefault = custom && custom !== failedDefault ? { uri: custom } : null;
   const radius = Math.round(size * 0.28);
 
   return (
@@ -47,11 +51,12 @@ export function CourseListLogo({ url, label, size = LOGO_SIZE }) {
       }}
     >
       <Image
-        source={showRemote ? { uri: url } : DEFAULT_COURSE_LOGO}
+        source={showRemote ? { uri: url } : customDefault || DEFAULT_COURSE_LOGO}
         style={{ width: size, height: size, borderRadius: radius }}
         contentFit="cover"
         onError={() => {
           if (showRemote) setFailed(true);
+          else if (customDefault) setFailedDefault(custom);
         }}
       />
     </View>

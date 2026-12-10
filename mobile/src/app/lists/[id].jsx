@@ -9,17 +9,15 @@ import {
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Image } from "expo-image";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
 import { CourseListRow } from "@/components/CourseListRow";
 import { RatingStars } from "@/components/RatingStars";
-import { ReviewPhotoLightbox } from "@/components/Home/ReviewPhotos";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 export default function ListDetail() {
   const { id } = useLocalSearchParams(),
     router = useRouter(),
     insets = useSafeAreaInsets();
   const [reviewLimit, setReviewLimit] = useState(10);
-  const [lightbox, setLightbox] = useState(null);
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["curated-list", id],
     queryFn: async () => {
@@ -228,23 +226,10 @@ export default function ListDetail() {
                 <Text style={{ color: Colors.textSecondary, marginTop: 10 }}>
                   {review.review_text}
                 </Text>
-                <View style={{ flexDirection: "row", gap: 6, marginTop: 10 }}>
-                  {review.photos.map((uri, index) => (
-                    <TouchableOpacity
-                      key={uri}
-                      accessibilityRole="imagebutton"
-                      accessibilityLabel={`View photo from ${review.name}'s review`}
-                      onPress={() =>
-                        setLightbox({ uri, index, photos: review.photos })
-                      }
-                    >
-                      <Image
-                        source={{ uri }}
-                        style={{ width: 80, height: 80, borderRadius: 6 }}
-                      />
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                <PhotoCarousel
+                  urls={review.photos}
+                  style={{ marginHorizontal: -16, marginTop: 10 }}
+                />
               </View>
             ))}
             {data.reviews.length > reviewLimit ? (
@@ -261,11 +246,6 @@ export default function ListDetail() {
           </>
         )}
       </ScrollView>
-      <ReviewPhotoLightbox
-        lightbox={lightbox}
-        photos={lightbox?.photos || []}
-        onClose={() => setLightbox(null)}
-      />
     </View>
   );
 }

@@ -7,7 +7,7 @@ import { CardHeader } from "./CardHeader";
 import { ActivityHeadline } from "./ActivityHeadline";
 import { ReactionBar } from "./ReactionBar";
 import { CardPhoto } from "./CardPhoto";
-import { ReviewPhotos } from "./ReviewPhotos";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 import { CourseBlock } from "./PostBlocks/CourseBlock";
 import { WishlistBlock } from "./PostBlocks/WishlistBlock";
 import { PhotosBlock } from "./PostBlocks/PhotosBlock";
@@ -33,6 +33,16 @@ export function FeedCard({
   const meta = POST_TYPE_META[post.post_type] || POST_TYPE_META.played_course;
   const md = post.metadata || {};
   const isClub = post.post_type === "club_update";
+  const isActivity = post.post_type === "review" || post.post_type === "played_course";
+  // The golfer's own photos. Posts that have them run edge to edge.
+  const userPhotos = (
+    isActivity || post.post_type === "photos"
+      ? post.photo_urls?.length
+        ? post.photo_urls
+        : [post.primary_photo]
+      : []
+  ).filter(Boolean);
+  const fullBleed = userPhotos.length > 0;
 
   if (
     !SHOW_RANKINGS &&
@@ -46,10 +56,12 @@ export function FeedCard({
     <View
       style={{
         backgroundColor: Colors.white,
-        marginHorizontal: 14,
+        marginHorizontal: fullBleed ? 0 : 14,
         marginBottom: 14,
-        borderRadius: 20,
+        borderRadius: fullBleed ? 0 : 20,
         borderWidth: 1,
+        borderLeftWidth: fullBleed ? 0 : 1,
+        borderRightWidth: fullBleed ? 0 : 1,
         borderColor: Colors.border,
         ...Shadow.card,
         overflow: "hidden",
@@ -65,8 +77,11 @@ export function FeedCard({
       <ActivityHeadline post={post} meta={meta} md={md} />
 
       {/* ── Type-specific bodies ── */}
-      {(post.post_type === "played_course" || post.post_type === "review") && (
-        <CourseBlock post={post} onCoursePress={onCoursePress} />
+      {isActivity && fullBleed && (
+        <PhotoCarousel urls={userPhotos} style={{ marginBottom: 8 }} />
+      )}
+      {isActivity && (
+        <CourseBlock post={post} onCoursePress={onCoursePress} hasPhotos={fullBleed} />
       )}
       {post.post_type === "wishlist" && (
         <WishlistBlock post={post} onCoursePress={onCoursePress} />
@@ -121,18 +136,6 @@ export function FeedCard({
               {post.caption}
             </Text>
           </View>
-        )}
-
-      {/* Review / played-course user photos (attached with the round) */}
-      {(post.post_type === "review" || post.post_type === "played_course") &&
-        (post.photo_urls?.length > 0 || post.primary_photo) && (
-          <ReviewPhotos
-            urls={
-              post.photo_urls?.length
-                ? post.photo_urls
-                : [post.primary_photo]
-            }
-          />
         )}
 
       {/* Primary photo (for other non-photo types that have one) */}

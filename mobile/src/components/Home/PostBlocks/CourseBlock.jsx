@@ -5,13 +5,13 @@ import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Calendar, Star, Trophy } from "lucide-react-native";
-import { Colors, Radius } from "@/constants/theme";
+import { Colors, Radius, TIGHT_FONT_SCALE } from "@/constants/theme";
 import { countryFlag } from "@/components/Home/utils";
 import { THUMB_H } from "@/components/Home/constants";
 import { formatCourseHolesPar } from "@/utils/courseDisplayName";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 
-export function CourseBlock({ post, onCoursePress }) {
+export function CourseBlock({ post, onCoursePress, hasPhotos = false }) {
   const router = useRouter();
   // A review post opens that exact review on the club page.
   const reviewId = Number(post.metadata?.course_review_id);
@@ -44,8 +44,15 @@ export function CourseBlock({ post, onCoursePress }) {
       <TouchableOpacity
         onPress={onCoursePress}
         activeOpacity={0.75}
-        style={{ paddingHorizontal: 14, paddingBottom: 10 }}
+        style={{
+          paddingHorizontal: 14,
+          paddingBottom: 10,
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: 12,
+        }}
       >
+        <View style={{ flex: 1, minWidth: 0 }}>
         <Text
           style={{
             fontSize: 20,
@@ -79,10 +86,26 @@ export function CourseBlock({ post, onCoursePress }) {
             </Text>
           ) : null}
         </View>
+        </View>
+        {hasPhotos && post.rating != null ? (
+          <View
+            accessible
+            accessibilityLabel={`Rated ${Number(post.rating).toFixed(1)} out of 5`}
+            style={{ alignItems: "flex-end" }}
+          >
+            <Text
+              maxFontSizeMultiplier={TIGHT_FONT_SCALE}
+              style={{ fontSize: 30, fontWeight: "800", color: Colors.green, lineHeight: 34 }}
+            >
+              {Number(post.rating).toFixed(1)}
+            </Text>
+            <RatingStars rating={post.rating} size={11} />
+          </View>
+        ) : null}
       </TouchableOpacity>
 
       {/* Inset Rounded Course Image with Frosted Forest Overlay Pills */}
-      {post.course_image_url && (
+      {!hasPhotos && post.course_image_url && (
         <View style={{ paddingHorizontal: 12, marginBottom: 10 }}>
           <TouchableOpacity
             activeOpacity={0.92}
@@ -170,7 +193,7 @@ export function CourseBlock({ post, onCoursePress }) {
       )}
 
       {/* Rating stars row — only without a hero image, which carries the rating pill */}
-      {post.rating != null && !post.course_image_url && (
+      {!hasPhotos && post.rating != null && !post.course_image_url && (
         <View
           style={{
             flexDirection: "row",

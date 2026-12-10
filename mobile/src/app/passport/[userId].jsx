@@ -5,11 +5,11 @@
  * Static siblings (achievements, history, played, wishlist) take precedence.
  */
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { useAuthStore } from "@/utils/auth/store";
+import { useMyProfileId } from "@/utils/useMyProfileId";
 
 export default function SharedPassportLink() {
   const { userId } = useLocalSearchParams();
-  const myId = useAuthStore((state) => state.auth?.user?.id);
+  const myId = useMyProfileId();
   const id = String(userId || "");
   if (!/^\d+$/.test(id)) return <Redirect href="/(tabs)/home" />;
   if (myId != null && String(myId) === id)

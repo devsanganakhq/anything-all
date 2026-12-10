@@ -10,6 +10,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Colors, Spacing, Radius } from "@/constants/theme";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 export default function History() {
   const router = useRouter(),
     insets = useSafeAreaInsets(),
@@ -139,6 +140,10 @@ export default function History() {
               <Text style={{ color: Colors.textSecondary, marginTop: 8 }}>
                 {item.review_text || item.comments}
               </Text>
+              <PhotoCarousel
+                urls={item.photos}
+                style={{ marginHorizontal: -16, marginTop: 10 }}
+              />
               {(!userId || Number(userId) === currentUserId) && (
                 <TouchableOpacity
                   onPress={() =>

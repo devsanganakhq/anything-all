@@ -28,6 +28,7 @@ import {
   formatCourseLocation,
 } from "@/utils/courseDisplayName";
 import { RatingStars } from "@/components/RatingStars";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 
 export const PREVIEW_LIMIT = { played: 10, wishlist: 10, rounds: 10, reviews: 3 };
 
@@ -322,12 +323,11 @@ function PassportRow({ kind, item, isOwn, last }) {
   return (
     <View
       style={{
-        flexDirection: "row",
-        alignItems: "center",
         borderBottomWidth: last ? 0 : 1,
         borderBottomColor: Colors.border,
       }}
     >
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
       <TouchableOpacity
         accessibilityRole="button"
         onPress={open}
@@ -386,6 +386,8 @@ function PassportRow({ kind, item, isOwn, last }) {
       ) : (
         <ChevronRight size={16} color={Colors.textMuted} strokeWidth={1.8} style={{ marginRight: 10 }} />
       )}
+    </View>
+    {isReview ? <PhotoCarousel urls={item.photos} style={{ marginBottom: 8 }} /> : null}
     </View>
   );
 }

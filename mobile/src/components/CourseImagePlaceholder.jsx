@@ -14,9 +14,10 @@
  *   height      number   — container height (default 220)
  *   style       object?  — additional View style overrides
  */
-import React from "react";
+import React, { useState } from "react";
 import { View } from "react-native";
 import { Image } from "expo-image";
+import { useDefaultCourseImage } from "@/utils/branding";
 
 export const DEFAULT_COURSE_BANNER = require("../../assets/images/default-course-banner.jpg");
 
@@ -25,12 +26,18 @@ export function CourseImagePlaceholder({
   height = 220,
   style,
 }) {
+  // The owner's image from the admin panel, else the one built into the app.
+  const custom = useDefaultCourseImage();
+  const [failedUrl, setFailedUrl] = useState(null);
+  const remote = custom && custom !== failedUrl ? custom : null;
   return (
     <View
       style={[{ height, overflow: "hidden", backgroundColor: "#0b160f" }, style]}
     >
       <Image
-        source={DEFAULT_COURSE_BANNER}
+        source={remote ? { uri: remote } : DEFAULT_COURSE_BANNER}
+        onError={() => remote && setFailedUrl(remote)}
+        cachePolicy="memory-disk"
         accessibilityLabel={courseName}
         style={{ width: "100%", height: "100%" }}
         contentFit="cover"

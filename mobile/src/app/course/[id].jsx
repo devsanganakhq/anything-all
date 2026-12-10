@@ -115,6 +115,7 @@ export default function CourseDetailScreen() {
   );
   const reviewListY = useRef(0);
   const scrolledToReview = useRef(null);
+  const reviewScrollStarted = useRef(0);
   const [wishlisted, setWishlisted] = useState(false);
   const [alreadyPlayed, setAlreadyPlayed] = useState(false);
   const [following, setFollowing] = useState(false);
@@ -282,8 +283,12 @@ export default function CourseDetailScreen() {
         reviewListY.current = listY;
         return;
       }
-      if (!focusReviewId || scrolledToReview.current === focusReviewId) return;
-      scrolledToReview.current = focusReviewId;
+      if (!focusReviewId) return;
+      // Photos above can still be sizing, so follow the review for a moment.
+      if (scrolledToReview.current !== focusReviewId) {
+        scrolledToReview.current = focusReviewId;
+        reviewScrollStarted.current = Date.now();
+      } else if (Date.now() - reviewScrollStarted.current > 2500) return;
       const y =
         tabContentOffsetY.current +
         reviewListY.current +

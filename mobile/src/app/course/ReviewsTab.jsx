@@ -1,22 +1,20 @@
 import { RatingStars } from "@/components/RatingStars";
 import { COURSE_CATEGORIES } from "@/utils/reviewCriteria";
-import React, { useState } from "react";
+import React from "react";
 import {
   View,
   Text,
   TouchableOpacity,
-  ScrollView,
 } from "react-native";
 import { Star, PenLine, CalendarDays } from "lucide-react-native";
 import { useRouter } from "expo-router";
-import { Image } from "expo-image";
 import { Colors, Radius, Shadow } from "@/constants/theme";
 import { SectionLabel, EmptySection } from "./SharedComponents";
 import { formatDate } from "./utils";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PressableUser } from "@/components/PressableUser";
-import { useAuthStore } from "@/utils/auth/store";
-import { ReviewPhotoLightbox } from "@/components/Home/ReviewPhotos";
+import { useMyProfileId } from "@/utils/useMyProfileId";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 
 function photosForReview(rev) {
   const raw = rev?.photos;
@@ -49,8 +47,7 @@ export function ReviewsTab({
   onReviewLayout,
 }) {
   const router = useRouter();
-  const currentUserId = useAuthStore((state) => state.auth?.user?.id);
-  const [lightbox, setLightbox] = useState(null);
+  const currentUserId = useMyProfileId();
   return (
     <>
       {/* Rating summary (#25/#26): score, fractional stars, review count. */}
@@ -316,43 +313,12 @@ export function ReviewsTab({
                   </TouchableOpacity>
                 ) : null}
                 {photos.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={{ flexGrow: 0, marginTop: rev.review_text ? 12 : 4 }}
-                    contentContainerStyle={{ gap: 8 }}
-                  >
-                    {photos.map((photo, photoIndex) => {
-                      const uri = photo.thumbnail_url || photo.image_url;
-                      return (
-                        <TouchableOpacity
-                          key={photo.id || uri}
-                          onPress={() =>
-                            setLightbox({
-                              uri: photo.image_url || uri,
-                              index: photoIndex,
-                              photos: photos.map(
-                                (p) => p.image_url || p.thumbnail_url,
-                              ),
-                              captions: photos.map((p) => p.caption),
-                            })
-                          }
-                          activeOpacity={0.85}
-                        >
-                          <Image
-                            source={{ uri }}
-                            style={{
-                              width: 88,
-                              height: 88,
-                              borderRadius: Radius.sm,
-                              backgroundColor: Colors.ivoryDeep,
-                            }}
-                            contentFit="cover"
-                          />
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
+                  // Bleeds through the card's 15px padding, edge to edge.
+                  <PhotoCarousel
+                    urls={photos.map((p) => p.image_url || p.thumbnail_url)}
+                    captions={photos.map((p) => p.caption)}
+                    style={{ marginHorizontal: -15, marginTop: rev.review_text ? 12 : 4 }}
+                  />
                 ) : null}
               </View>
             );
@@ -400,11 +366,6 @@ export function ReviewsTab({
         </TouchableOpacity>
       )}
 
-      <ReviewPhotoLightbox
-        lightbox={lightbox}
-        photos={lightbox?.photos || []}
-        onClose={() => setLightbox(null)}
-      />
     </>
   );
 }

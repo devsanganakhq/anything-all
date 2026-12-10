@@ -13,6 +13,7 @@ import {
   ScrollText,
   LogOut,
   ShieldCheck,
+  Image as ImageIcon,
 } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 
@@ -70,6 +71,7 @@ export function Shell({ admin, onLogout, children, countsVersion = 0 }) {
         { to: "/bulk-upload", label: "Bulk Upload", icon: Upload },
         { to: "/lists", label: "Lists & Rankings", icon: ListOrdered },
         { to: "/communities", label: "Communities", icon: MessagesSquare },
+        ...(isOwner ? [{ to: "/branding", label: "Branding", icon: ImageIcon }] : []),
       ],
     },
     {

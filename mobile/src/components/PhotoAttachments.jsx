@@ -11,7 +11,7 @@ import * as ImagePicker from "expo-image-picker";
 import { Camera, X } from "lucide-react-native";
 import useUpload from "@/utils/useUpload";
 import { Colors, Radius } from "@/constants/theme";
-import { ReviewPhotoLightbox } from "@/components/Home/ReviewPhotos";
+import { ReviewPhotoLightbox } from "@/components/PhotoViewer";
 
 export function usePhotoAttachments({
   photos,

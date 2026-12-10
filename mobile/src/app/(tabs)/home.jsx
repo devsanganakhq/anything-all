@@ -336,6 +336,10 @@ export default function HomeScreen() {
         data={posts}
         renderItem={renderPost}
         keyExtractor={keyExtractor}
+        // Render a few screens ahead, so off-screen photos are not all loaded.
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={7}
         contentContainerStyle={{ paddingTop: 12 }}
         showsVerticalScrollIndicator={false}
         onEndReached={onEndReached}

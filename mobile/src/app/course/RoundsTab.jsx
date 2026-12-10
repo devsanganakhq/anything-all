@@ -4,10 +4,10 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Colors, Radius } from "@/constants/theme";
 import { UserAvatar } from "@/components/UserAvatar";
-import { useAuthStore } from "@/utils/auth/store";
+import { useMyProfileId } from "@/utils/useMyProfileId";
 export function RoundsTab({ rounds = [], courseId, courseName, onOpenReview }) {
   const router = useRouter();
-  const currentUserId = useAuthStore((state) => state.auth?.user?.id);
+  const currentUserId = useMyProfileId();
   return (
     <View>
       {rounds.map((r) => (

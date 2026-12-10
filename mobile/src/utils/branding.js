@@ -1,0 +1,48 @@
+/**
+ * The owner-managed default course image. The last value is cached on the
+ * device, and refreshed on every app open and return to the foreground.
+ * null = use the image built into the app.
+ */
+import { useEffect } from "react";
+import { AppState } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { create } from "zustand";
+
+const STORAGE_KEY = "hl.defaultCourseImage";
+const useBranding = create(() => ({ url: null }));
+let started = false;
+let fresh = false;
+
+export async function refreshBranding() {
+  try {
+    const response = await fetch("/api/branding");
+    if (!response.ok) return; // keep the cached image
+    const path = (await response.json())?.defaultCourseImage?.url;
+    const url = path ? `${process.env.EXPO_PUBLIC_BASE_URL}${path}` : null;
+    fresh = true;
+    useBranding.setState({ url });
+    if (url) await AsyncStorage.setItem(STORAGE_KEY, url);
+    else await AsyncStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Offline: keep the cached image.
+  }
+}
+
+function start() {
+  if (started) return;
+  started = true;
+  AsyncStorage.getItem(STORAGE_KEY)
+    .then((url) => {
+      if (url && !fresh) useBranding.setState({ url });
+    })
+    .catch(() => {});
+  refreshBranding();
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") refreshBranding();
+  });
+}
+
+export function useDefaultCourseImage() {
+  useEffect(start, []);
+  return useBranding((state) => state.url);
+}
