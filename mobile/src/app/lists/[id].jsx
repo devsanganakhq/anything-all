@@ -55,6 +55,7 @@ export default function ListDetail() {
           <>
             <BrandImage
               list={data.list}
+              slot="list_card"
               label={`${data.list.title} image`}
               style={{ height: 190, borderRadius: Radius.lg, marginBottom: 16 }}
             />

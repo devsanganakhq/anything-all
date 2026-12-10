@@ -210,7 +210,9 @@ export function createListsRoutes({ sql }) {
     if (!list) return noList(c);
     const [row] = await sql(
       `SELECT content_type, encode(data,'base64') AS data FROM branding_images
-        WHERE id = COALESCE($1::int, (SELECT image_id FROM branding_settings WHERE key='default_listing_image'))`,
+        WHERE id = COALESCE($1::int,
+          (SELECT image_id FROM branding_settings WHERE key='list_card'),
+          (SELECT image_id FROM branding_settings WHERE key='default_listing_image'))`,
       [list.image_id],
     );
     if (!row) return c.redirect("/default-course-banner.jpg", 302);
@@ -280,6 +282,102 @@ export function createListsRoutes({ sql }) {
     return c.json({ title: list.title, ...(await usage(sql, id)) });
   });
 
+  // Full rows, so a restore puts back exactly what was there.
+  const copyRows = async (tx, table, where, params) =>
+    (await hasTable(tx, table))
+      ? (await tx(`SELECT to_jsonb(t) AS row FROM ${table} t WHERE ${where}`, params)).map((r) => r.row)
+      : [];
+
+  async function insertRows(tx, table, records) {
+    if (!records.length) return;
+    const columns = (
+      await tx(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = $1 AND is_generated = 'NEVER'`,
+        [table],
+      )
+    )
+      .map((r) => r.column_name)
+      .filter((name) => name in records[0])
+      .map((name) => `"${name}"`)
+      .join(", ");
+    await tx(
+      `INSERT INTO ${table} (${columns}) SELECT ${columns} FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`,
+      [JSON.stringify(records)],
+    );
+  }
+
+  // GET /api/lists/deleted — lists that can still be restored (Owner-only)
+  app.get("/deleted", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    if (!(await hasTable(sql, "deleted_lists"))) return c.json({ lists: [] });
+    const lists = await sql(
+      `SELECT id, title, deleted_by, deleted_at FROM deleted_lists WHERE restored_at IS NULL ORDER BY deleted_at DESC, id DESC`,
+    );
+    return c.json({ lists });
+  });
+
+  // POST /api/lists/deleted/:deletedId/restore (Owner-only)
+  app.post("/deleted/:deletedId/restore", requireAdmin(sql, { ownerOnly: true }), async (c) => {
+    const deletedId = Number(c.req.param("deletedId"));
+    if (!Number.isSafeInteger(deletedId) || deletedId < 1 || deletedId >= 2 ** 31) return noList(c);
+    const outcome = await sql.transaction(async (tx) => {
+      const [record] = await tx(`SELECT * FROM deleted_lists WHERE id = $1 AND restored_at IS NULL FOR UPDATE`, [deletedId]);
+      if (!record) return { status: 404 };
+      const { list, courses = [], reviews = [], awards = [], posts = [] } = record.snapshot;
+      const clash = await tx(`SELECT 1 FROM curated_lists WHERE id = $1 OR to_jsonb(curated_lists)->>'source_key' = $2`, [
+        list.id,
+        list.source_key ?? null,
+      ]);
+      if (clash.length) return { status: 409 };
+
+      // Golfers or courses removed since the delete are left out.
+      const existing = async (table, ids) =>
+        new Set((await tx(`SELECT id FROM ${table} WHERE id = ANY($1::int[])`, [ids.filter(Boolean)])).map((r) => r.id));
+      const users = await existing("users", [list.created_by, ...[...reviews, ...awards].map((r) => r.user_id), ...posts.map((p) => p.author_id)]);
+      const courseIds = await existing("courses", courses.map((r) => r.course_id));
+
+      await insertRows(tx, "curated_lists", [{ ...list, ...(users.has(list.created_by) ? {} : { created_by: null }) }]);
+      await insertRows(tx, "curated_list_courses", courses.filter((r) => r.course_id == null || courseIds.has(r.course_id)));
+      const keptPosts = posts.filter((p) => users.has(p.author_id));
+      await insertRows(tx, "feed_posts", keptPosts);
+      await insertRows(tx, "list_reviews", reviews.filter((r) => users.has(r.user_id)));
+      await insertRows(tx, "list_completion_awards", awards.filter((a) => users.has(a.user_id)));
+
+      // Anyone who no longer has every course played loses the completion again.
+      if (await hasTable(tx, "list_completion_awards")) {
+        const lapsed = await tx(
+          `UPDATE list_completion_awards a SET active = false, revoked_at = NOW()
+            WHERE a.list_id = $1 AND a.active AND EXISTS (
+              SELECT 1 FROM curated_list_courses lc WHERE lc.list_id = a.list_id AND lc.counts_for_completion
+                AND NOT EXISTS (SELECT 1 FROM played_courses p WHERE p.user_id = a.user_id AND p.course_id = lc.course_id))
+          RETURNING user_id`,
+          [list.id],
+        );
+        for (const { user_id } of lapsed)
+          await tx(`DELETE FROM feed_posts WHERE author_id = $1 AND post_type = 'list_complete' AND metadata->>'list_id' = $2`, [
+            user_id,
+            String(list.id),
+          ]);
+      }
+
+      await tx(`UPDATE deleted_lists SET restored_at = NOW() WHERE id = $1`, [deletedId]);
+      await writeAuditLog(tx, {
+        admin: c.get("admin"),
+        action: "list_restored",
+        targetType: "curated_list",
+        targetId: list.id,
+        newValue: { title: list.title, courses: courses.length, reviews: reviews.length },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+      return { status: 200, id: list.id };
+    });
+    if (outcome.status === 404) return c.json({ error: "NOT_FOUND", message: "This list has already been restored." }, 404);
+    if (outcome.status === 409)
+      return c.json({ error: "ALREADY_EXISTS", message: "A list from the same source exists again, so this copy cannot be restored." }, 409);
+    return c.json({ list_id: outcome.id });
+  });
+
   // DELETE /api/lists/:id — Owner-only. All or nothing; golfers' rounds are kept.
   app.delete("/:id", requireAdmin(sql, { ownerOnly: true }), async (c) => {
     const id = listId(c);
@@ -289,6 +387,20 @@ export function createListsRoutes({ sql }) {
       if (!list) return false;
       const affected = await usage(tx, id);
       const courseIds = await rankedIds(tx, id);
+      // The copy first: nothing is removed unless it can be restored.
+      const snapshot = {
+        list: (await copyRows(tx, "curated_lists", "id = $1", [id]))[0],
+        courses: await copyRows(tx, "curated_list_courses", "list_id = $1", [id]),
+        reviews: await copyRows(tx, "list_reviews", "list_id = $1", [id]),
+        awards: await copyRows(tx, "list_completion_awards", "list_id = $1", [id]),
+        posts: await copyRows(tx, "feed_posts", "post_type = 'list_complete' AND metadata->>'list_id' = $1", [String(id)]),
+      };
+      await tx(`INSERT INTO deleted_lists (list_id, title, snapshot, deleted_by) VALUES ($1, $2, $3::jsonb, $4)`, [
+        id,
+        list.title,
+        JSON.stringify(snapshot),
+        c.get("admin").email,
+      ]);
       await tx(`DELETE FROM feed_posts WHERE post_type = 'list_complete' AND metadata->>'list_id' = $1`, [String(id)]);
       if (await hasTable(tx, "list_reviews")) await tx(`DELETE FROM list_reviews WHERE list_id = $1`, [id]);
       if (await hasTable(tx, "list_completion_awards")) await tx(`DELETE FROM list_completion_awards WHERE list_id = $1`, [id]);

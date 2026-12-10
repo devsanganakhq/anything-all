@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, ArrowUp, ArrowDown, Trash2, Save, Search, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
-import { formatCourseLabel } from "../lib/format.js";
+import { formatCourseLabel, formatDateTime } from "../lib/format.js";
 import { Modal } from "../components/Modal.jsx";
 import { ListImage } from "../components/ListImage.jsx";
 import { useToast } from "../components/Toast.jsx";
@@ -11,6 +11,10 @@ export function ListsPage({ admin }) {
   const toast = useToast();
   const isOwner = admin?.role === "owner";
   const [deleting, setDeleting] = useState(null); // what the confirmation shows
+  const [deletedLists, setDeletedLists] = useState([]);
+  // One request per click, however slow the server is.
+  const creating = useRef(false);
+  const [creatingList, setCreatingList] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [lists, setLists] = useState([]);
   const [listPage, setListPage] = useState(1);
@@ -63,6 +67,28 @@ export function ListsPage({ admin }) {
   useEffect(() => {
     loadLists();
   }, [loadLists]);
+
+  const loadDeleted = useCallback(() => {
+    if (!isOwner) return;
+    apiRequest("/api/lists/deleted")
+      .then((d) => setDeletedLists(d.lists || []))
+      .catch(() => {});
+  }, [isOwner]);
+
+  useEffect(() => {
+    loadDeleted();
+  }, [loadDeleted]);
+
+  const handleRestore = async (record) => {
+    try {
+      const { list_id } = await apiRequest(`/api/lists/deleted/${record.id}/restore`, { method: "POST", body: {} });
+      toast.push(`"${record.title}" restored.`);
+      loadDeleted();
+      setSelectedId(list_id); // reloads the lists and opens it
+    } catch (err) {
+      toast.push(err.message || "Could not restore the list", "error");
+    }
+  };
 
   useEffect(() => {
     if (!courseSearch.trim()) {
@@ -148,8 +174,9 @@ export function ListsPage({ admin }) {
     setDeleteBusy(true);
     try {
       await apiRequest(`/api/lists/${deleting.id}`, { method: "DELETE" });
-      toast.push(`"${deleting.title}" deleted.`);
+      toast.push(`"${deleting.title}" deleted. You can restore it under Deleted lists.`);
       setDeleting(null);
+      loadDeleted();
       selectList(null); // reloads and opens the first remaining list
     } catch (err) {
       toast.push(err.message || "Could not delete the list", "error");
@@ -160,6 +187,9 @@ export function ListsPage({ admin }) {
 
   const handleCreateList = async (e) => {
     e.preventDefault();
+    if (creating.current) return;
+    creating.current = true;
+    setCreatingList(true);
     try {
       const res = await apiRequest("/api/lists", {
         method: "POST",
@@ -173,6 +203,9 @@ export function ListsPage({ admin }) {
       setSelectedId(res.list.id);
     } catch (err) {
       toast.push(err.message || "Could not create list", "error");
+    } finally {
+      creating.current = false;
+      setCreatingList(false);
     }
   };
 
@@ -233,6 +266,26 @@ export function ListsPage({ admin }) {
           <div className="px-3 pb-3 empty:hidden">
             <Pagination page={listPage} total={lists.length} onPage={setListPage} />
           </div>
+          {isOwner && deletedLists.length > 0 && (
+            <div className="border-t border-hl-border">
+              <div className="bg-hl-ivory/70 px-4 py-3 text-xs font-semibold uppercase tracking-wider text-hl-secondary">
+                Deleted lists ({deletedLists.length})
+              </div>
+              <ul className="divide-y divide-hl-border">
+                {deletedLists.map((d) => (
+                  <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm text-hl-ink">{d.title}</div>
+                      <div className="text-xs text-hl-muted">Deleted {formatDateTime(d.deleted_at)}</div>
+                    </div>
+                    <button type="button" onClick={() => handleRestore(d)} className="hl-btn-secondary shrink-0 text-xs">
+                      Restore
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* Right List Detail & Order Editor */}
@@ -416,7 +469,7 @@ export function ListsPage({ admin }) {
           <div className="space-y-2 text-sm text-hl-secondary">
             <p>
               <strong className="text-hl-ink">{deleting.title}</strong> ({deleting.courses} courses) will be removed from
-              the app. This cannot be undone.
+              the app. You can restore it afterwards under Deleted lists.
             </p>
             <p>
               Golfers who have started it: <strong>{deleting.started}</strong>. Completed it:{" "}
@@ -437,8 +490,8 @@ export function ListsPage({ admin }) {
             <button type="button" onClick={() => setNewModal(false)} className="hl-btn-secondary">
               Cancel
             </button>
-            <button type="button" onClick={handleCreateList} className="hl-btn-primary">
-              Create List
+            <button type="button" onClick={handleCreateList} disabled={creatingList} className="hl-btn-primary">
+              {creatingList ? "Creating..." : "Create List"}
             </button>
           </>
         }

@@ -92,6 +92,8 @@ describe("Branding: default course image", () => {
     await pg.exec(read("..", "web", "migrations", "20261210_branding.sql")); // safe to run twice
     await pg.exec(read("..", "web", "migrations", "20261211_list_images.sql"));
     await pg.exec(read("..", "web", "migrations", "20261211_list_images.sql"));
+    await pg.exec(read("..", "web", "migrations", "20261212_image_slots.sql"));
+    await pg.exec(read("..", "web", "migrations", "20261212_image_slots.sql"));
   });
 
   it("is owner-only: no session 401, editor 403, forged origin 403", async () => {
@@ -168,6 +170,40 @@ describe("Branding: default course image", () => {
     expect(log.every((l) => l.actor_email === "owner@heathlandlinks.com")).toBe(true);
     expect(log[0].previous_value).toEqual({ imageId: "built-in" });
     expect(log[2]).toMatchObject({ previous_value: { imageId: secondId }, new_value: { imageId: firstId } });
+  });
+
+  it("each place has its own image and fit, falling back to the general default", async () => {
+    const send = (path, method, body) => call(`/api/branding/slots/${path}`, { method, cookie: owner, body });
+    const image = png(1200, 600);
+    expect((await appApi.slots()).list_card).toEqual({ url: null, fit: "contain" });
+    let state = await (await send("list_card/image", "POST", { dataUrl: dataUrl(image) })).json();
+    const id = state.slots.list_card.current.id;
+    expect(state.slots.course_card.current).toBeNull();
+    expect((await send("list_card/fit", "PUT", { fit: "cover" })).status).toBe(200);
+    const slots = await appApi.slots();
+    expect(slots.list_card).toEqual({ url: `/api/branding/image?v=${id}`, fit: "cover" });
+    expect(slots.club_header).toEqual({ url: null, fit: "contain" });
+    expect((await appApi.image(String(id))).body.equals(image)).toBe(true);
+    const preview = await call(`/api/branding/images/${id}`, { cookie: owner });
+    expect(preview.status).toBe(200);
+    // A list without its own image takes the list card image.
+    expect((await appApi.withListImages([{ id: 1, image_id: null }]))[0].image_url).toBe(slots.list_card.url);
+
+    state = await (await send("list_card/image", "DELETE")).json();
+    expect(state.slots.list_card.current).toBeNull();
+    state = await (await send("list_card/restore", "POST", {})).json();
+    expect(state.slots.list_card.current.id).toBe(id);
+
+    expect((await send("nope/image", "POST", { dataUrl: dataUrl(image) })).status).toBe(404);
+    expect((await send("list_card/fit", "PUT", { fit: "stretch" })).status).toBe(400);
+    expect((await call("/api/branding/slots/list_card/fit", { method: "PUT", cookie: editor, body: { fit: "contain" } })).status).toBe(403);
+    const log = (await sql("SELECT action FROM admin_audit_log WHERE target_id='list_card' ORDER BY id")).map((r) => r.action);
+    expect(log).toEqual([
+      "branding_place_image_uploaded",
+      "branding_place_fit_changed",
+      "branding_place_image_removed",
+      "branding_place_image_restored",
+    ]);
   });
 
   it("the app image endpoint ignores junk ids", async () => {

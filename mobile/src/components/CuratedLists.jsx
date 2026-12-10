@@ -62,7 +62,7 @@ export function CuratedLists({ userId, passport = false, scrollable = false }) {
             overflow: "hidden",
           }}
         >
-          <BrandImage list={list} label={`${list.title} image`} style={{ height: passport ? 110 : 160 }} />
+          <BrandImage list={list} slot="list_card" label={`${list.title} image`} style={{ height: passport ? 110 : 160 }} />
           <View style={{ padding: passport ? 12 : 14 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <Text style={{ flex: 1, color: Colors.textPrimary, fontSize: passport ? 13 : 15, fontWeight: passport ? "600" : "400" }}>

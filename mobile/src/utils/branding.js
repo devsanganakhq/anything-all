@@ -9,7 +9,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 
 const STORAGE_KEY = "hl.defaultCourseImage";
-const useBranding = create(() => ({ url: null }));
+const SLOTS_KEY = "hl.imageSlots";
+const NO_SLOT = { url: null, fit: "contain" };
+const useBranding = create(() => ({ url: null, slots: {} }));
 let started = false;
 let fresh = false;
 
@@ -24,8 +26,15 @@ export async function refreshBranding() {
     const body = await response.json();
     const path = (body?.defaultListingImage || body?.defaultCourseImage)?.url;
     const url = path ? resolveImageUrl(path) : null;
+    const slots = Object.fromEntries(
+      Object.entries(body?.slots || {}).map(([key, slot]) => [
+        key,
+        { url: slot?.url ? resolveImageUrl(slot.url) : null, fit: slot?.fit === "cover" ? "cover" : "contain" },
+      ]),
+    );
     fresh = true;
-    useBranding.setState({ url });
+    useBranding.setState({ url, slots });
+    await AsyncStorage.setItem(SLOTS_KEY, JSON.stringify(slots));
     if (url) await AsyncStorage.setItem(STORAGE_KEY, url);
     else await AsyncStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -41,10 +50,21 @@ function start() {
       if (url && !fresh) useBranding.setState({ url });
     })
     .catch(() => {});
+  AsyncStorage.getItem(SLOTS_KEY)
+    .then((slots) => {
+      if (slots && !fresh) useBranding.setState({ slots: JSON.parse(slots) });
+    })
+    .catch(() => {});
   refreshBranding();
   AppState.addEventListener("change", (state) => {
     if (state === "active") refreshBranding();
   });
+}
+
+/** A place's own default image (url null = the general one) and how to fit it. */
+export function useImageSlot(slot) {
+  useEffect(start, []);
+  return useBranding((state) => state.slots[slot] || NO_SLOT);
 }
 
 export function useDefaultCourseImage() {

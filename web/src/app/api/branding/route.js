@@ -4,10 +4,12 @@ import { brandingService } from "@/app/api/utils/branding";
 
 export async function GET() {
   try {
-    const current = await brandingService(sql).current();
+    const service = brandingService(sql);
+    const current = await service.current();
+    const slots = await service.slots();
     return Response.json(
       // defaultCourseImage is what the previous app build reads.
-      { defaultListingImage: current, defaultCourseImage: current },
+      { defaultListingImage: current, defaultCourseImage: current, slots },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

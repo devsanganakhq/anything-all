@@ -253,6 +253,7 @@ export function CoursePhotoCarousel({
     return (
       <View style={{ height }}>
         <CourseImagePlaceholder
+          slot="club_header"
           courseName={course.name}
           county={course.county}
           country={course.country}

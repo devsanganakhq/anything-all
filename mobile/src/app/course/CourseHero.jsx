@@ -54,6 +54,7 @@ export function CourseHero({
       ) : (
         /* ── Branded placeholder (no approved photos) ───────────────────── */
         <CourseImagePlaceholder
+          slot="club_header"
           courseName={courseName}
           county={county}
           country={country}

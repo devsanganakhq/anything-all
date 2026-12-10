@@ -43,7 +43,8 @@ export const describeImage = (image) => ({
 
 export const MIGRATION_NEEDED = {
   error: "MIGRATION_REQUIRED",
-  message: "Images are not set up on this database yet (migrations 20261210_branding and 20261211_list_images).",
+  message: "Images are not set up on this database yet (migrations 20261210_branding, 20261211_list_images and 20261212_image_slots).",
 };
 // 42P01 = missing table, 42703 = missing column.
+// Used by the list routes too (deleting needs 20261213_deleted_lists).
 export const isMissingSchema = (err) => err?.code === "42P01" || err?.code === "42703";

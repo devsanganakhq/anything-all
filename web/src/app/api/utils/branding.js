@@ -2,9 +2,12 @@
 export const DEFAULT_IMAGE_KEY = "default_listing_image";
 // The Heathland Links image used until the owner uploads another (web/public).
 export const BUILT_IN_IMAGE = "/default-listing-image.jpg";
+// Places that can have their own default image.
+export const IMAGE_SLOTS = ["list_card", "course_card", "club_header"];
 
-// Postgres "undefined_table": the migration has not been applied yet.
+// Postgres "undefined_table" / "undefined_column": migration not applied yet.
 const missingTable = (error) => error?.code === "42P01";
+const missingColumn = (error) => error?.code === "42703";
 
 export const imageUrl = (id) => `/api/branding/image?v=${id}`;
 
@@ -24,13 +27,29 @@ export function brandingService(sql) {
         throw error;
       }
     },
+    /** Per place: its own default image (null = the general one) and how to fit it. */
+    async slots() {
+      const out = Object.fromEntries(IMAGE_SLOTS.map((key) => [key, { url: null, fit: "contain" }]));
+      try {
+        const rows = await sql(
+          "SELECT key, image_id, fit FROM branding_settings WHERE key = ANY($1::text[])",
+          [IMAGE_SLOTS],
+        );
+        for (const row of rows)
+          out[row.key] = { url: row.image_id ? imageUrl(row.image_id) : null, fit: row.fit };
+      } catch (error) {
+        if (!missingTable(error) && !missingColumn(error)) throw error;
+      }
+      return out;
+    },
     /**
      * Adds image_url (the list's own image, else the default) and has_image
      * (true only for its own) to list rows.
      */
     async withListImages(lists) {
       if (!lists.length) return lists;
-      const fallback = (await service.current()).url || BUILT_IN_IMAGE;
+      const fallback =
+        (await service.slots()).list_card.url || (await service.current()).url || BUILT_IN_IMAGE;
       return lists.map((list) => ({
         ...list,
         has_image: Boolean(list.image_id),

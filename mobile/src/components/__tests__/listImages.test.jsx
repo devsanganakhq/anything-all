@@ -44,6 +44,30 @@ test("each card shows its own image or the default, whole, with the existing tex
   expect(text(tree)).toEqual(expect.arrayContaining(["0 / 14 courses played", "11 golfers started", "No score yet"]));
 });
 
+test("each place uses its own image and Fit or Fill", async () => {
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      defaultListingImage: { url: null },
+      slots: { club_header: { url: "/api/branding/image?v=21", fit: "cover" }, course_card: { url: null, fit: "contain" } },
+    }),
+  }));
+  await act(() => refreshBranding());
+  let tree;
+  act(() => {
+    tree = create(
+      <>
+        <BrandImage slot="club_header" />
+        <BrandImage slot="course_card" />
+      </>,
+    );
+  });
+  expect(pictures(tree).map((p) => [p.props.source, p.props.contentFit])).toEqual([
+    [{ uri: "https://api.test/api/branding/image?v=21" }, "cover"],
+    [DEFAULT_BRAND_IMAGE, "contain"],
+  ]);
+});
+
 test("a changed default reaches list cards and course placeholders; a broken image falls back", async () => {
   const uploaded = "/api/branding/image?v=9";
   serverDefault(uploaded);

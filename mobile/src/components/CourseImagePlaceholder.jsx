@@ -10,6 +10,7 @@
  *   courseName  string   — read out by screen readers
  *   height      number   — container height (default 220)
  *   style       object?  — additional View style overrides
+ *   slot        string   — "course_card" (default) or "club_header"
  */
 import React from "react";
 import { BrandImage, DEFAULT_BRAND_IMAGE } from "@/components/BrandImage";
@@ -20,8 +21,9 @@ export function CourseImagePlaceholder({
   courseName = "Golf Course",
   height = 220,
   style,
+  slot = "course_card",
 }) {
-  return <BrandImage label={courseName} style={[{ height }, style]} />;
+  return <BrandImage slot={slot} label={courseName} style={[{ height }, style]} />;
 }
 
 export default CourseImagePlaceholder;

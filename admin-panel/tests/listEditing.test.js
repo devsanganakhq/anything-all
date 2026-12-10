@@ -52,6 +52,7 @@ describe("List editing and deleting", () => {
     for (const f of ["20261017_activity", "20261019_list_sources", "20261019_push_receipts", "20261110_list_completion_awards"])
       await pg.exec(read("..", "web", "migrations", `${f}.sql`));
     await pg.exec(read("migrations", "20261130_admin_panel.sql"));
+    await pg.exec(read("..", "web", "migrations", "20261213_deleted_lists.sql"));
     app = createAdminApp({ sql, encryptionKeyHex: crypto.randomBytes(32).toString("hex"), adminAppUrl: ORIGIN });
     const session = async (email, role) => {
       const [row] = await sql(
@@ -127,6 +128,13 @@ describe("List editing and deleting", () => {
     expect((await call(`/api/lists/${listId}/usage`)).data).toEqual({
       title: "Hosts renamed", courses: 2, started: 1, completed: 1, reviews: 1,
     });
+    const before = {
+      list: await sql("SELECT * FROM curated_lists WHERE id=$1", [listId]),
+      courses: await rows(),
+      reviews: await sql("SELECT * FROM list_reviews WHERE list_id=$1", [listId]),
+      awards: await sql("SELECT * FROM list_completion_awards WHERE list_id=$1", [listId]),
+      posts: await sql("SELECT * FROM feed_posts WHERE id=$1", [post.id]),
+    };
     expect((await call(`/api/lists/${listId}`, { method: "DELETE" })).status).toBe(200);
     for (const table of ["curated_lists WHERE id", "curated_list_courses WHERE list_id", "list_reviews WHERE list_id", "list_completion_awards WHERE list_id"])
       expect(await n(`SELECT COUNT(*) n FROM ${table}=$1`, [listId])).toBe(0);
@@ -134,5 +142,30 @@ describe("List editing and deleting", () => {
     expect(await n("SELECT COUNT(*) n FROM course_rounds WHERE user_id=$1", [user.id])).toBe(1);
     expect(await n("SELECT COUNT(*) n FROM admin_audit_log WHERE action='list_deleted' AND target_id=$1", [String(listId)])).toBe(1);
     expect((await call(`/api/lists/${listId}`, { method: "DELETE" })).status).toBe(404);
+
+    // Restore: everything comes back as it was, once, for the owner only.
+    const { lists: deleted } = (await call("/api/lists/deleted")).data;
+    const record = deleted.find((d) => d.title === "Hosts renamed");
+    expect((await call("/api/lists/deleted", { cookie: editor })).status).toBe(403);
+    expect((await call(`/api/lists/deleted/${record.id}/restore`, { method: "POST", body: {}, cookie: editor })).status).toBe(403);
+    const restored = await call(`/api/lists/deleted/${record.id}/restore`, { method: "POST", body: {} });
+    expect(restored).toMatchObject({ status: 200, data: { list_id: listId } });
+    expect({
+      list: await sql("SELECT * FROM curated_lists WHERE id=$1", [listId]),
+      courses: await rows(),
+      reviews: await sql("SELECT * FROM list_reviews WHERE list_id=$1", [listId]),
+      awards: await sql("SELECT * FROM list_completion_awards WHERE list_id=$1", [listId]),
+      posts: await sql("SELECT * FROM feed_posts WHERE id=$1", [post.id]),
+    }).toEqual(before);
+    expect((await call(`/api/lists/deleted/${record.id}/restore`, { method: "POST", body: {} })).status).toBe(404);
+    expect(await n("SELECT COUNT(*) n FROM admin_audit_log WHERE action='list_restored'")).toBe(1);
+
+    // A golfer who has since removed a round does not get the completion back.
+    await call(`/api/lists/${listId}`, { method: "DELETE" });
+    await sql("DELETE FROM played_courses WHERE user_id=$1 AND course_id=$2", [user.id, courses[1]]);
+    const again = (await call("/api/lists/deleted")).data.lists[0];
+    expect((await call(`/api/lists/deleted/${again.id}/restore`, { method: "POST", body: {} })).status).toBe(200);
+    expect(await n("SELECT COUNT(*) n FROM list_completion_awards WHERE list_id=$1 AND active", [listId])).toBe(0);
+    expect(await n("SELECT COUNT(*) n FROM feed_posts WHERE id=$1", [post.id])).toBe(0);
   });
 });
