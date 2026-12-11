@@ -22,6 +22,10 @@ export function TeamPage({ admin }) {
 
   const [admins, setAdmins] = useState([]);
   const [invites, setInvites] = useState([]);
+  const [viewerIsMain, setViewerIsMain] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -39,6 +43,7 @@ export function TeamPage({ admin }) {
       const data = await apiRequest("/api/admins");
       setAdmins(data.admins || []);
       setInvites(data.invites || []);
+      setViewerIsMain(Boolean(data.viewerIsMain));
     } catch (err) {
       toast.push(err.message || "Failed to load admin team", "error");
     } finally {
@@ -136,21 +141,38 @@ export function TeamPage({ admin }) {
     }
   };
 
-  const handleRemoveAdmin = async (target) => {
-    if (!window.confirm(`Permanently remove admin access for ${target.email}?`)) return;
+  const handleDeleteAdmin = async () => {
+    setDeleting(true);
     try {
-      await apiRequest(`/api/admins/${target.id}`, { method: "DELETE" });
-      toast.push("Admin removed.", "info");
+      await apiRequest(`/api/admins/${deleteTarget.id}`, { method: "DELETE", body: { confirmEmail } });
+      toast.push(`${deleteTarget.email} deleted.`);
+      setDeleteTarget(null);
       loadTeam();
     } catch (err) {
-      toast.push(err.message || "Could not remove admin", "error");
+      toast.push(err.message || "Could not delete the account", "error");
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const unused = invites.filter(
+    (i) => !i.accepted_at && (i.revoked_at || new Date(i.expires_at).getTime() <= Date.now()),
+  ).length;
+
+  const handleClearUnused = async () => {
+    if (!window.confirm(`Remove ${unused} expired or revoked invitation${unused === 1 ? "" : "s"} from the list?`)) return;
+    try {
+      const res = await apiRequest("/api/admins/invites", { method: "DELETE" });
+      toast.push(`${res.removed} removed.`, "info");
+      loadTeam();
+    } catch (err) {
+      toast.push(err.message || "Could not clear invitations", "error");
     }
   };
 
   const handleRevokeInvite = async (inv) => {
     try {
-      await apiRequest(`/api/admins/invites/${inv.id}`, { method: "DELETE" });
-      toast.push("Invite revoked.", "info");
+      const res = await apiRequest(`/api/admins/invites/${inv.id}`, { method: "DELETE" });
+      toast.push(res.removed ? "Invitation removed from the list." : "Invite revoked.", "info");
       loadTeam();
     } catch (err) {
       toast.push(err.message || "Could not revoke invite", "error");
@@ -209,6 +231,7 @@ export function TeamPage({ admin }) {
                     <td className="px-4 py-3">
                       <div className="font-medium text-hl-ink">
                         {a.full_name} {isSelf && <span className="text-xs text-hl-muted">(You)</span>}
+                        {a.is_main && <span className="ml-1 text-xs font-semibold text-hl-gold">Main admin</span>}
                       </div>
                       <div className="font-mono text-xs text-hl-muted">{a.email}</div>
                     </td>
@@ -229,7 +252,7 @@ export function TeamPage({ admin }) {
                       {formatDateTime(a.last_login_at)}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {!isSelf && (
+                      {!isSelf && !a.is_main && (
                         <div className="inline-flex flex-wrap justify-end items-center gap-1">
                           <button
                             type="button"
@@ -265,14 +288,18 @@ export function TeamPage({ admin }) {
                               </>
                             )}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAdmin(a)}
-                            className="hl-btn-ghost text-xs px-2 py-1 text-hl-danger hover:bg-red-50"
-                            title="Remove admin"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {viewerIsMain && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteTarget(a);
+                                setConfirmEmail("");
+                              }}
+                              className="hl-btn-ghost text-xs px-2 py-1 text-hl-danger hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
@@ -286,8 +313,13 @@ export function TeamPage({ admin }) {
 
       {/* Invites Ledger */}
       <div className="hl-card overflow-x-auto">
-        <div className="border-b border-hl-border bg-hl-ivory/70 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-hl-secondary">
-          Invitations ({invites.length})
+        <div className="flex items-center justify-between gap-3 border-b border-hl-border bg-hl-ivory/70 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-hl-secondary">
+          <span>Invitations ({invites.length})</span>
+          {viewerIsMain && unused > 0 && (
+            <button type="button" onClick={handleClearUnused} className="hl-btn-secondary text-xs normal-case tracking-normal text-hl-danger">
+              <Trash2 className="h-3.5 w-3.5" /> Clear {unused} expired or revoked
+            </button>
+          )}
         </div>
         {invites.length === 0 ? (
           <div className="p-8 text-center text-xs text-hl-muted">No invitations created yet.</div>
@@ -338,6 +370,11 @@ export function TeamPage({ admin }) {
                       {formatDateTime(inv.expires_at)}
                     </td>
                     <td className="px-5 py-3 text-right">
+                      {state !== "pending" && viewerIsMain && (
+                        <button type="button" onClick={() => handleRevokeInvite(inv)} className="hl-btn-ghost text-xs text-hl-danger">
+                          <Trash2 className="h-3.5 w-3.5" /> Remove
+                        </button>
+                      )}
                       {state === "pending" && (
                         <button
                           type="button"
@@ -355,6 +392,37 @@ export function TeamPage({ admin }) {
           </table>
         )}
       </div>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete admin account?"
+        subtitle={deleteTarget ? `${deleteTarget.full_name} · ${deleteTarget.role}` : ""}
+        footer={
+          <>
+            <button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting} className="hl-btn-secondary">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteAdmin}
+              disabled={deleting || confirmEmail.trim().toLowerCase() !== (deleteTarget?.email || "").toLowerCase()}
+              className="hl-btn-danger disabled:opacity-40"
+            >
+              {deleting ? "Deleting..." : "Delete account"}
+            </button>
+          </>
+        }
+      >
+        <p className="mb-3 text-sm text-hl-secondary">
+          They are signed out and can no longer use the admin panel. This cannot be undone. What they did stays in the
+          Audit Log. To come back they need a new invitation.
+        </p>
+        <label className="mb-1 block text-xs font-medium text-hl-secondary">
+          Type <span className="font-mono font-semibold text-hl-ink">{deleteTarget?.email}</span> to confirm
+        </label>
+        <input type="text" value={confirmEmail} onChange={(e) => setConfirmEmail(e.target.value)} className="hl-input" />
+      </Modal>
 
       {/* Create Invite Modal */}
       <Modal

@@ -275,6 +275,16 @@ export function createPeopleRoutes({ sql, mailer = null }) {
     }
 
     await sql.transaction(async (tx) => {
+      // Courses whose totals include this member's activity.
+      const affected = (
+        await tx(
+          `SELECT course_id FROM course_rounds WHERE user_id = $1
+           UNION SELECT course_id FROM course_reviews WHERE user_id = $1
+           UNION SELECT course_id FROM wishlist WHERE user_id = $1`,
+          [id],
+        )
+      ).map((r) => r.course_id);
+
       // Clean up dependent user rows in safe FK order WITHOUT touching admin_audit_log!
       const cleanups = [
         `DELETE FROM notifications WHERE user_id = $1 OR from_user_id = $1`,
@@ -335,6 +345,16 @@ export function createPeopleRoutes({ sql, mailer = null }) {
 
       // Delete primary user record
       await tx(`DELETE FROM users WHERE id = $1`, [id]);
+
+      if (affected.length)
+        await tx(
+          `UPDATE courses c SET
+             played_count = (SELECT COUNT(*) FROM course_rounds WHERE course_id = c.id),
+             community_rating = (SELECT AVG(rating) FROM course_reviews WHERE course_id = c.id AND deleted_at IS NULL),
+             wishlist_count = (SELECT COUNT(*) FROM wishlist WHERE course_id = c.id)
+           WHERE c.id = ANY($1::int[])`,
+          [affected],
+        );
 
       // Append permanent deletion record to immutable admin_audit_log
       await writeAuditLog(tx, {

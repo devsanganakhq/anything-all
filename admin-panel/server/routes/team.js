@@ -11,6 +11,15 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
   const app = new Hono();
   app.use("*", requireAdmin(sql, { ownerOnly: true }));
 
+  // The main admin is the first Owner account. Only they can delete accounts for
+  // good, and no one else can demote or disable them.
+  const mainAdminId = async (db = sql) =>
+    (await db(`SELECT id FROM admin_accounts WHERE role = 'owner' ORDER BY created_at, id LIMIT 1`))[0]?.id ?? null;
+  const protectedAccount = (c) =>
+    c.json({ error: "MAIN_ADMIN", message: "The main admin account cannot be changed by another admin." }, 403);
+  const mainOnly = (c) =>
+    c.json({ error: "MAIN_ADMIN_REQUIRED", message: "Only the main admin can delete accounts." }, 403);
+
   app.get("/", async (c) => {
     const admins = await sql(
       `SELECT id, email, full_name, role, status, totp_enabled, totp_enrolled_at, last_login_at, created_at
@@ -25,7 +34,12 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
        ORDER BY i.created_at DESC
        LIMIT 100`,
     );
-    return c.json({ admins, invites });
+    const mainId = await mainAdminId();
+    return c.json({
+      admins: admins.map((a) => ({ ...a, is_main: a.id === mainId })),
+      invites,
+      viewerIsMain: c.get("admin").id === mainId,
+    });
   });
 
   // POST /api/admins/invites — create single-use 48h invite link
@@ -99,10 +113,52 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
     return c.json({ invite, inviteUrl, token: rawToken, emailSent }, 201);
   });
 
-  // DELETE /api/admins/invites/:id — revoke invite
+  // DELETE /api/admins/invites — clear every expired or revoked invitation (main admin).
+  // Registered before "/:id" so "invites" is never read as an account id.
+  app.delete("/invites", async (c) => {
+    const owner = c.get("admin");
+    if (owner.id !== (await mainAdminId())) return mainOnly(c);
+    const removed = await sql(
+      `DELETE FROM admin_invites WHERE accepted_at IS NULL AND (revoked_at IS NOT NULL OR expires_at <= NOW())
+       RETURNING email`,
+    );
+    if (removed.length)
+      await writeAuditLog(sql, {
+        admin: owner,
+        action: "admin_invites_cleared",
+        targetType: "admin_invite",
+        previousValue: { emails: removed.map((r) => r.email) },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+    return c.json({ ok: true, removed: removed.length });
+  });
+
+  // DELETE /api/admins/invites/:id — revoke a pending invite; the main admin can
+  // also clear a finished one from the list.
   app.delete("/invites/:id", async (c) => {
     const owner = c.get("admin");
     const id = c.req.param("id");
+    const [old] = await sql(
+      `SELECT email, role FROM admin_invites
+        WHERE id::text = $1 AND (accepted_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at <= NOW())`,
+      [id],
+    );
+    if (old) {
+      if (owner.id !== (await mainAdminId())) return mainOnly(c);
+      await sql(`DELETE FROM admin_invites WHERE id::text = $1`, [id]);
+      await writeAuditLog(sql, {
+        admin: owner,
+        action: "admin_invite_deleted",
+        targetType: "admin_invite",
+        targetId: id,
+        targetEmail: old.email,
+        previousValue: { role: old.role },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+      return c.json({ ok: true, removed: true });
+    }
     const rows = await sql(
       `UPDATE admin_invites SET revoked_at = NOW()
        WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL
@@ -149,6 +205,7 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
     if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Admin account not found." }, 404);
     const target = rows[0];
 
+    if (target.id === (await mainAdminId())) return protectedAccount(c);
     if (target.role === "owner" && nextRole === "editor") {
       const [{ count }] = await sql(
         `SELECT COUNT(*)::int AS count FROM admin_accounts WHERE role = 'owner' AND status = 'active'`,
@@ -199,6 +256,7 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
     if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Admin account not found." }, 404);
     const target = rows[0];
 
+    if (nextStatus === "disabled" && target.id === (await mainAdminId())) return protectedAccount(c);
     if (target.role === "owner" && nextStatus === "disabled") {
       const [{ count }] = await sql(
         `SELECT COUNT(*)::int AS count FROM admin_accounts WHERE role = 'owner' AND status = 'active'`,
@@ -236,51 +294,45 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
     return c.json({ ok: true, id: targetId, status: nextStatus });
   });
 
-  // DELETE /api/admins/:id — soft-disables and revokes all sessions (preserves audit history)
+  // DELETE /api/admins/:id — permanent, main admin only, confirmed by typing the
+  // email. The audit log keeps everything the person did.
   app.delete("/:id", async (c) => {
     const owner = c.get("admin");
     const targetId = c.req.param("id");
+    const mainId = await mainAdminId();
+    if (owner.id !== mainId) return mainOnly(c);
     if (targetId === owner.id) {
-      return c.json({ error: "SELF_ACTION_FORBIDDEN", message: "You cannot remove your own account." }, 400);
+      return c.json({ error: "SELF_ACTION_FORBIDDEN", message: "You cannot delete your own account." }, 400);
     }
-
-    const rows = await sql(
-      `SELECT id, email, role, status FROM admin_accounts WHERE id = $1 LIMIT 1`,
+    const body = await c.req.json().catch(() => ({}));
+    const [target] = await sql(
+      `SELECT id, email, full_name, role, status FROM admin_accounts WHERE id::text = $1`,
       [targetId],
     );
-    if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Admin account not found." }, 404);
-    const target = rows[0];
-
-    if (target.role === "owner" && target.status === "active") {
-      const [{ count }] = await sql(
-        `SELECT COUNT(*)::int AS count FROM admin_accounts WHERE role = 'owner' AND status = 'active'`,
-      );
-      if (count <= 1) {
-        return c.json({ error: "LAST_OWNER", message: "Cannot remove the last active Owner." }, 400);
-      }
+    if (!target) return c.json({ error: "NOT_FOUND", message: "Admin account not found." }, 404);
+    if (String(body.confirmEmail || "").trim().toLowerCase() !== target.email.toLowerCase()) {
+      return c.json({ error: "CONFIRMATION_MISMATCH", message: "Type the exact email address to confirm." }, 400);
     }
 
-    await sql(
-      `UPDATE admin_accounts SET status = 'disabled', disabled_at = NOW(), disabled_by = $1, updated_at = NOW() WHERE id = $2`,
-      [owner.id, targetId],
-    );
-    await revokeAllAdminSessions(sql, targetId);
-
-    await writeAuditLog(sql, {
-      admin: owner,
-      action: "admin_removed",
-      targetType: "admin_account",
-      targetId,
-      targetEmail: target.email,
-      previousValue: { role: target.role, status: target.status },
-      newValue: { status: "disabled" },
-      ipAddress: getClientIp(c),
-      userAgent: getUserAgent(c),
+    await sql.transaction(async (tx) => {
+      // Invitations: drop theirs; those they sent now show the main admin.
+      await tx(`DELETE FROM admin_invites WHERE LOWER(email) = LOWER($1)`, [target.email]);
+      await tx(`UPDATE admin_invites SET invited_by = $1 WHERE invited_by = $2`, [owner.id, target.id]);
+      // Sessions and used 2FA codes go with the account.
+      await tx(`DELETE FROM admin_accounts WHERE id = $1`, [target.id]);
+      await writeAuditLog(tx, {
+        admin: owner,
+        action: "admin_deleted",
+        targetType: "admin_account",
+        targetId: target.id,
+        targetEmail: target.email,
+        previousValue: { full_name: target.full_name, role: target.role, status: target.status },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
     });
-
     return c.json({ ok: true });
   });
-
   // POST /api/admins/:id/reset-totp — forces re-enrollment on next login
   app.post("/:id/reset-totp", async (c) => {
     const owner = c.get("admin");
