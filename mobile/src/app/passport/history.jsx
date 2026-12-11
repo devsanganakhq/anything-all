@@ -10,11 +10,14 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Colors, Spacing, Radius } from "@/constants/theme";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 export default function History() {
   const router = useRouter(),
     insets = useSafeAreaInsets(),
-    { userId } = useLocalSearchParams();
-  const [kind, setKind] = useState("rounds");
+    { userId, kind: initialKind } = useLocalSearchParams();
+  const [kind, setKind] = useState(
+    initialKind === "reviews" ? "reviews" : "rounds",
+  );
   const {
     data,
     isLoading,
@@ -112,7 +115,16 @@ export default function History() {
               }}
             >
               <TouchableOpacity
-                onPress={() => router.push(`/course/${item.course_id}`)}
+                accessibilityRole="button"
+                onPress={() =>
+                  router.push({
+                    pathname: "/course/[id]",
+                    params:
+                      kind === "reviews"
+                        ? { id: String(item.course_id), tab: "REVIEWS", reviewId: String(item.id) }
+                        : { id: String(item.course_id), tab: "ROUNDS" },
+                  })
+                }
               >
                 <Text style={{ color: Colors.textPrimary, fontSize: 16 }}>
                   {[item.club_name, item.course_name]
@@ -128,6 +140,10 @@ export default function History() {
               <Text style={{ color: Colors.textSecondary, marginTop: 8 }}>
                 {item.review_text || item.comments}
               </Text>
+              <PhotoCarousel
+                urls={item.photos}
+                style={{ marginHorizontal: -16, marginTop: 10 }}
+              />
               {(!userId || Number(userId) === currentUserId) && (
                 <TouchableOpacity
                   onPress={() =>
@@ -136,15 +152,18 @@ export default function History() {
                       params: {
                         courseId: item.course_id,
                         courseName: item.course_name,
-                        mode: kind === "reviews" ? "review" : "round",
-                        activityId: item.id,
+                        // A review's round is edited through its review.
+                        mode: kind === "reviews" || item.review_id ? "review" : "round",
+                        activityId: String(
+                          kind === "rounds" && item.review_id ? item.review_id : item.id,
+                        ),
                       },
                     })
                   }
                   style={{ paddingVertical: 12 }}
                 >
                   <Text style={{ color: Colors.green }}>
-                    Edit {kind === "reviews" ? "review" : "round"}
+                    Edit {kind === "reviews" || item.review_id ? "review" : "round"}
                   </Text>
                 </TouchableOpacity>
               )}

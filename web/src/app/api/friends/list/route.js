@@ -4,6 +4,7 @@
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request) {
   let userId;
@@ -36,7 +37,7 @@ export async function GET(request) {
             CASE WHEN f.user_id=$1 THEN COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u2.first_name, u2.last_name)), ''), 'Golfer') ELSE COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u1.first_name, u1.last_name)), ''), 'Golfer') END AS friend_name,
             CASE WHEN f.user_id=$1 THEN u2.profile_photo_url ELSE u1.profile_photo_url END AS friend_photo,
             CASE WHEN f.user_id=$1 THEN u2.location ELSE u1.location END AS friend_location,
-            CASE WHEN f.user_id=$1 THEN u2.home_club_name ELSE u1.home_club_name END AS home_club,
+            CASE WHEN f.user_id=$1 THEN ${visibleHomeClub("u2", userId)} ELSE ${visibleHomeClub("u1", userId)} END AS home_club,
             CASE WHEN f.user_id=$1 THEN u2.bio ELSE u1.bio END AS bio,
             (SELECT COUNT(*)::int FROM played_courses
               WHERE user_id=(CASE WHEN f.user_id=$1 THEN f.friend_id ELSE f.user_id END)) AS courses_played,
@@ -58,7 +59,7 @@ export async function GET(request) {
             CASE WHEN f.user_id=$1 THEN COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u2.first_name, u2.last_name)), ''), 'Golfer') ELSE COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u1.first_name, u1.last_name)), ''), 'Golfer') END AS friend_name,
             CASE WHEN f.user_id=$1 THEN u2.profile_photo_url ELSE u1.profile_photo_url END AS friend_photo,
             CASE WHEN f.user_id=$1 THEN u2.location ELSE u1.location END AS friend_location,
-            CASE WHEN f.user_id=$1 THEN u2.home_club_name ELSE u1.home_club_name END AS home_club,
+            CASE WHEN f.user_id=$1 THEN ${visibleHomeClub("u2", userId)} ELSE ${visibleHomeClub("u1", userId)} END AS home_club,
             CASE WHEN f.user_id=$1 THEN u2.bio ELSE u1.bio END AS bio,
             CASE WHEN (CASE WHEN f.user_id=$1 THEN u2.privacy_settings ELSE u1.privacy_settings END ->>'stats_visible')::boolean
               THEN (SELECT COUNT(*)::int FROM played_courses

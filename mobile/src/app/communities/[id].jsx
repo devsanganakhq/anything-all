@@ -1,6 +1,9 @@
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import {
   PhotoAttachments,
   AttachedPhotos,
+  usePhotoAttachments,
 } from "@/components/PhotoAttachments";
 /**
  * Community detail screen
@@ -41,11 +44,15 @@ import {
   Award,
   MapPin,
   ThumbsUp,
+  Bell,
+  BellOff,
+  Image as ImageIcon,
 } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { communityCategoryLabel } from "@/utils/communityCategory";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PressableUser } from "@/components/PressableUser";
 import { useOpenUserProfile } from "@/utils/openUserProfile";
@@ -63,7 +70,44 @@ const POST_TYPES = [
   { key: "trip", emoji: "✈️", label: "Trip" },
 ];
 
+function formatChatDayLabel(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const sameDay = (a, b) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const datePart = d
+    .toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+    .toUpperCase();
+  if (sameDay(d, now)) return `TODAY · ${datePart}`;
+  if (sameDay(d, yesterday)) return `YESTERDAY · ${datePart}`;
+  return d
+    .toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    })
+    .toUpperCase();
+}
+
+function communityInitials(name) {
+  const words = String(name || "HL")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return String(words[0] || "HL")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
 export default function CommunityDetailScreen() {
+  useRefreshKeysOnFocus(["community-detail", "community-posts", "community-members", "community-chat"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -91,6 +135,11 @@ export default function CommunityDetailScreen() {
     [postPhotos, setPostPhotos] = useState([]);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [chatText, setChatText] = useState("");
+  const chatPhotoPicker = usePhotoAttachments({
+    photos: chatPhotos,
+    onChange: setChatPhotos,
+    onBusy: setPhotoBusy,
+  });
   const [composerOpen, setComposerOpen] = useState(false);
   const [expandedPost, setExpandedPost] = useState(null); // postId with comments open
   const [commentText, setCommentText] = useState("");
@@ -169,7 +218,6 @@ export default function CommunityDetailScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    staleTime: 5 * 60 * 1000,
   });
 
   const community = detailData?.community ?? null;
@@ -242,8 +290,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
     },
   });
 
@@ -258,9 +305,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-join-requests", commId] });
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["community-members", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -275,9 +320,7 @@ export default function CommunityDetailScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
-      qc.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateAfter("community");
     },
   });
 
@@ -301,7 +344,7 @@ export default function CommunityDetailScreen() {
       setPostPhotos([]);
       setPostTitle("");
       setComposerOpen(false);
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -317,7 +360,7 @@ export default function CommunityDetailScreen() {
     },
     onSuccess: () => {
       setReactionTarget(null);
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -334,11 +377,27 @@ export default function CommunityDetailScreen() {
     onSuccess: () => {
       setCommentText("");
       setCommentPhotos([]);
-      qc.invalidateQueries({
-        queryKey: ["community-comments", commId, expandedPost],
-      });
-      qc.invalidateQueries({ queryKey: ["community-posts", commId] });
+      invalidateAfter("community");
     },
+  });
+
+  // #9 — mute as a real mutation with optimistic-style invalidation so the
+  // "Mute" / "Unmute" label updates the instant the server confirms.
+  const muteMutation = useMutation({
+    mutationFn: async (nextMuted) => {
+      const r = await fetch(`/api/communities/${commId}/mute`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ muted: nextMuted }),
+      });
+      if (!r.ok) throw new Error("Unable to update notifications");
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["community-detail", commId] });
+      invalidateAfter("community");
+    },
+    onError: (e) => Alert.alert("Unable to update", e.message),
   });
 
   const sendChatMutation = useMutation({
@@ -354,7 +413,7 @@ export default function CommunityDetailScreen() {
     onSuccess: () => {
       setChatText("");
       setChatPhotos([]);
-      qc.invalidateQueries({ queryKey: ["community-chat", commId] });
+      invalidateAfter("community");
     },
   });
 
@@ -365,16 +424,41 @@ export default function CommunityDetailScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messageId }),
       });
-      if (!r.ok) throw new Error("Failed");
+      if (!r.ok) throw new Error("Unable to delete message");
       return r.json();
     },
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["community-chat", commId] }),
+    onSuccess: () => invalidateAfter("community"),
+    onError: (e) => Alert.alert("Unable to delete", e.message),
   });
+
+  const deletePostMutation = useMutation({
+    mutationFn: async (postId) => {
+      const r = await fetch(`/api/communities/${commId}/posts`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      });
+      if (!r.ok) throw new Error("Unable to delete post");
+      return r.json();
+    },
+    onSuccess: () => invalidateAfter("community"),
+    onError: (e) => Alert.alert("Unable to delete", e.message),
+  });
+
+  // #8: deleting your own message or post (and its images) is confirmed first.
+  const confirmDelete = (what, onConfirm) =>
+    Alert.alert(
+      `Delete ${what}?`,
+      `This removes the ${what} and any photos in it for everyone. This cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: onConfirm },
+      ],
+    );
 
   const reportMutation = useMutation({
     mutationFn: async ({ postId, reportedUserId, reason }) => {
-      await fetch("/api/communities/report", {
+      const res = await fetch("/api/communities/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -384,9 +468,20 @@ export default function CommunityDetailScreen() {
           reason,
         }),
       });
+      // A 4xx or 5xx used to still trigger the success alert, hiding failed
+      // reports from moderators.
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Could not send the report.");
+      }
     },
     onSuccess: () =>
       Alert.alert("Reported", "Thank you — our moderators will review this."),
+    onError: (err) =>
+      Alert.alert(
+        "Couldn't report this",
+        err.message || "Please try again in a moment.",
+      ),
   });
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -415,7 +510,8 @@ export default function CommunityDetailScreen() {
       opts.push({
         text: "Delete Message",
         style: "destructive",
-        onPress: () => deleteChatMutation.mutate(msg.id),
+        onPress: () =>
+          confirmDelete("message", () => deleteChatMutation.mutate(msg.id)),
       });
     }
     opts.push({ text: "Cancel", style: "cancel" });
@@ -433,7 +529,8 @@ export default function CommunityDetailScreen() {
       opts.push({
         text: "Delete Post",
         style: "destructive",
-        onPress: () => {},
+        onPress: () =>
+          confirmDelete("post", () => deletePostMutation.mutate(post.id)),
       });
     }
     opts.push({
@@ -824,28 +921,36 @@ export default function CommunityDetailScreen() {
               );
             })}
 
-            {/* Add reaction */}
+            {/* Add reaction — always a plain "+" so it never mirrors the
+                user's current reaction emoji (which looked like a duplicate
+                of the summary chip, #10). Picker opens on tap. */}
             {isMember && (
               <TouchableOpacity
                 onPress={() =>
                   setReactionTarget(reactionTarget === post.id ? null : post.id)
                 }
+                accessibilityLabel={
+                  post.my_reaction ? "Change your reaction" : "Add a reaction"
+                }
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 3,
-                  paddingHorizontal: 8,
+                  paddingHorizontal: 10,
                   paddingVertical: 4,
                   borderRadius: Radius.pill,
                   borderWidth: 1,
                   borderColor: Colors.border,
                 }}
               >
-                <Text style={{ fontSize: 11 }}>
-                  {post.my_reaction
-                    ? (REACTION_TYPES.find((x) => x.key === post.my_reaction)
-                        ?.emoji ?? "👍")
-                    : "+"}
+                <Text
+                  style={{
+                    fontSize: 14,
+                    lineHeight: 16,
+                    color: Colors.textSecondary,
+                  }}
+                >
+                  +
                 </Text>
               </TouchableOpacity>
             )}
@@ -1073,222 +1178,399 @@ export default function CommunityDetailScreen() {
     />
   );
 
-  const renderChat = () => (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={220}
-    >
-      <ScrollView
-        ref={chatListRef}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: Spacing.screenH,
-          paddingTop: 14,
-          paddingBottom: 16,
-        }}
-        onContentSizeChange={() =>
-          chatListRef.current?.scrollToEnd?.({ animated: false })
-        }
+  const renderChat = () => {
+    // The detail query already lists the hosts and moderators. The full member
+    // list is only loaded on the MEMBERS tab, so it cannot drive these badges.
+    const memberRoles = new Map(
+      moderators.map((m) => [Number(m.id), m.role]),
+    );
+    const canSendChat = Boolean(chatText.trim() || chatPhotos.length > 0);
+
+    return (
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: Colors.ivory }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 130 : 100}
       >
-        {messages.map((msg, idx) => {
-          const isOwn = isMine(msg.user_id);
-          const prevMsg = messages[idx - 1];
-          const showName =
-            !isOwn && (idx === 0 || prevMsg?.user_id !== msg.user_id);
-          return (
-            <TouchableOpacity
-              key={msg.id}
-              onLongPress={() => handleChatLongPress(msg)}
-              style={{
-                width: "100%",
-                flexDirection: isOwn ? "row-reverse" : "row",
-                alignItems: "flex-end",
-                marginBottom: 8,
-                gap: 8,
-              }}
-            >
-              {!isOwn && (
-                <View style={{ width: 30, height: 30 }}>
-                  {showName ? (
-                    <PressableUser userId={msg.user_id}>
-                      <UserAvatar
-                        uri={msg.sender_avatar}
-                        name={msg.sender_name}
-                        size={30}
-                      />
-                    </PressableUser>
-                  ) : null}
-                </View>
-              )}
-              <View style={{ maxWidth: "72%" }}>
-                {showName && (
-                  <Text
+        <ScrollView
+          ref={chatListRef}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            paddingHorizontal: 14,
+            paddingTop: 12,
+            paddingBottom: 18,
+          }}
+          onContentSizeChange={() =>
+            chatListRef.current?.scrollToEnd?.({ animated: false })
+          }
+        >
+          {messages.map((msg, idx) => {
+            const isOwn = isMine(msg.user_id);
+            const prevMsg = messages[idx - 1];
+            const nextMsg = messages[idx + 1];
+            const dayLabel = formatChatDayLabel(msg.created_at);
+            const prevDayLabel = prevMsg
+              ? formatChatDayLabel(prevMsg.created_at)
+              : "";
+            const showDateDivider = dayLabel && dayLabel !== prevDayLabel;
+            const sameSenderAsPrev =
+              !showDateDivider && prevMsg?.user_id === msg.user_id;
+            const sameSenderAsNext =
+              nextMsg &&
+              formatChatDayLabel(nextMsg.created_at) === dayLabel &&
+              nextMsg.user_id === msg.user_id;
+            const showName = !isOwn && !sameSenderAsPrev;
+            const showAvatar = !isOwn && !sameSenderAsNext;
+            const senderRole = memberRoles.get(Number(msg.user_id));
+            const isLeader =
+              !isOwn && (senderRole === "admin" || senderRole === "moderator");
+            const photos = msg.image_urls?.length
+              ? msg.image_urls
+              : msg.image_url
+                ? [msg.image_url]
+                : [];
+            const timeLabel = new Date(msg.created_at).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+
+            return (
+              <React.Fragment key={msg.id}>
+                {showDateDivider && (
+                  <View
                     style={{
-                      fontSize: 10,
-                      fontWeight: "700",
-                      color: Colors.textSecondary,
-                      marginBottom: 3,
-                      marginLeft: 4,
+                      alignItems: "center",
+                      marginTop: idx === 0 ? 2 : 14,
+                      marginBottom: 12,
                     }}
                   >
-                    {msg.sender_name}
-                  </Text>
+                    <View
+                      style={{
+                        backgroundColor: "#EAE4DA",
+                        borderRadius: Radius.pill,
+                        paddingHorizontal: 12,
+                        paddingVertical: 4,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: "700",
+                          letterSpacing: 1.3,
+                          color: Colors.textSecondary,
+                        }}
+                      >
+                        {dayLabel}
+                      </Text>
+                    </View>
+                  </View>
                 )}
-                <View
+
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onLongPress={() => handleChatLongPress(msg)}
                   style={{
-                    backgroundColor: isOwn ? Colors.green : Colors.white,
-                    borderRadius: 16,
-                    borderBottomRightRadius: isOwn ? 4 : 16,
-                    borderBottomLeftRadius: isOwn ? 16 : 4,
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
-                    borderWidth: isOwn ? 0 : 1,
-                    borderColor: Colors.border,
-                    ...Shadow.card,
+                    width: "100%",
+                    flexDirection: isOwn ? "row-reverse" : "row",
+                    alignItems: "flex-end",
+                    marginBottom: sameSenderAsNext ? 4 : 12,
+                    gap: 8,
                   }}
                 >
-                  <Text
-                    style={{
-                      fontSize: 14,
-                      color: isOwn ? Colors.ivory : Colors.textPrimary,
-                      lineHeight: 20,
-                    }}
-                  >
-                    {msg.message_text}
-                  </Text>
-                  <AttachedPhotos
-                    photos={
-                      msg.image_urls?.length
-                        ? msg.image_urls
-                        : msg.image_url
-                          ? [msg.image_url]
-                          : []
-                    }
-                  />
-                </View>
-                <Text
-                  style={{
-                    fontSize: 9,
-                    color: Colors.textMuted,
-                    marginTop: 3,
-                    marginLeft: 4,
-                    alignSelf: isOwn ? "flex-end" : "flex-start",
-                  }}
-                >
-                  {new Date(msg.created_at).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </Text>
+                  {!isOwn && (
+                    <View style={{ width: 30, height: 30 }}>
+                      {showAvatar ? (
+                        <PressableUser userId={msg.user_id}>
+                          <UserAvatar
+                            uri={msg.sender_avatar}
+                            name={msg.sender_name}
+                            size={30}
+                            borderWidth={isLeader ? 1.5 : 0}
+                            borderColor={Colors.gold}
+                          />
+                        </PressableUser>
+                      ) : null}
+                    </View>
+                  )}
+
+                  <View style={{ maxWidth: "78%" }}>
+                    {showName && (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                          marginBottom: 4,
+                          marginLeft: 4,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: "700",
+                            color: Colors.textSecondary,
+                          }}
+                        >
+                          {msg.sender_name}
+                        </Text>
+                        {isLeader && (
+                          <View
+                            style={{
+                              backgroundColor: "rgba(201, 168, 76, 0.18)",
+                              borderRadius: Radius.pill,
+                              paddingHorizontal: 6,
+                              paddingVertical: 1.5,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 8,
+                                fontWeight: "800",
+                                letterSpacing: 0.8,
+                                color: "#9B7A26",
+                              }}
+                            >
+                              {senderRole === "admin" ? "HOST" : "MOD"}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
+
+                    <View
+                      style={{
+                        backgroundColor: isOwn ? Colors.green : Colors.white,
+                        borderRadius: 18,
+                        borderBottomRightRadius: isOwn
+                          ? sameSenderAsNext
+                            ? 14
+                            : 5
+                          : 18,
+                        borderBottomLeftRadius: isOwn
+                          ? 18
+                          : sameSenderAsNext
+                            ? 14
+                            : 5,
+                        paddingHorizontal: photos.length ? 8 : 13,
+                        paddingTop: photos.length ? 8 : 10,
+                        paddingBottom: 8,
+                        borderWidth: isOwn ? 0 : 1,
+                        borderColor: Colors.border,
+                        borderLeftWidth: isLeader ? 2.5 : isOwn ? 0 : 1,
+                        borderLeftColor: isLeader ? Colors.gold : Colors.border,
+                        ...Shadow.card,
+                      }}
+                    >
+                      {photos.length > 0 && (
+                        <View style={{ marginBottom: msg.message_text ? 6 : 2 }}>
+                          <AttachedPhotos photos={photos} />
+                        </View>
+                      )}
+                      {msg.message_text ? (
+                        <Text
+                          style={{
+                            fontSize: 14,
+                            color: isOwn ? Colors.ivory : Colors.textPrimary,
+                            lineHeight: 20,
+                            paddingHorizontal: photos.length ? 4 : 0,
+                          }}
+                        >
+                          {msg.message_text}
+                        </Text>
+                      ) : null}
+                      <Text
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: "600",
+                          color: isOwn
+                            ? "rgba(229, 198, 117, 0.85)"
+                            : Colors.textMuted,
+                          marginTop: 4,
+                          paddingHorizontal: photos.length ? 4 : 0,
+                          alignSelf: "flex-end",
+                        }}
+                      >
+                        {timeLabel}
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              </React.Fragment>
+            );
+          })}
+
+          {messages.length === 0 && (
+            <View
+              style={{
+                paddingTop: 56,
+                paddingHorizontal: 28,
+                alignItems: "center",
+              }}
+            >
+              <View
+                style={{
+                  width: 60,
+                  height: 60,
+                  borderRadius: 30,
+                  backgroundColor: Colors.green,
+                  borderWidth: 1.5,
+                  borderColor: "rgba(201, 168, 76, 0.55)",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginBottom: 14,
+                }}
+              >
+                <MessageCircle
+                  color={Colors.gold}
+                  size={24}
+                  strokeWidth={1.7}
+                />
               </View>
-            </TouchableOpacity>
-          );
-        })}
-        {messages.length === 0 && (
-          <View style={{ paddingTop: 60, alignItems: "center" }}>
-            <MessageCircle
-              color={Colors.textMuted}
-              size={36}
-              strokeWidth={1.4}
+              <Text
+                style={{
+                  fontSize: 20,
+                  fontWeight: "300",
+                  fontStyle: "italic",
+                  color: Colors.textPrimary,
+                  textAlign: "center",
+                }}
+              >
+                Welcome to the Lounge
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: Colors.textSecondary,
+                  marginTop: 6,
+                  textAlign: "center",
+                  lineHeight: 20,
+                }}
+              >
+                {isMember
+                  ? "Start the conversation — share tee times, course conditions, or trip plans."
+                  : "Join this community to participate in the clubhouse chat."}
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+
+        {/* Floating attachment preview tray */}
+        {isMember && chatPhotos.length > 0 && (
+          <View style={{ paddingHorizontal: 16 }}>
+            <PhotoAttachments
+              photos={chatPhotos}
+              onChange={setChatPhotos}
+              onBusy={setPhotoBusy}
+              disabled={sendChatMutation.isPending}
+              hideTrigger
             />
-            <Text
-              style={{
-                fontSize: 15,
-                fontWeight: "700",
-                color: Colors.textPrimary,
-                marginTop: 12,
-              }}
-            >
-              No messages yet
-            </Text>
-            <Text
-              style={{
-                fontSize: 13,
-                color: Colors.textSecondary,
-                marginTop: 6,
-                textAlign: "center",
-              }}
-            >
-              {isMember
-                ? "Be the first to say hello."
-                : "Join to participate in the chat."}
-            </Text>
           </View>
         )}
-      </ScrollView>
-      {isMember && (
-        <PhotoAttachments
-          photos={chatPhotos}
-          onChange={setChatPhotos}
-          onBusy={setPhotoBusy}
-          disabled={sendChatMutation.isPending}
-        />
-      )}
-      {/* Chat input */}
-      {isMember && (
-        <View
-          style={{
-            flexDirection: "row",
-            gap: 8,
-            paddingHorizontal: Spacing.screenH,
-            paddingVertical: 12,
-            paddingBottom: insets.bottom + 12,
-            backgroundColor: Colors.white,
-            borderTopWidth: 1,
-            borderTopColor: Colors.border,
-          }}
-        >
-          <TextInput
+
+        {/* Elevated Floating Capsule Composer */}
+        {isMember && (
+          <View
             style={{
-              flex: 1,
-              backgroundColor: Colors.ivory,
-              borderRadius: Radius.pill,
               paddingHorizontal: 14,
-              paddingVertical: 10,
-              fontSize: 14,
-              color: Colors.textPrimary,
-              borderWidth: 1,
-              borderColor: Colors.border,
-              maxHeight: 100,
-            }}
-            placeholder="Message the community…"
-            placeholderTextColor={Colors.textMuted}
-            value={chatText}
-            onChangeText={setChatText}
-            multiline
-          />
-          <TouchableOpacity
-            onPress={() =>
-              (chatText.trim() || chatPhotos.length) &&
-              sendChatMutation.mutate(chatText.trim())
-            }
-            disabled={
-              photoBusy ||
-              sendChatMutation.isPending ||
-              (!chatText.trim() && !chatPhotos.length)
-            }
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: 21,
-              backgroundColor: chatText.trim()
-                ? Colors.green
-                : Colors.ivoryDeep,
-              justifyContent: "center",
-              alignItems: "center",
+              paddingTop: 6,
+              paddingBottom: Math.max(insets.bottom, 10) + 8,
+              backgroundColor: Colors.ivory,
             }}
           >
-            <Send
-              color={chatText.trim() ? Colors.ivory : Colors.textMuted}
-              size={17}
-              strokeWidth={2}
-            />
-          </TouchableOpacity>
-        </View>
-      )}
-    </KeyboardAvoidingView>
-  );
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "flex-end",
+                gap: 8,
+                backgroundColor: Colors.white,
+                borderRadius: 28,
+                borderWidth: 1,
+                borderColor: "#DDD6C9",
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                ...Shadow.float,
+              }}
+            >
+              <TouchableOpacity
+                onPress={chatPhotoPicker.pick}
+                disabled={
+                  chatPhotoPicker.busy ||
+                  sendChatMutation.isPending ||
+                  chatPhotos.length >= 3
+                }
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Attach photo"
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  backgroundColor: Colors.ivory,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: chatPhotos.length >= 3 ? 0.45 : 1,
+                }}
+              >
+                {chatPhotoPicker.busy ? (
+                  <ActivityIndicator size="small" color={Colors.green} />
+                ) : (
+                  <ImageIcon color={Colors.green} size={18} strokeWidth={1.9} />
+                )}
+              </TouchableOpacity>
+
+              <TextInput
+                style={{
+                  flex: 1,
+                  paddingHorizontal: 4,
+                  paddingVertical: Platform.OS === "ios" ? 9 : 7,
+                  fontSize: 14,
+                  color: Colors.textPrimary,
+                  maxHeight: 108,
+                }}
+                placeholder={`Message ${community?.name || "the lounge"}…`}
+                placeholderTextColor={Colors.textMuted}
+                value={chatText}
+                onChangeText={setChatText}
+                multiline
+              />
+
+              <TouchableOpacity
+                onPress={() =>
+                  canSendChat && sendChatMutation.mutate(chatText.trim())
+                }
+                disabled={
+                  photoBusy || sendChatMutation.isPending || !canSendChat
+                }
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  backgroundColor: canSendChat
+                    ? Colors.green
+                    : Colors.ivoryDeep,
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                {sendChatMutation.isPending ? (
+                  <ActivityIndicator size="small" color={Colors.gold} />
+                ) : (
+                  <Send
+                    color={canSendChat ? Colors.gold : Colors.textMuted}
+                    size={16}
+                    strokeWidth={2.1}
+                  />
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </KeyboardAvoidingView>
+    );
+  };
 
   const renderJoinRequests = () => {
     if (loadingJoinRequests) {
@@ -1681,7 +1963,7 @@ export default function CommunityDetailScreen() {
             <Text
               style={{ fontSize: 10, fontWeight: "700", color: Colors.purple }}
             >
-              {community.category.toUpperCase()}
+              {communityCategoryLabel(community.category).toUpperCase()}
             </Text>
           </View>
         )}
@@ -1914,10 +2196,171 @@ export default function CommunityDetailScreen() {
   );
 
   // ── Main render ───────────────────────────────────────────────────────────
+  const isChatTab = tab === "CHAT";
+
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
-      {/* ── Cover header ────────────────────────────────────────────────── */}
-      <View style={{ height: 180 + insets.top, backgroundColor: Colors.green }}>
+      <ScreenStatusBar style="light" />
+      {/* ── Header: Compact Clubhouse Lounge bar on CHAT; full cover elsewhere ── */}
+      {isChatTab ? (
+        <View
+          style={{
+            backgroundColor: Colors.green,
+            paddingTop: insets.top + 8,
+            paddingBottom: 14,
+            paddingHorizontal: 14,
+            borderBottomLeftRadius: 24,
+            borderBottomRightRadius: 24,
+            ...Shadow.float,
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <TouchableOpacity
+              onPress={() => router.back()}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: "rgba(245, 241, 235, 0.12)",
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <ChevronLeft color={Colors.ivory} size={20} strokeWidth={2} />
+            </TouchableOpacity>
+
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                overflow: "hidden",
+                backgroundColor: "rgba(201, 168, 76, 0.18)",
+                borderWidth: 1,
+                borderColor: "rgba(201, 168, 76, 0.45)",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {community.cover_photo_url ? (
+                <Image
+                  source={{ uri: community.cover_photo_url }}
+                  style={{ width: 38, height: 38 }}
+                  contentFit="cover"
+                />
+              ) : (
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: "800",
+                    color: Colors.gold,
+                  }}
+                >
+                  {communityInitials(community.name)}
+                </Text>
+              )}
+            </View>
+
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 18,
+                  fontWeight: "400",
+                  fontStyle: "italic",
+                  color: Colors.ivory,
+                  lineHeight: 22,
+                }}
+              >
+                {community.name}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 11,
+                  fontWeight: "600",
+                  color: "rgba(229, 198, 117, 0.9)",
+                  marginTop: 1,
+                }}
+              >
+                {community.member_count?.toLocaleString() || 0} Members ·{" "}
+                {community.community_type === "private"
+                  ? "Private Club"
+                  : "Open Club"}
+              </Text>
+            </View>
+
+            {isMember && (
+              <TouchableOpacity
+                onPress={() => muteMutation.mutate(!community.muted)}
+                disabled={muteMutation.isPending}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  community.muted
+                    ? "Unmute community notifications"
+                    : "Mute community notifications"
+                }
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  backgroundColor: community.muted
+                    ? "rgba(201, 168, 76, 0.22)"
+                    : "rgba(245, 241, 235, 0.12)",
+                  borderWidth: community.muted ? 1 : 0,
+                  borderColor: "rgba(201, 168, 76, 0.45)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                {community.muted ? (
+                  <BellOff color={Colors.gold} size={16} strokeWidth={2} />
+                ) : (
+                  <Bell color={Colors.ivory} size={16} strokeWidth={1.9} />
+                )}
+              </TouchableOpacity>
+            )}
+
+            {/* Members only: a "..." button must never join a visitor. */}
+            {isMember && (
+            <TouchableOpacity
+              onPress={handleJoin}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Community options"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: "rgba(245, 241, 235, 0.12)",
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <MoreHorizontal color={Colors.ivory} size={18} strokeWidth={1.9} />
+            </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      ) : (
+      <View
+        style={{
+          minHeight: 180 + insets.top,
+          paddingTop: insets.top + 54,
+          justifyContent: "flex-end",
+          backgroundColor: Colors.green,
+        }}
+      >
         {community.cover_photo_url && (
           <Image
             source={{ uri: community.cover_photo_url }}
@@ -1953,8 +2396,11 @@ export default function CommunityDetailScreen() {
           >
             <ChevronLeft color={Colors.ivory} size={20} strokeWidth={1.8} />
           </TouchableOpacity>
+          {isMember && (
           <TouchableOpacity
             onPress={handleJoin}
+            accessibilityRole="button"
+            accessibilityLabel="Community options"
             style={{
               width: 36,
               height: 36,
@@ -1966,16 +2412,12 @@ export default function CommunityDetailScreen() {
           >
             <MoreHorizontal color={Colors.ivory} size={18} strokeWidth={1.8} />
           </TouchableOpacity>
+          )}
         </View>
 
         {/* Community name + info on cover */}
         <View
-          style={{
-            position: "absolute",
-            bottom: 16,
-            left: Spacing.screenH,
-            right: Spacing.screenH,
-          }}
+          style={{ paddingHorizontal: Spacing.screenH, paddingBottom: 16 }}
         >
           <View
             style={{
@@ -2002,7 +2444,7 @@ export default function CommunityDetailScreen() {
                 color: "rgba(245,241,235,0.75)",
               }}
             >
-              {community.category?.toUpperCase() ?? "COMMUNITY"}
+              {communityCategoryLabel(community.category)?.toUpperCase() ?? "COMMUNITY"}
             </Text>
           </View>
           <Text
@@ -2063,16 +2505,18 @@ export default function CommunityDetailScreen() {
           </View>
         </View>
       </View>
+      )}
 
-      {/* ── Info bar: join + tabs ────────────────────────────────────────── */}
+      {/* ── Info bar: join + floating segmented tabs ─────────────────────── */}
       <View
         style={{
-          backgroundColor: Colors.white,
-          borderBottomWidth: 1,
+          backgroundColor: isChatTab ? Colors.ivory : Colors.white,
+          borderBottomWidth: isChatTab ? 0 : 1,
           borderBottomColor: Colors.border,
         }}
       >
-        {/* Join / member row */}
+        {/* Join / member row (hidden on compact CHAT tab when already a member) */}
+        {(!isChatTab || !isMember) && (
         <View
           style={{
             flexDirection: "row",
@@ -2108,29 +2552,35 @@ export default function CommunityDetailScreen() {
 
           {isMember && (
             <TouchableOpacity
-              onPress={async () => {
-                try {
-                  const response = await fetch(
-                    `/api/communities/${commId}/mute`,
-                    {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ muted: !community.muted }),
-                    },
-                  );
-                  if (!response.ok)
-                    throw Error("Unable to update notifications");
-                  qc.invalidateQueries({
-                    queryKey: ["community-detail", commId],
-                  });
-                } catch (e) {
-                  Alert.alert("Unable to update", e.message);
-                }
+              onPress={() => muteMutation.mutate(!community.muted)}
+              disabled={muteMutation.isPending}
+              accessibilityRole="button"
+              accessibilityLabel={
+                community.muted
+                  ? "Unmute community notifications"
+                  : "Mute community notifications"
+              }
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: Radius.pill,
+                borderWidth: 1,
+                borderColor: community.muted ? Colors.green : Colors.border,
+                backgroundColor: community.muted
+                  ? Colors.greenLight
+                  : Colors.white,
+                opacity: muteMutation.isPending ? 0.6 : 1,
               }}
-              style={{ padding: 10 }}
             >
-              <Text style={{ color: Colors.green }}>
-                {community.muted ? "Unmute" : "Mute"}
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "700",
+                  letterSpacing: 1,
+                  color: community.muted ? Colors.green : Colors.textSecondary,
+                }}
+              >
+                {community.muted ? "MUTED" : "MUTE"}
               </Text>
             </TouchableOpacity>
           )}
@@ -2272,65 +2722,88 @@ export default function CommunityDetailScreen() {
             </TouchableOpacity>
           )}
         </View>
+        )}
 
-        {/* Tab bar */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0 }}
-          contentContainerStyle={{ paddingHorizontal: Spacing.screenH, gap: 0 }}
+        {/* Segmented pill tab bar */}
+        <View
+          style={{
+            paddingHorizontal: 14,
+            paddingTop: isChatTab && isMember ? 10 : 4,
+            paddingBottom: 10,
+          }}
         >
-          {visibleTabs.map((t) => (
-            <TouchableOpacity
-              key={t}
-              onPress={() => setTab(t)}
-              style={{
-                paddingHorizontal: 16,
-                paddingVertical: 10,
-                borderBottomWidth: 2,
-                borderBottomColor: tab === t ? Colors.green : "transparent",
-                marginRight: 4,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 10,
-                  fontWeight: "700",
-                  letterSpacing: 1,
-                  color: tab === t ? Colors.green : Colors.textMuted,
-                }}
-              >
-                {t}
-              </Text>
-              {t === "REQUESTS" && pendingCount > 0 ? (
-                <View
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{
+              backgroundColor: "#EAE4DA",
+              borderRadius: Radius.pill,
+              borderWidth: 1,
+              borderColor: "#DFD8CC",
+              padding: 4,
+              gap: 4,
+              flexGrow: 1,
+            }}
+          >
+            {visibleTabs.map((t) => {
+              const active = tab === t;
+              return (
+                <TouchableOpacity
+                  key={t}
+                  onPress={() => setTab(t)}
+                  activeOpacity={0.78}
                   style={{
-                    minWidth: 16,
-                    height: 16,
-                    borderRadius: 8,
-                    backgroundColor: Colors.error,
-                    paddingHorizontal: 4,
+                    flex: 1,
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: Radius.pill,
+                    backgroundColor: active ? Colors.green : "transparent",
+                    flexDirection: "row",
                     alignItems: "center",
                     justifyContent: "center",
+                    gap: 5,
+                    ...(active ? Shadow.card : {}),
                   }}
                 >
                   <Text
                     style={{
-                      fontSize: 9,
+                      fontSize: 10,
                       fontWeight: "700",
-                      color: Colors.white,
+                      letterSpacing: 1,
+                      color: active ? Colors.ivory : Colors.textSecondary,
                     }}
                   >
-                    {pendingCount > 99 ? "99+" : pendingCount}
+                    {t}
                   </Text>
-                </View>
-              ) : null}
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+                  {t === "REQUESTS" && pendingCount > 0 ? (
+                    <View
+                      style={{
+                        minWidth: 16,
+                        height: 16,
+                        borderRadius: 8,
+                        backgroundColor: Colors.error,
+                        paddingHorizontal: 4,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 9,
+                          fontWeight: "700",
+                          color: Colors.white,
+                        }}
+                      >
+                        {pendingCount > 99 ? "99+" : pendingCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
       </View>
 
       {/* ── Tab content ──────────────────────────────────────────────────── */}
@@ -2536,7 +3009,7 @@ export default function CommunityDetailScreen() {
                         Share something with the community…
                       </Text>
                     </View>
-                    <TouchableOpacity
+                    <View
                       style={{
                         width: 38,
                         height: 38,
@@ -2547,7 +3020,7 @@ export default function CommunityDetailScreen() {
                       }}
                     >
                       <Plus color={Colors.ivory} size={17} strokeWidth={2} />
-                    </TouchableOpacity>
+                    </View>
                   </TouchableOpacity>
                 )}
               </View>

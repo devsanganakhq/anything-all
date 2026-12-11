@@ -4,13 +4,14 @@
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
-import { Colors, Radius, Shadow } from "@/constants/theme";
+import { Colors, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/theme";
 import {
   courseDisplayName,
   formatCourseHolesPar,
   formatCourseLocation,
 } from "@/utils/courseDisplayName";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
+import { useDefaultCourseImage } from "@/utils/branding";
 
 const LOGO_SIZE = 52;
 
@@ -32,6 +33,9 @@ export function resolveCourseLogoUrl(item) {
 export function CourseListLogo({ url, label, size = LOGO_SIZE }) {
   const [failed, setFailed] = useState(false);
   const showRemote = Boolean(url) && !failed;
+  const custom = useDefaultCourseImage();
+  const [failedDefault, setFailedDefault] = useState(null);
+  const customDefault = custom && custom !== failedDefault ? { uri: custom } : null;
   const radius = Math.round(size * 0.28);
 
   return (
@@ -41,24 +45,47 @@ export function CourseListLogo({ url, label, size = LOGO_SIZE }) {
         width: size,
         height: size,
         borderRadius: radius,
-        backgroundColor: Colors.ivoryDeep,
+        backgroundColor: !showRemote && customDefault ? "#0b160f" : Colors.ivoryDeep,
         overflow: "hidden",
         flexShrink: 0,
       }}
     >
       <Image
-        source={showRemote ? { uri: url } : DEFAULT_COURSE_LOGO}
+        source={showRemote ? { uri: url } : customDefault || DEFAULT_COURSE_LOGO}
         style={{ width: size, height: size, borderRadius: radius }}
-        contentFit="cover"
+        // A default image is shown whole; a club logo fills its square.
+        contentFit={showRemote ? "cover" : "contain"}
         onError={() => {
           if (showRemote) setFailed(true);
+          else if (customDefault) setFailedDefault(custom);
         }}
       />
     </View>
   );
 }
 
-export function CourseListRow({ item, onPress, showRating = false }) {
+/**
+ * Ranked community lists (#30) carry rank_metric / rank_value:
+ *   rating         → "#1 · 4.9/5"
+ *   rounds         → "#1 · 142 rounds"
+ *   recent_rounds  → "#1 · 18 rounds" (last 7 days)
+ */
+export function formatRankMetric(item) {
+  if (!item?.rank_metric || item.position == null) return null;
+  const value = Number(item.rank_value);
+  if (!Number.isFinite(value)) return null;
+  const n = Math.round(value);
+  const metric =
+    item.rank_metric === "rating"
+      ? `${value.toFixed(1)}/5`
+      : item.rank_metric === "recent_rounds"
+        ? `${n} ${n === 1 ? "round" : "rounds"} · 7 days`
+        : `${n} ${n === 1 ? "round" : "rounds"}`;
+  return { position: Number(item.position), metric };
+}
+
+export function CourseListRow({ item, onPress, showRating = false, badge, namesOnly = false }) {
+  const rank = formatRankMetric(item);
   const { title, subtitle } = courseDisplayName(item);
   const location =
     [item.county, item.country].filter(Boolean).join(", ") ||
@@ -101,6 +128,7 @@ export function CourseListRow({ item, onPress, showRating = false }) {
             }}
           >
             <Text
+              maxFontSizeMultiplier={TIGHT_FONT_SCALE}
               style={{
                 fontSize: 9,
                 fontWeight: "800",
@@ -132,37 +160,83 @@ export function CourseListRow({ item, onPress, showRating = false }) {
               color: Colors.textSecondary,
               marginTop: 2,
             }}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {subtitle}
           </Text>
         ) : null}
-        {location ? (
+        {location && !namesOnly ? (
           <Text
             style={{
               fontSize: 13,
               color: Colors.textSecondary,
               marginTop: 3,
             }}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {location}
           </Text>
         ) : null}
-        <Text
-          style={{
-            fontSize: 12,
-            fontWeight: "600",
-            color: Colors.textMuted,
-            marginTop: 3,
-          }}
-          numberOfLines={1}
-        >
-          {holesPar}
-        </Text>
+        {namesOnly ? null : (
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: "600",
+              color: Colors.textMuted,
+              marginTop: 3,
+            }}
+            numberOfLines={2}
+          >
+            {holesPar}
+          </Text>
+        )}
+        {badge ? (
+          <View
+            style={{
+              alignSelf: "flex-start",
+              backgroundColor: Colors.green,
+              borderRadius: 999,
+              paddingHorizontal: 8,
+              paddingVertical: 2,
+              marginTop: 5,
+            }}
+          >
+            <Text
+              style={{
+                color: Colors.ivory,
+                fontSize: 10,
+                fontWeight: "700",
+                letterSpacing: 0.4,
+              }}
+            >
+              {badge}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      {showRating && item.community_rating > 0 ? (
+      {rank ? (
+        <View
+          accessibilityLabel={`Ranked ${rank.position}, ${rank.metric}`}
+          style={{ alignItems: "flex-end", flexShrink: 0, maxWidth: 96 }}
+        >
+          <Text style={{ fontSize: 15, fontWeight: "800", color: Colors.green }}>
+            #{rank.position}
+          </Text>
+          <Text
+            numberOfLines={2}
+            style={{
+              fontSize: 11,
+              fontWeight: "600",
+              color: Colors.textSecondary,
+              textAlign: "right",
+              marginTop: 1,
+            }}
+          >
+            {rank.metric}
+          </Text>
+        </View>
+      ) : showRating && item.community_rating > 0 ? (
         <Text
           style={{
             fontSize: 13,

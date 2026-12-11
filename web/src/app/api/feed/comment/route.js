@@ -55,7 +55,12 @@ export async function GET(request) {
 
 export async function POST(request) {
   const { postId, text } = await request.json();
-  const userId = await getSessionUserId(request);
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
 
   if (!postId || !text?.trim()) {
     return Response.json(

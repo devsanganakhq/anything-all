@@ -5,6 +5,7 @@ import { feedVisibility } from "@/app/api/utils/feedVisibility";
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 function mapFeedPost(p) {
   let meta = p.metadata || {};
@@ -61,7 +62,7 @@ export async function GET(request, { params }) {
           u.profile_photo_url                  AS author_avatar,
           u.location                           AS author_location,
           CASE WHEN COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-               THEN u.home_club_name ELSE NULL END AS author_home_club,
+               THEN ${visibleHomeClub("u", "$1")} ELSE NULL END AS author_home_club,
 
           CASE WHEN NULLIF(TRIM(c.club_name), '') IS NOT NULL AND LOWER(TRIM(c.club_name)) <> LOWER(TRIM(c.name)) THEN c.club_name || ', ' || c.name ELSE c.name END AS course_name,
           c.city             AS course_city,
@@ -182,23 +183,35 @@ export async function GET(request, { params }) {
 }
 
 export async function DELETE(request, { params }) {
-  const userId = await getSessionUserId(request);
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
   const postId = parseInt(params.postId, 10);
 
   if (!postId)
     return Response.json({ error: "postId required" }, { status: 400 });
 
   try {
+    // Only touch posts that still exist and belong to the caller. The rest of
+    // the app treats `deleted_at IS NOT NULL` as gone (see feedVisibility), so
+    // the delete is a soft-delete; a hard DELETE used to wipe moderation
+    // history too.
     const post = await sql(
-      `SELECT id, author_id FROM feed_posts WHERE id = $1`,
+      `SELECT id, author_id, deleted_at FROM feed_posts WHERE id = $1`,
       [postId],
     );
-    if (!post.length)
+    if (!post.length || post[0].deleted_at)
       return Response.json({ error: "Post not found" }, { status: 404 });
     if (post[0].author_id !== userId)
       return Response.json({ error: "Not authorised" }, { status: 403 });
 
-    await sql(`DELETE FROM feed_posts WHERE id = $1`, [postId]);
+    await sql(
+      `UPDATE feed_posts SET deleted_at = NOW() WHERE id = $1`,
+      [postId],
+    );
     return Response.json({ success: true });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

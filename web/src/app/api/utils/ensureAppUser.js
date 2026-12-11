@@ -2,11 +2,13 @@
  * Ensures an application `users` row exists for an authenticated auth user.
  * Called from token / expo-web-success so the first profile API call never 404s.
  */
-import { createUserOnSignup } from "./getUserId";
+import { authAccountExists, createUserOnSignup } from "./getUserId";
 
 export async function ensureAppUserFromJwt(jwt) {
   if (!jwt?.email) return null;
   try {
+    // An old token for a deleted account must not recreate the profile.
+    if (!(await authAccountExists(jwt.email))) return { revoked: true };
     const name = typeof jwt.name === "string" ? jwt.name.trim() : "";
     const parts = name.split(/\s+/).filter(Boolean);
     const result = await createUserOnSignup({

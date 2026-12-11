@@ -1,0 +1,477 @@
+import Papa from "papaparse";
+import * as XLSX from "xlsx";
+import { formatAdminCourseLabel } from "./formatCourse.js";
+
+export const MAX_IMPORT_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_IMPORT_ROWS = 5000;
+
+export const TEMPLATE_HEADERS = [
+  "club_name",
+  "course_name",
+  "city",
+  "county",
+  "country",
+  "region",
+  "latitude",
+  "longitude",
+  "course_type",
+  "holes",
+  "par",
+  "description",
+  "website",
+  "course_image_url",
+  "official_logo_url",
+  "hl_course_id",
+  "hl_club_id",
+  "course_status",
+];
+
+const HEADER_ALIASES = {
+  club_name: "club_name",
+  club: "club_name",
+  course_name: "name",
+  name: "name",
+  display_name: "display_name",
+  city: "city",
+  town: "city",
+  town_city: "city",
+  county: "county",
+  country: "country",
+  region: "region",
+  latitude: "latitude",
+  lat: "latitude",
+  longitude: "longitude",
+  lng: "longitude",
+  lon: "longitude",
+  course_type: "course_type",
+  type: "course_type",
+  holes: "holes",
+  par: "par",
+  description: "description",
+  website: "website",
+  official_website_url: "website",
+  course_image_url: "course_image_url",
+  image_url: "course_image_url",
+  official_logo_url: "official_logo_url",
+  logo_url: "official_logo_url",
+  hl_course_id: "hl_course_id",
+  hl_club_id: "hl_club_id",
+  course_status: "course_status",
+  status: "course_status",
+};
+
+const REQUIRED_CANONICAL = ["club_name", "name", "country", "latitude", "longitude"];
+const VALID_COURSE_TYPES = new Set([
+  "Links",
+  "Heathland",
+  "Parkland",
+  "Downland",
+  "Moorland",
+  "Desert",
+  "Cliff/Coastal",
+  "Clifftop",
+  "Woodland",
+  "Mountain",
+  "Resort",
+  "Other",
+]);
+const VALID_COURSE_TYPES_MAP = new Map(
+  Array.from(VALID_COURSE_TYPES, (v) => [v.toLowerCase(), v]),
+);
+
+const VALID_STATUSES = new Set([
+  "active",
+  "temporarily_closed",
+  "permanently_closed",
+  "under_construction",
+]);
+
+function isFormulaInjection(val) {
+  return /^[=+\-@\t\r]/.test(String(val ?? ""));
+}
+
+function isValidHttpUrl(str) {
+  try {
+    const u = new URL(str);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function buildCsvTemplate() {
+  const sample = [
+    "Sunningdale Golf Club",
+    "Old Course",
+    "Sunningdale",
+    "Berkshire",
+    "England",
+    "South East",
+    "51.3906",
+    "-0.6317",
+    "Heathland",
+    "18",
+    "70",
+    "Classic Willie Park Jr. heathland course opened in 1901.",
+    "https://www.sunningdalegolfclub.co.uk",
+    "",
+    "",
+    "",
+    "",
+    "active",
+  ];
+  return Papa.unparse([TEMPLATE_HEADERS, sample]) + "\n";
+}
+
+export function buildXlsxTemplateBuffer() {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    TEMPLATE_HEADERS,
+    [
+      "Sunningdale Golf Club",
+      "Old Course",
+      "Sunningdale",
+      "Berkshire",
+      "England",
+      "South East",
+      51.3906,
+      -0.6317,
+      "Heathland",
+      18,
+      70,
+      "Classic Willie Park Jr. heathland course opened in 1901.",
+      "https://www.sunningdalegolfclub.co.uk",
+      "",
+      "",
+      "",
+      "",
+      "active",
+    ],
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, "Courses");
+  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+}
+
+/**
+ * Parses CSV text or XLSX buffer into raw 2D array of rows (preserving empty rows!).
+ */
+export function parseSpreadsheetInput({ filename = "upload.csv", csvText = null, fileBuffer = null }) {
+  const lower = String(filename || "").toLowerCase();
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+    if (!fileBuffer || fileBuffer.length === 0) {
+      return { parseError: "Uploaded Excel file is empty." };
+    }
+    if (fileBuffer.length > MAX_IMPORT_BYTES) {
+      return { parseError: "File exceeds 10 MB maximum size limit." };
+    }
+    try {
+      const wb = XLSX.read(fileBuffer, { type: "buffer", raw: false });
+      const firstSheet = wb.SheetNames[0];
+      if (!firstSheet) return { parseError: "Spreadsheet contains no worksheets." };
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], {
+        header: 1,
+        defval: "",
+        blankrows: true,
+      });
+      return { rows };
+    } catch {
+      return { parseError: "Unable to parse Excel file. Ensure it is a valid .xlsx workbook." };
+    }
+  }
+
+  const rawText = csvText != null ? String(csvText) : fileBuffer ? fileBuffer.toString("utf8") : "";
+  if (!rawText.trim()) {
+    return { parseError: "Uploaded CSV file is empty." };
+  }
+  if (Buffer.byteLength(rawText, "utf8") > MAX_IMPORT_BYTES) {
+    return { parseError: "File exceeds 10 MB maximum size limit." };
+  }
+
+  // Strip ONLY a single trailing newline at EOF; keep internal blank lines so strict validator rejects them
+  const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, "");
+  const parsed = Papa.parse(normalized, {
+    header: false,
+    skipEmptyLines: false,
+  });
+  if (parsed.errors?.length) {
+    const first = parsed.errors[0];
+    return { parseError: `CSV syntax error at row ${(first.row ?? 0) + 1}: ${first.message}` };
+  }
+  return { rows: parsed.data };
+}
+
+/**
+ * Strictly validates every header and row against the allowlist and database.
+ * Zero DB writes occur here. Any error locks publishing.
+ */
+export async function validateBulkCourses(sql, input) {
+  const { rows, parseError } = parseSpreadsheetInput(input);
+  if (parseError) {
+    return {
+      ok: false,
+      headerErrors: [parseError],
+      rows: [],
+      summary: { totalRows: 0, validRows: 0, errorRows: 0, newCountries: [] },
+    };
+  }
+
+  if (!rows || rows.length < 2) {
+    return {
+      ok: false,
+      headerErrors: ["File must include a header row and at least one course row."],
+      rows: [],
+      summary: { totalRows: 0, validRows: 0, errorRows: 0, newCountries: [] },
+    };
+  }
+
+  const rawHeaders = rows[0].map((h) => String(h ?? "").trim());
+  const dataRows = rows.slice(1);
+  if (dataRows.length > MAX_IMPORT_ROWS) {
+    return {
+      ok: false,
+      headerErrors: [`File has ${dataRows.length} rows; maximum allowed is ${MAX_IMPORT_ROWS}.`],
+      rows: [],
+      summary: { totalRows: dataRows.length, validRows: 0, errorRows: dataRows.length, newCountries: [] },
+    };
+  }
+
+  const headerErrors = [];
+  const columnMap = []; // index -> canonical key
+  const seenCanonical = new Set();
+
+  for (let i = 0; i < rawHeaders.length; i++) {
+    const raw = rawHeaders[i];
+    const norm = raw.toLowerCase().replace(/\s+/g, "_");
+    if (!norm) {
+      headerErrors.push(`Column ${i + 1} has an empty header.`);
+      columnMap.push(null);
+      continue;
+    }
+    const canonical = HEADER_ALIASES[norm];
+    if (!canonical) {
+      headerErrors.push(`Unknown column header "${raw}" (not in approved template).`);
+      columnMap.push(null);
+      continue;
+    }
+    if (seenCanonical.has(canonical)) {
+      headerErrors.push(`Duplicate column header mapping to "${canonical}" ("${raw}").`);
+      columnMap.push(null);
+      continue;
+    }
+    seenCanonical.add(canonical);
+    columnMap.push(canonical);
+  }
+
+  for (const req of REQUIRED_CANONICAL) {
+    if (!seenCanonical.has(req)) {
+      headerErrors.push(
+        `Missing required column "${req === "name" ? "course_name" : req}".`,
+      );
+    }
+  }
+
+  if (headerErrors.length > 0) {
+    return {
+      ok: false,
+      headerErrors,
+      rows: [],
+      summary: { totalRows: dataRows.length, validRows: 0, errorRows: dataRows.length, newCountries: [] },
+    };
+  }
+
+  // Load existing courses & countries from DB for duplicate + new-country detection
+  const existingCourses = await sql(
+    `SELECT id, LOWER(COALESCE(club_name,'')) AS club_l, LOWER(COALESCE(name,'')) AS name_l,
+            LOWER(TRIM(COALESCE(city,''))) AS city_l,
+            LOWER(COALESCE(country,'')) AS country_l, LOWER(COALESCE(hl_course_id,'')) AS hl_id_l,
+            country
+     FROM courses`,
+  );
+  const existingCountries = new Set(
+    existingCourses.map((c) => String(c.country || "").trim().toLowerCase()).filter(Boolean),
+  );
+  const existingByKey = new Map();
+  const existingByHlId = new Map();
+  for (const c of existingCourses) {
+    const key = `${c.club_l}||${c.name_l}||${c.country_l}`;
+    if (!existingByKey.has(key)) existingByKey.set(key, []);
+    existingByKey.get(key).push({ id: c.id, city: c.city_l });
+    if (c.hl_id_l) existingByHlId.set(c.hl_id_l, c.id);
+  }
+
+  const seenInFileKey = new Map();
+  const seenInFileHlId = new Map();
+  const newCountriesSet = new Set();
+  const validatedRows = [];
+
+  for (let idx = 0; idx < dataRows.length; idx++) {
+    const rowNumber = idx + 2; // 1-indexed spreadsheet row (header is row 1)
+    const rawRow = Array.isArray(dataRows[idx]) ? dataRows[idx] : [];
+    const errors = [];
+
+    const allBlank = rawRow.length === 0 || rawRow.every((cell) => String(cell ?? "").trim() === "");
+    if (allBlank) {
+      validatedRows.push({
+        rowNumber,
+        valid: false,
+        errors: ["Empty row is not allowed — remove blank rows before uploading."],
+        preview: "",
+        country: "",
+        normalized: null,
+      });
+      continue;
+    }
+
+    const record = {};
+    for (let c = 0; c < columnMap.length; c++) {
+      const key = columnMap[c];
+      if (!key) continue;
+      record[key] = String(rawRow[c] ?? "").trim();
+    }
+
+    // Formula injection defense on text fields
+    for (const textKey of ["club_name", "name", "display_name", "city", "county", "country", "region", "description"]) {
+      if (record[textKey] && isFormulaInjection(record[textKey])) {
+        errors.push(`Field "${textKey}" starts with a disallowed spreadsheet formula character.`);
+      }
+    }
+
+    if (!record.club_name) errors.push("Missing required field: club_name.");
+    if (!record.name) errors.push("Missing required field: course_name.");
+    if (!record.country) errors.push("Missing required field: country.");
+
+    // Both blank is allowed: the course is imported without a map pin.
+    const noMapLocation = !record.latitude && !record.longitude;
+    const lat = record.latitude ? Number(record.latitude) : NaN;
+    const lng = record.longitude ? Number(record.longitude) : NaN;
+    if (!noMapLocation) {
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        errors.push("Invalid latitude (must be a number between -90 and 90).");
+      }
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        errors.push("Invalid longitude (must be a number between -180 and 180).");
+      }
+      if (lat === 0 && lng === 0) {
+        errors.push("Coordinates (0, 0) are invalid.");
+      }
+    }
+
+    let holes = null;
+    if (record.holes) {
+      holes = Number(record.holes);
+      if (!Number.isInteger(holes) || holes < 1 || holes > 36) {
+        errors.push("Holes must be a whole number between 1 and 36.");
+      }
+    }
+
+    let par = null;
+    if (record.par) {
+      par = Number(record.par);
+      if (!Number.isInteger(par) || par < 27 || par > 90) {
+        errors.push("Par must be a whole number between 27 and 90.");
+      }
+    }
+
+    if (record.course_type) {
+      const canonicalType = VALID_COURSE_TYPES_MAP.get(record.course_type.toLowerCase());
+      if (!canonicalType) {
+        errors.push(`Unsupported course_type "${record.course_type}".`);
+      } else {
+        record.course_type = canonicalType;
+      }
+    }
+
+    const courseStatus = record.course_status || "active";
+    if (!VALID_STATUSES.has(courseStatus)) {
+      errors.push(`Invalid course_status "${courseStatus}".`);
+    }
+
+    for (const urlField of ["website", "course_image_url", "official_logo_url"]) {
+      if (record[urlField] && !isValidHttpUrl(record[urlField])) {
+        errors.push(`Invalid URL in "${urlField}" (must start with http:// or https://).`);
+      }
+    }
+
+    // In-file & DB duplicate checks
+    const dedupeKey = `${(record.club_name || "").toLowerCase()}||${(record.name || "").toLowerCase()}||${(record.country || "").toLowerCase()}`;
+    if (record.club_name && record.name && record.country) {
+      // Same club and course name is a duplicate unless the towns differ.
+      const town = (record.city || "").trim().toLowerCase();
+      const sameTown = (other) => !town || !other || town === other;
+      const inFile = seenInFileKey.get(dedupeKey)?.find((row) => sameTown(row.city));
+      if (inFile) {
+        errors.push(`Duplicate course in file (matches row #${inFile.rowNumber}).`);
+      } else {
+        seenInFileKey.set(dedupeKey, [...(seenInFileKey.get(dedupeKey) || []), { rowNumber, city: town }]);
+      }
+      const existing = existingByKey.get(dedupeKey)?.find((row) => sameTown(row.city));
+      if (existing) {
+        errors.push(`Course already exists in database (ID #${existing.id}).`);
+      }
+    }
+
+    if (record.hl_course_id) {
+      const hlKey = record.hl_course_id.toLowerCase();
+      if (seenInFileHlId.has(hlKey)) {
+        errors.push(`Duplicate hl_course_id in file (matches row #${seenInFileHlId.get(hlKey)}).`);
+      } else {
+        seenInFileHlId.set(hlKey, rowNumber);
+      }
+      if (existingByHlId.has(hlKey)) {
+        errors.push(`hl_course_id already exists in database (ID #${existingByHlId.get(hlKey)}).`);
+      }
+    }
+
+    if (record.country && !existingCountries.has(record.country.toLowerCase())) {
+      newCountriesSet.add(record.country);
+    }
+
+    const normalized = {
+      club_name: record.club_name,
+      name: record.name,
+      display_name: record.display_name || formatAdminCourseLabel(record),
+      city: record.city || null,
+      county: record.county || null,
+      country: record.country,
+      region: record.region || null,
+      latitude: Number.isFinite(lat) ? lat : null,
+      longitude: Number.isFinite(lng) ? lng : null,
+      course_type: record.course_type || null,
+      holes,
+      par,
+      description: record.description || null,
+      website: record.website || null,
+      course_image_url: record.course_image_url || null,
+      official_logo_url: record.official_logo_url || null,
+      hl_course_id: record.hl_course_id || null,
+      hl_club_id: record.hl_club_id || null,
+      course_status: courseStatus,
+    };
+
+    validatedRows.push({
+      rowNumber,
+      valid: errors.length === 0,
+      errors,
+      noMapLocation,
+      preview: formatAdminCourseLabel(normalized),
+      country: normalized.country,
+      normalized,
+    });
+  }
+
+  const validRows = validatedRows.filter((r) => r.valid).length;
+  const errorRows = validatedRows.length - validRows;
+
+  return {
+    ok: errorRows === 0 && validRows > 0,
+    headerErrors: [],
+    rows: validatedRows,
+    summary: {
+      totalRows: validatedRows.length,
+      validRows,
+      errorRows,
+      noMapLocationRows: validatedRows.filter((r) => r.valid && r.noMapLocation).length,
+      newCountries: Array.from(newCountriesSet).sort(),
+    },
+  };
+}

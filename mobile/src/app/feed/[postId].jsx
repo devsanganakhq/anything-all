@@ -1,3 +1,5 @@
+import { shareContent } from "@/utils/shareContent";
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 /**
  * Feed post detail — opened from like/comment notifications.
@@ -48,6 +50,90 @@ export default function FeedPostScreen() {
 
   const post = data?.post ?? null;
 
+  // Current viewer, to show the right menu (Delete for own posts, Hide/Report
+  // for others). Matches the pattern in (tabs)/home.jsx.
+  const { data: profileData } = useQuery({
+    queryKey: ["profile"],
+    queryFn: async () => {
+      const r = await fetch("/api/user/profile");
+      if (!r.ok) throw new Error("Profile fetch failed");
+      return r.json();
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const hideMutation = useMutation({
+    mutationFn: async () => {
+      await fetch("/api/feed/hide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId: id }),
+      });
+    },
+    onSuccess: () => {
+      invalidateAfter("feed");
+      router.back();
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/feed/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+    },
+    onSuccess: () => {
+      invalidateAfter("feed");
+      router.back();
+    },
+    onError: (err) => Alert.alert("Error", err.message || "Could not delete."),
+  });
+
+  const submitReport = useCallback(async (reason) => {
+    try {
+      await fetch("/api/feed/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId: id, reason }),
+      });
+      Alert.alert("Reported", "Thank you. Our team will review this.");
+    } catch {}
+  }, [id]);
+
+  const handleMenu = useCallback(() => {
+    if (!post) return;
+    const viewerId = profileData?.profile?.id;
+    const isOwn = post.author_id === viewerId;
+    Alert.alert("Post Options", undefined, [
+      isOwn
+        ? {
+            text: "Delete Post",
+            style: "destructive",
+            onPress: () =>
+              Alert.alert("Delete Post", "Remove this from your feed?", [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Delete",
+                  style: "destructive",
+                  onPress: () => deleteMutation.mutate(),
+                },
+              ]),
+          }
+        : { text: "Hide Post", onPress: () => hideMutation.mutate() },
+      {
+        text: "Report",
+        style: "destructive",
+        onPress: () =>
+          Alert.alert("Report Post", "Why are you reporting this?", [
+            { text: "Spam", onPress: () => submitReport("spam") },
+            { text: "Inappropriate", onPress: () => submitReport("inappropriate") },
+            { text: "Harassment", onPress: () => submitReport("harassment") },
+            { text: "Cancel", style: "cancel" },
+          ]),
+      },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }, [post, profileData, deleteMutation, hideMutation, submitReport]);
+
   useEffect(() => {
     if (post && shouldOpenComments && !openedOnce.current) {
       openedOnce.current = true;
@@ -84,8 +170,7 @@ export default function FeedPostScreen() {
       return res.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["feed-post", id] });
-      qc.invalidateQueries({ queryKey: ["feed"] });
+      invalidateAfter("feed");
       closeReactionPicker();
     },
     onError: () => closeReactionPicker(),
@@ -104,10 +189,12 @@ export default function FeedPostScreen() {
     if (!post) return;
     try {
       const coursePart = post.course_name ? ` at ${post.course_name}` : "";
-      await Share.share({
-        message: `${post.author_name} on Heathland Links${coursePart}\n${shareLink("feed", post.id)}`,
-        url: shareLink("feed", post.id),
-      });
+      await Share.share(
+        shareContent(
+          `${post.author_name} on Heathland Links${coursePart}`,
+          shareLink("feed", post.id),
+        ),
+      );
     } catch {}
   }, [post]);
 
@@ -206,11 +293,7 @@ export default function FeedPostScreen() {
             onLongReact={openReactionPicker}
             onComment={() => setCommentOpen(true)}
             onShare={handleShare}
-            onMenu={() =>
-              Alert.alert("Post", undefined, [
-                { text: "Cancel", style: "cancel" },
-              ])
-            }
+            onMenu={handleMenu}
             onCoursePress={() =>
               post.course_id && router.push(`/course/${post.course_id}`)
             }

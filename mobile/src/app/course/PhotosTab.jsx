@@ -1,3 +1,5 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * PhotosTab — Course detail photos section
  * Carousel · thumbnail grid · upload sheet · moderation-aware
@@ -13,6 +15,7 @@ import {
   ActivityIndicator,
   TextInput,
   useWindowDimensions,
+  Platform,
 } from "react-native";
 import { Image } from "expo-image";
 import { Camera, X, CheckCircle, Upload, ImageIcon } from "lucide-react-native";
@@ -32,6 +35,7 @@ const TERMS_TEXT =
   "and related promotional services under the platform terms.";
 
 export function PhotosTab({ courseId, alreadyPlayed, course }) {
+  const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const { width } = useWindowDimensions();
   const thumbSize = (width - 2 * Spacing.screenH - 8) / 3;
@@ -137,8 +141,7 @@ export function PhotosTab({ courseId, alreadyPlayed, course }) {
     },
     onSuccess: () => {
       setUploadSuccess(true);
-      qc.invalidateQueries({ queryKey: ["course-photos", courseId] });
-      qc.refetchQueries({ queryKey: ["course-photos", courseId] });
+      invalidateAfter("photos");
     },
     onError: (err) => setUploadError(err.message),
   });
@@ -276,11 +279,15 @@ export function PhotosTab({ courseId, alreadyPlayed, course }) {
         </TouchableOpacity>
       )}
 
-      {!alreadyPlayed && photos.length === 0 && (
+      {photos.length === 0 && (
         <EmptySection
           icon={Camera}
           title="No photos yet"
-          body="Members who have played this course can share photos."
+          body={
+            alreadyPlayed
+              ? "Be the first to share a photo of this course."
+              : "Members who have played this course can share photos."
+          }
         />
       )}
 
@@ -297,7 +304,8 @@ export function PhotosTab({ courseId, alreadyPlayed, course }) {
               alignItems: "center",
               justifyContent: "space-between",
               paddingHorizontal: Spacing.screenH,
-              paddingTop: 20,
+              // Android draws this modal under the status bar.
+              paddingTop: Platform.OS === "android" ? insets.top + 12 : 20,
               paddingBottom: 16,
               borderBottomWidth: 1,
               borderBottomColor: Colors.border,

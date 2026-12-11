@@ -87,7 +87,7 @@ export default function DiscoverScreen() {
       <View style={{ paddingTop: 10, paddingHorizontal: 2 }}>
         <Text
           style={{ fontSize: 14, fontWeight: "700", color: Colors.textPrimary }}
-          numberOfLines={1}
+          numberOfLines={2}
         >
           {item.name}
         </Text>
@@ -186,7 +186,7 @@ export default function DiscoverScreen() {
           style={{
             marginHorizontal: Spacing.screenH,
             backgroundColor: Colors.white,
-            height: 46,
+            minHeight: 46,
             borderRadius: Radius.md,
             flexDirection: "row",
             alignItems: "center",

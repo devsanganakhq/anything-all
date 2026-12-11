@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Discover Golfers — real-time search with send/cancel/follow actions
  */
@@ -70,9 +71,7 @@ export default function DiscoverGolfersScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["social", "search"] });
-      qc.invalidateQueries({ queryKey: ["friends"] });
-      qc.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -84,20 +83,21 @@ export default function DiscoverGolfersScreen() {
         body: JSON.stringify({ friendId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["social", "search"] }),
+    onSuccess: () => invalidateAfter("friendship"),
   });
 
   const followMutation = useMutation({
-    mutationFn: async (followeeId) => {
+    // Send the state we want, so a double tap cannot undo itself.
+    mutationFn: async ({ followeeId, following }) => {
       const r = await fetch("/api/social/follow", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ followeeId, followeeType: "user" }),
+        body: JSON.stringify({ followeeId, followeeType: "user", following }),
       });
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["social", "search"] }),
+    onSuccess: () => invalidateAfter("follow"),
   });
 
   // ── Render one golfer card ───────────────────────────────────────────────────
@@ -234,6 +234,7 @@ export default function DiscoverGolfersScreen() {
               {outbound ? (
                 <TouchableOpacity
                   onPress={() => cancelRequestMutation.mutate(u.id)}
+                  disabled={cancelRequestMutation.isPending}
                   style={{
                     flex: 1,
                     borderWidth: 1,
@@ -286,6 +287,7 @@ export default function DiscoverGolfersScreen() {
               ) : (
                 <TouchableOpacity
                   onPress={() => friendRequestMutation.mutate(u.id)}
+                  disabled={friendRequestMutation.isPending}
                   style={{
                     flex: 1,
                     backgroundColor: Colors.green,
@@ -313,7 +315,13 @@ export default function DiscoverGolfersScreen() {
 
               {/* Follow toggle */}
               <TouchableOpacity
-                onPress={() => followMutation.mutate(u.id)}
+                onPress={() =>
+                  followMutation.mutate({
+                    followeeId: u.id,
+                    following: !isFollowing,
+                  })
+                }
+                disabled={followMutation.isPending}
                 style={{
                   paddingHorizontal: 14,
                   paddingVertical: 10,

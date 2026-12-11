@@ -7,13 +7,14 @@
  * - Private community: creates a pending join request
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 import { addCommunityMember } from "@/app/api/utils/addCommunityMember";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
 
 export async function POST(request) {
-  const userId = await getSessionUserId();
+  const userId = await getSessionUserId(request);
   const { communityId, action = "join" } = await request.json();
   if (!communityId)
     return Response.json({ error: "communityId required" }, { status: 400 });
@@ -22,7 +23,8 @@ export async function POST(request) {
     await ensureCommunityJoinRequestsTable();
 
     const comm = await sql(
-      `SELECT id, name, community_type, created_by FROM communities WHERE id=$1`,
+      `SELECT id, name, community_type, created_by FROM communities c
+        WHERE id=$1 AND ${communityVisible("c")}`,
       [communityId],
     );
     if (!comm.length)
@@ -60,6 +62,7 @@ export async function POST(request) {
         fromUserId: userId,
         communityId: parseInt(communityId, 10),
         message: `left community ${community.name}`,
+        eventKey: `community-leave:${communityId}:${userId}:${new Date().toISOString().slice(0, 10)}`,
       });
 
       return Response.json({ success: true, action: "left" });
@@ -83,7 +86,7 @@ export async function POST(request) {
         const wasDeclined =
           existingReq.length && existingReq[0].status === "declined";
 
-        await sql(
+        const [joinRequest] = await sql(
           `INSERT INTO community_join_requests (community_id, user_id, status)
            VALUES ($1, $2, 'pending')
            ON CONFLICT (community_id, user_id) DO UPDATE SET
@@ -93,7 +96,8 @@ export async function POST(request) {
              created_at = CASE
                WHEN community_join_requests.status = 'declined' THEN NOW()
                ELSE community_join_requests.created_at
-             END`,
+             END
+           RETURNING id, created_at`,
           [communityId, userId],
         );
 
@@ -104,6 +108,7 @@ export async function POST(request) {
             fromUserId: userId,
             communityId: parseInt(communityId, 10),
             message: `requested to join community ${community.name}`,
+            eventKey: `join-request:${joinRequest.id}:${new Date(joinRequest.created_at).getTime()}`,
           });
         }
 
@@ -122,6 +127,7 @@ export async function POST(request) {
         fromUserId: userId,
         communityId: parseInt(communityId, 10),
         message: `joined community ${community.name}`,
+        eventKey: `community-join:${communityId}:${userId}:${new Date().toISOString().slice(0, 10)}`,
       });
 
       return Response.json({ success: true, action: "joined" });

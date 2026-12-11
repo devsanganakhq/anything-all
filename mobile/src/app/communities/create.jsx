@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Create Community screen
  */
@@ -17,6 +18,7 @@ import { ChevronLeft, Globe, Lock, Users } from "lucide-react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { communityCategoryLabel } from "@/utils/communityCategory";
 
 const CATEGORIES = [
   "Golf Travel",
@@ -59,19 +61,32 @@ export default function CreateCommunityScreen() {
           rules: rules.filter((r) => r.trim()),
         }),
       });
-      if (!r.ok) throw new Error("Failed to create community");
+      if (!r.ok) {
+        // Only the "name already taken" reply is written for the user to read;
+        // other failures can carry technical text.
+        const body = await r.json().catch(() => null);
+        if (body?.code === "PREMIUM_REQUIRED") return { premium: true };
+        throw new Error((r.status === 409 && body?.error) || "");
+      }
       return r.json();
     },
     onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      if (data.premium) {
+        router.replace("/communities/premium");
+        return;
+      }
+      invalidateAfter("community");
       if (data.communityId) {
         router.replace(`/communities/${data.communityId}`);
       } else {
         router.back();
       }
     },
-    onError: () =>
-      Alert.alert("Error", "Could not create community. Please try again."),
+    onError: (err) =>
+      Alert.alert(
+        "Error",
+        err?.message || "Could not create community. Please try again.",
+      ),
   });
 
   const handleCreate = () => {
@@ -230,7 +245,7 @@ export default function CreateCommunityScreen() {
                     color: active ? Colors.ivory : Colors.textSecondary,
                   }}
                 >
-                  {cat.toUpperCase()}
+                  {communityCategoryLabel(cat).toUpperCase()}
                 </Text>
               </TouchableOpacity>
             );
@@ -240,7 +255,7 @@ export default function CreateCommunityScreen() {
         {/* Description */}
         <FieldLabel>DESCRIPTION</FieldLabel>
         <TextInput
-          style={[inputStyle, { height: 100, textAlignVertical: "top" }]}
+          style={[inputStyle, { minHeight: 100, textAlignVertical: "top" }]}
           placeholder="Describe what your community is about and who it's for."
           placeholderTextColor={Colors.textMuted}
           value={description}

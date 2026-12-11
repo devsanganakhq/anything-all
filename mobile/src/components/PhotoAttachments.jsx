@@ -8,16 +8,20 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
+import { Camera, X } from "lucide-react-native";
 import useUpload from "@/utils/useUpload";
 import { Colors, Radius } from "@/constants/theme";
-export function PhotoAttachments({
+import { ReviewPhotoLightbox } from "@/components/PhotoViewer";
+
+export function usePhotoAttachments({
   photos,
   onChange,
   disabled = false,
   onBusy,
 }) {
-  const [upload] = useUpload(),
-    [busy, setBusy] = useState(false);
+  const [upload] = useUpload();
+  const [busy, setBusy] = useState(false);
+
   async function pick() {
     if (busy || disabled || photos.length >= 3) return;
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -54,6 +58,26 @@ export function PhotoAttachments({
       onBusy?.(false);
     }
   }
+
+  return { pick, busy };
+}
+
+export function PhotoAttachments({
+  photos,
+  onChange,
+  disabled = false,
+  onBusy,
+  hideTrigger = false,
+}) {
+  const { pick, busy } = usePhotoAttachments({
+    photos,
+    onChange,
+    disabled,
+    onBusy,
+  });
+
+  if (hideTrigger && photos.length === 0) return null;
+
   return (
     <View
       style={{
@@ -69,59 +93,127 @@ export function PhotoAttachments({
           key={uri + i}
           onPress={() => onChange(photos.filter((_, j) => j !== i))}
           accessibilityLabel="Remove attachment"
+          style={{ position: "relative" }}
         >
           <Image
             source={{ uri }}
-            style={{ width: 56, height: 56, borderRadius: Radius.sm }}
+            style={{
+              width: 60,
+              height: 60,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: Colors.border,
+            }}
+            contentFit="cover"
           />
-          <Text
+          <View
             style={{
               position: "absolute",
-              right: 1,
-              backgroundColor: Colors.white,
-              paddingHorizontal: 4,
+              top: -5,
+              right: -5,
+              width: 20,
+              height: 20,
+              borderRadius: 10,
+              backgroundColor: Colors.green,
+              borderWidth: 1.5,
+              borderColor: Colors.white,
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
-            ×
-          </Text>
+            <X color={Colors.ivory} size={11} strokeWidth={2.5} />
+          </View>
         </TouchableOpacity>
       ))}
-      {photos.length < 3 && (
+      {!hideTrigger && photos.length < 3 && (
         <TouchableOpacity
           disabled={busy || disabled}
           onPress={pick}
+          activeOpacity={0.75}
           style={{
-            padding: 12,
-            justifyContent: "center",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
             backgroundColor: Colors.ivoryDeep,
-            borderRadius: Radius.sm,
+            borderWidth: 1,
+            borderColor: Colors.border,
+            borderRadius: Radius.pill,
           }}
         >
           {busy ? (
-            <ActivityIndicator color={Colors.green} />
+            <ActivityIndicator size="small" color={Colors.green} />
           ) : (
-            <Text style={{ color: Colors.green }}>
-              + Photo ({photos.length}/3)
-            </Text>
+            <>
+              <Camera color={Colors.green} size={14} strokeWidth={2} />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: Colors.green,
+                }}
+              >
+                Photo ({photos.length}/3)
+              </Text>
+            </>
           )}
         </TouchableOpacity>
       )}
     </View>
   );
 }
+
 export function AttachedPhotos({ photos = [] }) {
+  const [lightbox, setLightbox] = useState(null);
+  const validPhotos = photos.filter(
+    (uri) => typeof uri === "string" && uri.length > 0,
+  );
+  if (validPhotos.length === 0) return null;
+
+  const isSingle = validPhotos.length === 1;
+
   return (
-    <View
-      style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}
-    >
-      {photos.map((uri, i) => (
-        <Image
-          key={uri + i}
-          source={{ uri }}
-          style={{ width: 90, height: 90, borderRadius: 6 }}
-          contentFit="cover"
-        />
-      ))}
+    <View>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: 6,
+          marginTop: 6,
+        }}
+      >
+        {validPhotos.map((uri, i) => (
+          <TouchableOpacity
+            key={uri + i}
+            activeOpacity={0.9}
+            accessibilityRole="button"
+            accessibilityLabel={`Open image ${i + 1} of ${validPhotos.length}`}
+            onPress={() => setLightbox({ uri, index: i })}
+            style={{
+              borderRadius: 12,
+              overflow: "hidden",
+              borderWidth: 1,
+              borderColor: "rgba(27, 46, 34, 0.08)",
+            }}
+          >
+            <Image
+              source={{ uri }}
+              style={
+                isSingle
+                  ? { width: 214, height: 142 }
+                  : { width: 96, height: 96 }
+              }
+              contentFit="cover"
+            />
+          </TouchableOpacity>
+        ))}
+      </View>
+      <ReviewPhotoLightbox
+        photos={validPhotos}
+        lightbox={lightbox}
+        onClose={() => setLightbox(null)}
+      />
     </View>
   );
 }

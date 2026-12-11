@@ -1,0 +1,11 @@
+name: Build iOS client-testflight
+
+# Manual run only. Paused on push: the Expo Free plan's iOS builds are used up until the monthly reset.
+jobs:
+  build_ios_testflight:
+    name: Build iOS client-testflight
+    type: build
+    environment: preview
+    params:
+      platform: ios
+      profile: client-testflight

@@ -21,6 +21,7 @@
 import sql from "@/app/api/utils/sql";
 import { courseScope, boundedInteger } from "@/app/api/utils/courses/scope";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { activities } from "@/app/api/utils/activity/http";
 
 // Generate Uploadcare thumbnail URL
 function ucThumb(url, size = 400) {
@@ -47,6 +48,18 @@ export async function GET(request) {
   try {
     userId = await getSessionUserId(request);
   } catch {}
+
+  // ?userId=<golfer> shows another golfer's golf map (#7): their played /
+  // saved pins, under the same privacy rule as the rest of their passport.
+  const ownerParam = searchParams.get("userId");
+  if (ownerParam) {
+    const owner = Number(ownerParam);
+    if (!Number.isSafeInteger(owner) || owner < 1)
+      return Response.json({ error: "Invalid userId" }, { status: 400 });
+    if (owner !== userId && !(await activities.canViewPassport(userId, owner)))
+      return Response.json({ error: "Passport is private" }, { status: 403 });
+    userId = owner;
+  }
 
   // A guest has no played/saved courses, so any personal filter is empty
   // rather than "every course".
@@ -152,7 +165,7 @@ export async function GET(request) {
            WHERE  cp.course_id         = c.id
              AND  cp.moderation_status = 'approved'
              AND  cp.deleted_at        IS NULL
-           ORDER BY cp.is_featured DESC, cp.like_count DESC, cp.uploaded_at DESC
+           ORDER BY cp.is_featured DESC, NULLIF(cp.display_order,0) ASC NULLS LAST, cp.like_count DESC, cp.uploaded_at DESC
            LIMIT 1)                                       AS community_thumbnail_url,
 
           -- user status (safe for null userId; cast so Neon can type $1)
@@ -233,9 +246,28 @@ export async function GET(request) {
       };
     });
 
+    // Golf map totals count every course the golfer has played or saved,
+    // including those without a map location, so they match the passport.
+    let summary;
+    if (userId && filter === "MINE" && offset === 0) {
+      const [totals] = await sql(
+        `SELECT
+          (SELECT COUNT(DISTINCT course_id)::int FROM played_courses WHERE user_id = $1::int) AS played,
+          (SELECT COUNT(DISTINCT w.course_id)::int FROM wishlist w
+            WHERE w.user_id = $1::int AND NOT EXISTS (SELECT 1 FROM played_courses p
+              WHERE p.user_id = w.user_id AND p.course_id = w.course_id)) AS saved,
+          (SELECT COUNT(DISTINCT CASE WHEN c.country IN ('USA','United States','United States of America') THEN 'USA' ELSE c.country END)::int
+            FROM played_courses p JOIN courses c ON c.id = p.course_id
+            WHERE p.user_id = $1::int AND c.country IS NOT NULL) AS countries`,
+        [userId],
+      );
+      summary = totals;
+    }
+
     const nextOffset = offset + courses.length;
     return Response.json({
       courses,
+      summary,
       total,
       hasMore: nextOffset < total,
       nextOffset: nextOffset < total ? nextOffset : null,

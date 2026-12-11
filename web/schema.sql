@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS courses (
   website TEXT,
   course_image_url TEXT,
   course_status TEXT NOT NULL DEFAULT 'active',
+  is_hidden BOOLEAN NOT NULL DEFAULT false,
   is_claimed BOOLEAN NOT NULL DEFAULT false,
   community_rating NUMERIC,
   played_count INTEGER NOT NULL DEFAULT 0,
@@ -270,6 +271,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   feed_post_id INTEGER,
   community_post_id INTEGER,
   message TEXT,
+  cta_label TEXT,
   read_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -287,6 +289,9 @@ CREATE TABLE IF NOT EXISTS feed_posts (
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   is_private BOOLEAN NOT NULL DEFAULT false,
   is_sponsored BOOLEAN NOT NULL DEFAULT false,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ
 );

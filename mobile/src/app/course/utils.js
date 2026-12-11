@@ -1,3 +1,4 @@
+import { toCalendarDate } from "@/utils/calendarDate";
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 export function timeAgo(dateStr) {
@@ -14,7 +15,7 @@ export function timeAgo(dateStr) {
 export function formatDate(dateStr) {
   if (!dateStr) return "";
   try {
-    return new Date(dateStr).toLocaleDateString("en-GB", {
+    return toCalendarDate(dateStr).toLocaleDateString("en-GB", {
       day: "numeric",
       month: "short",
       year: "numeric",

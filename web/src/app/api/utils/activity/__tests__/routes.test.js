@@ -49,6 +49,11 @@ vi.mock("@/app/api/utils/sql", () => {
 vi.mock("@/app/api/utils/pushDelivery", () => ({
   flushPushOutbox: async () => ({ sent: 0 }),
 }));
+vi.mock("@/app/api/utils/requireAdmin", () => ({
+  requireAdmin: async () => state.viewer === 1
+    ? { ok: true, userId: 1 }
+    : { ok: false, response: Response.json({ error: "Admin required" }, { status: 403 }) },
+}));
 let sql, lists, activities;
 const req = (url, body) =>
   new Request(
@@ -78,6 +83,14 @@ beforeAll(async () => {
   );
   await state.db.exec(
     readFileSync("migrations/20261019_push_receipts.sql", "utf8"),
+  );
+  await state.db.exec(
+    readFileSync("migrations/20261110_list_completion_awards.sql", "utf8"),
+  );
+  await state.db.exec(readFileSync("migrations/20261113_list_review_hidden.sql", "utf8"));
+  await state.db.exec(readFileSync("migrations/20261129_review_rounds.sql", "utf8"));
+  await state.db.exec(
+    readFileSync("migrations/20261110_notification_refs.sql", "utf8"),
   );
   sql = (await import("@/app/api/utils/sql")).default;
   lists = listService(sql);
@@ -165,7 +178,13 @@ test("course details show each activity and category averages; removed photos st
   expect(response.status).toBe(200);
   const json = await response.json();
   expect(json.reviews[0]).toMatchObject({ review_text: "Edited", photos: [] });
-  expect(json.rounds).toHaveLength(1);
+  // The standalone round plus the review's own round (#13); the review's
+  // round follows the edited played date.
+  expect(json.rounds).toHaveLength(2);
+  expect(json.rounds.some((r) => r.review_id === review.id)).toBe(true);
+  expect(
+    (await sql("SELECT date_played::text AS d FROM course_rounds WHERE review_id=$1", [review.id]))[0].d,
+  ).toBe("2026-01-02");
   expect(json.categoryAverages).toHaveLength(5);
   expect(json.curatedLists).toHaveLength(1);
 });
@@ -205,6 +224,40 @@ test("passport data endpoints deny strangers and permit accepted friends", async
     "https://images.example.test/review-two.jpg",
   ]);
   await sql("DELETE FROM course_reviews WHERE id=$1", [photoReview.id]);
+});
+test("course gallery hides private member photos from strangers and blocked viewers", async () => {
+  const [photo] = await sql(
+    `INSERT INTO course_photos(course_id,user_id,image_url,moderation_status)
+     VALUES(3,1,'https://images.example.test/private.jpg','approved') RETURNING id`,
+  );
+  const gallery = (await import("@/app/api/courses/[id]/photos/route")).GET;
+  state.viewer = 3;
+  let response = await gallery(req("courses/3/photos"), { params: { id: "3" } });
+  expect(response.status).toBe(200);
+  expect((await response.json()).photos).toHaveLength(0);
+  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES(1,3,'accepted')");
+  response = await gallery(req("courses/3/photos"), { params: { id: "3" } });
+  expect((await response.json()).photos).toHaveLength(1);
+  await sql("UPDATE friendships SET status='blocked' WHERE user_id=1 AND friend_id=3");
+  response = await gallery(req("courses/3/photos"), { params: { id: "3" } });
+  expect((await response.json()).photos).toHaveLength(0);
+  await sql("DELETE FROM friendships WHERE user_id=1 AND friend_id=3");
+  await sql("DELETE FROM course_photos WHERE id=$1", [photo.id]);
+});
+test("only admins can edit a course description and the previous value is audited", async () => {
+  const route = await import("@/app/api/admin/courses/[id]/description/route");
+  state.viewer = 2;
+  expect((await route.PATCH(req("admin/courses/3/description", { description: "A factual description of this golf course." }), { params: { id: "3" } })).status).toBe(403);
+  state.viewer = 1;
+  const request = new Request("https://example.test/api/admin/courses/3/description", {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ description: "A factual description of this golf course." }),
+  });
+  const response = await route.PATCH(request, { params: { id: "3" } });
+  expect(response.status).toBe(200);
+  expect((await response.json()).course.description).toBe("A factual description of this golf course.");
+  const [audit] = await sql("SELECT previous_value,new_value FROM admin_audit_log WHERE action='course_description_updated' ORDER BY id DESC LIMIT 1");
+  expect(audit).toMatchObject({ previous_value: null, new_value: "A factual description of this golf course." });
 });
 test("friend requests, acceptance, following and unfollowing pass the request to native auth", async () => {
   state.requireAuthRequest = true;
@@ -444,6 +497,26 @@ test("country pagination searches the full scope and treats Hawaii as a USA regi
   expect(r.status).toBe(200);
   expect(Array.isArray(await r.json())).toBe(true);
 });
+test("golf map totals include courses without a map location", async () => {
+  await sql(
+    "INSERT INTO users(id,email,password) VALUES(900,'map-totals@example.test','x')",
+  );
+  await sql(`INSERT INTO courses(id,name,country,latitude,longitude) VALUES
+    (9001,'Mapped','Scotland',56,-3),(9002,'Unmapped','Wales',NULL,NULL),(9003,'Saved','England',52,-1)`);
+  await sql(
+    "INSERT INTO played_courses(user_id,course_id,date_played) VALUES(900,9001,'2026-01-01'),(900,9002,'2026-01-02')",
+  );
+  await sql("INSERT INTO wishlist(user_id,course_id) VALUES(900,9003),(900,9001)");
+  const previous = state.viewer;
+  state.viewer = 900;
+  const map = await import("@/app/api/courses/map/route");
+  const body = await (await map.GET(req("courses/map?filter=MINE"))).json();
+  expect(body.summary).toEqual({ played: 2, saved: 1, countries: 2 });
+  expect(body.courses.map((c) => c.id).sort()).toEqual([9001, 9003]);
+  const all = await (await map.GET(req("courses/map?filter=ALL&limit=1"))).json();
+  expect(all.summary).toBeUndefined();
+  state.viewer = previous;
+});
 test("account deletion is atomic and removes activity aggregates and credentials", async () => {
   state.viewer = 3;
   await activities.create(3, "round", {
@@ -471,11 +544,53 @@ test("account deletion is atomic and removes activity aggregates and credentials
     )[0],
   ).toMatchObject({ played_count: 0, community_rating: null });
 });
+test("deleting a community owner's account succeeds when other members reference the community", async () => {
+  // A dedicated owner (902) runs a community; member 1 has an alert, a post, a feed post, an
+  // activity row and a report pointing at it. None of these may block deletion.
+  await sql(`INSERT INTO users(id,email,password,first_name) VALUES(902,'owner902@example.test','x','Owner')`);
+  await sql(`INSERT INTO communities(id,name,slug,created_by,community_type) VALUES(901,'QA Owned','qa-owned-901',902,'public')`);
+  await sql(`INSERT INTO community_members(community_id,user_id,role) VALUES(901,902,'admin'),(901,1,'member')`);
+  const [ownerPost] = await sql(`INSERT INTO community_posts(community_id,user_id,body) VALUES(901,902,'owner post') RETURNING id`);
+  await sql(`INSERT INTO community_posts(community_id,user_id,body) VALUES(901,1,'member post')`);
+  await sql(`INSERT INTO notifications(user_id,notification_type,from_user_id,community_id,community_post_id,message)
+    VALUES(1,'community_post',902,901,$1,'posted in QA Owned')`, [ownerPost.id]);
+  await sql(`INSERT INTO feed_posts(author_id,post_type,community_id,caption) VALUES(1,'community',901,'shared in community')`);
+  await sql(`INSERT INTO activity_feed(user_id,activity_type,community_id) VALUES(1,'joined_community',901)`);
+  await sql(`INSERT INTO community_reports(reporter_id,community_id,post_id,reason) VALUES(1,901,$1,'spam')`, [ownerPost.id]);
+
+  const previousViewer = state.viewer;
+  state.viewer = 902;
+  const { DELETE } = await import("@/app/api/user/account/route");
+  const response = await DELETE(req("user/account"));
+  expect(response.status).toBe(200);
+  state.viewer = previousViewer;
+  expect(await sql("SELECT id FROM users WHERE id=902")).toHaveLength(0);
+  expect(await sql("SELECT id FROM communities WHERE id=901")).toHaveLength(0);
+  expect(await sql("SELECT id FROM notifications WHERE community_id=901")).toHaveLength(0);
+  expect(await sql("SELECT id FROM feed_posts WHERE community_id=901")).toHaveLength(0);
+  expect(await sql("SELECT id FROM community_reports WHERE community_id=901")).toHaveLength(0);
+  // the other member keeps their account
+  expect(await sql("SELECT id FROM users WHERE id=1")).toHaveLength(1);
+});
 test("release readiness requires all six published lists and the migrated backend", async () => {
   const { GET } = await import("@/app/api/health/release/route");
   let r = await GET();
   expect(r.status).toBe(200);
-  expect(await r.json()).toMatchObject({ ready: true, lists: 6 });
+  expect(await r.json()).toMatchObject({
+    ready: true,
+    lists: 6,
+    feature_set: "heathland-20261110",
+  });
+  await sql("DELETE FROM app_schema_migrations WHERE version='20261110_notification_refs'");
+  r = await GET();
+  expect(r.status).toBe(503);
+  expect((await r.json()).ready).toBe(false);
+  await sql("INSERT INTO app_schema_migrations(version) VALUES('20261110_notification_refs')");
+  await sql("DELETE FROM app_schema_migrations WHERE version='20261110_list_completion_awards'");
+  r = await GET();
+  expect(r.status).toBe(503);
+  expect((await r.json()).ready).toBe(false);
+  await sql("INSERT INTO app_schema_migrations(version) VALUES('20261110_list_completion_awards')");
   await sql(
     "UPDATE curated_lists SET is_published=false WHERE source_key='major_us_open_hosts'",
   );
@@ -500,4 +615,183 @@ test("notification preferences persist independently on the authenticated accoun
   expect((await POST(req('user/privacy',{notificationSettings:{likes:'false'}}))).status).toBe(400);
   state.viewer = null;
   expect((await POST(req('user/privacy',{notificationSettings:{likes:true}}))).status).toBe(401);
+});
+test("feed hides the duplicate played post of a review's round and keeps own activity (#14/#15/#22)", async () => {
+  const { GET } = await import("@/app/api/feed/route");
+  await sql("INSERT INTO users(id,email,password,first_name) VALUES(40,'forty@example.test','x','Forty') ON CONFLICT DO NOTHING");
+  const review = await activities.create(40, "review", {
+    courseId: 3,
+    datePlayed: "2026-02-01",
+    requestId: "feed-dedupe-review-1",
+    scores: Object.fromEntries(COURSE_CATEGORIES.map((c) => [c.key, 7])),
+    feeBand: "£150–£250",
+  });
+  const [round] = await sql("SELECT id FROM course_rounds WHERE review_id=$1", [review.id]);
+  // Legacy data shape: a separate "played" post for the review's own round.
+  await sql(
+    "INSERT INTO feed_posts(author_id,post_type,course_id,metadata) VALUES(40,'played_course',3,jsonb_build_object('round_id',$1::int))",
+    [round.id],
+  );
+  state.viewer = 40;
+  const all = (await (await GET(req("feed?filter=all"))).json()).posts;
+  expect(all.filter((p) => p.course_id === 3).map((p) => p.post_type)).toEqual(["review"]);
+  for (const filter of ["friends", "clubs", "communities", "achievements"]) {
+    const response = await GET(req(`feed?filter=${filter}`));
+    expect(response.status).toBe(200);
+    expect((await response.json()).posts.every((p) => p.author_id !== 40)).toBe(true);
+  }
+});
+test("a completed list's review can be edited (#9)", async () => {
+  const [{ list_id }] = await sql("SELECT list_id FROM list_reviews WHERE user_id=1 LIMIT 1");
+  const body = {
+    scores: Object.fromEntries(LIST_CATEGORIES.map((c) => [c.key, 9])),
+    reviewText: "Edited after completion",
+    photos: [],
+  };
+  const saved = await lists.review(1, list_id, body);
+  expect(saved.review_text).toBe("Edited after completion");
+  expect((await sql("SELECT COUNT(*)::int n FROM list_reviews WHERE user_id=1 AND list_id=$1", [list_id]))[0].n).toBe(1);
+  const detail = await lists.detail(1, list_id);
+  expect(detail.canEditReview).toBe(true);
+  expect(detail.myReview.review_text).toBe("Edited after completion");
+});
+test("home club visibility, leaderboard privacy, repeat follows and re-sent friend requests", async () => {
+  await sql(
+    `INSERT INTO users(id,email,first_name,home_club_name,privacy_settings) VALUES
+     (7101,'viewer7101@example.test','Viewer',NULL,'{}'),
+     (7102,'hidden7102@example.test',NULL,'Secret Club','{"profile_visible":false}'),
+     (7103,'open7103@example.test','Open','Friends Club','{}')`,
+  );
+  await sql(
+    `INSERT INTO user_club_memberships(user_id,club_name,membership_type,visibility)
+     VALUES (7103,'Friends Club','home','friends')`,
+  );
+  await sql("INSERT INTO played_courses(user_id,course_id,date_played) VALUES (7102,9001,'2026-01-01'),(7103,9001,'2026-01-01')");
+
+  const profile = (await import("@/app/api/social/profile/[userId]/route")).GET;
+  const homeClub = async () =>
+    (await (await profile(req("social/profile/7103"), { params: { userId: "7103" } })).json()).profile.home_club;
+  state.viewer = 7101;
+  expect(await homeClub()).toBeNull();
+  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES (7101,7103,'accepted')");
+  expect(await homeClub()).toBe("Friends Club");
+  await sql("UPDATE user_club_memberships SET visibility='private' WHERE user_id=7103");
+  expect(await homeClub()).toBeNull();
+  state.viewer = 7103;
+  expect(await homeClub()).toBe("Friends Club");
+  await sql("DELETE FROM friendships WHERE user_id=7101 AND friend_id=7103");
+
+  const leaderboard = (await import("@/app/api/user/leaderboard/route")).GET;
+  const ids = async () =>
+    (await (await leaderboard(req("user/leaderboard"))).json()).leaderboard.map((r) => r.id);
+  state.viewer = 7101;
+  expect(await ids()).toContain(7103);
+  expect(await ids()).not.toContain(7102);
+  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES (7101,7102,'accepted')");
+  const board = (await (await leaderboard(req("user/leaderboard"))).json()).leaderboard;
+  expect(board.find((r) => r.id === 7102).name).toBe("Golfer");
+  await sql("DELETE FROM friendships WHERE user_id=7101 AND friend_id=7102");
+
+  const follow = (await import("@/app/api/social/follow/route")).POST;
+  const setFollow = async (following) =>
+    (await (await follow(req("social/follow", { followeeId: 7103, following }))).json()).following;
+  const rows = async () =>
+    (await sql("SELECT id FROM follows WHERE follower_id=7101 AND followee_id=7103")).length;
+  expect(await setFollow(true)).toBe(true);
+  expect(await setFollow(true)).toBe(true);
+  expect(await rows()).toBe(1);
+  expect(await setFollow(false)).toBe(false);
+  expect(await setFollow(false)).toBe(false);
+  expect(await rows()).toBe(0);
+  expect(await setFollow(true)).toBe(true);
+  expect(await sql("SELECT id FROM notifications WHERE user_id=7103 AND from_user_id=7101 AND notification_type='follow'")).toHaveLength(1);
+
+  const friend = await import("@/app/api/friends/request/route");
+  const requests = () =>
+    sql("SELECT id FROM notifications WHERE user_id=7103 AND from_user_id=7101 AND notification_type='friend_request'");
+  expect((await friend.POST(req("friends/request", { friendId: 7103 }))).status).toBe(200);
+  expect((await friend.POST(req("friends/request", { friendId: 7103 }))).status).toBe(409);
+  expect(await requests()).toHaveLength(1);
+  expect((await friend.DELETE(req("friends/request", { friendId: 7103 }))).status).toBe(200);
+  expect(await requests()).toHaveLength(0);
+  expect((await friend.POST(req("friends/request", { friendId: 7103 }))).status).toBe(200);
+  expect(await requests()).toHaveLength(1);
+});
+
+test("a played date may be today anywhere on earth, but not later", async () => {
+  const { activityInput } = await import("../validation");
+  const day = (hours) => new Date(Date.now() + hours * 3600 * 1000).toISOString().slice(0, 10);
+  const input = (datePlayed) => ({ courseId: 1, datePlayed, requestId: "date-check-000001" });
+  expect(activityInput(input(day(14)), "round").date).toBe(day(14));
+  expect(() => activityInput(input(day(40)), "round")).toThrow("future");
+  expect(() => activityInput(input("26/12/02"), "round")).toThrow("valid played date");
+});
+
+test("every list that shows a home club still runs its query", async () => {
+  state.viewer = 7101;
+  await sql("INSERT INTO communities(id,name,slug,created_by,community_type) VALUES (7900,'Check','check-7900',7101,'public')");
+  await sql("INSERT INTO community_members(community_id,user_id,role) VALUES (7900,7101,'admin')");
+  const community = { params: { id: "7900" } };
+  const calls = [
+    ["communities/[id]/route", "communities/7900", community],
+    ["communities/[id]/members/route", "communities/7900/members", community],
+    ["communities/[id]/posts/route", "communities/7900/posts", community],
+    ["communities/[id]/chat/route", "communities/7900/chat", community],
+    ["communities/[id]/chat/route", "communities/7900/chat?since=1", community],
+    ["communities/[id]/chat/route", "communities/7900/chat?before=9", community],
+    ["communities/[id]/invites/route", "communities/7900/invites", community],
+    ["communities/[id]/join-requests/route", "communities/7900/join-requests", community],
+    ["friends/list/route", "friends/list?status=accepted"],
+    ["friends/list/route", "friends/list?status=pending&direction=inbound"],
+    ["social/connections/route", "social/connections?type=friends"],
+    ["social/connections/route", "social/connections?type=followers"],
+    ["social/connections/route", "social/connections?type=following"],
+    ["social/connections/route", "social/connections?type=mutual&userId=7103"],
+    ["social/search/route", "social/search?q=Open"],
+    ["social/search/route", "social/search"],
+    ["feed/route", "feed?filter=all"],
+    ["feed/route", "feed?filter=clubs"],
+  ];
+  for (const [module, url, context] of calls) {
+    const { GET } = await import(/* @vite-ignore */ `@/app/api/${module}`);
+    const response = await GET(req(url), context);
+    expect([url, response.status, response.status === 200 ? "" : await response.text()]).toEqual([url, 200, ""]);
+  }
+});
+
+test("private golfers are findable by name only; followed clubs and counters are included", async () => {
+  await sql(`INSERT INTO users(id,email,password,first_name,last_name,location,privacy_settings) VALUES
+    (8101,'v@example.test','x','Viewer','One','Leeds','{}'),
+    (8102,'p@example.test','x','Quillon','Hidden','Secretville','{"profile_visible":false}'),
+    (8103,'o@example.test','x','Public','Poster','York','{}')`);
+  const { GET: search } = await import("@/app/api/social/search/route");
+  const found = async (q) => {
+    state.viewer = 8101;
+    return (await (await search(req(`social/search?q=${q}`))).json()).users;
+  };
+
+  const [hidden] = await found("Quillon");
+  expect(hidden).toMatchObject({ id: 8102, private: true, name: "Quillon Hidden" });
+  expect(Object.keys(hidden)).not.toContain("location");
+  expect(Object.keys(hidden)).not.toContain("courses_played");
+  expect(await found("Secretville")).toHaveLength(0);
+  expect((await found("")).map((u) => u.id)).not.toContain(8102);
+
+  await sql("INSERT INTO courses(id,name,club_name,country) VALUES(8201,'Old','Followed Club','England'),(8202,'New','Followed Club','England')");
+  await sql("INSERT INTO follows(follower_id,followee_type,followee_id) VALUES(8101,'course',8201)");
+  await sql(`INSERT INTO feed_posts(id,author_id,post_type,course_id,metadata) VALUES
+    (8301,8103,'played_course',8202,'{}'),(8302,8102,'played_course',8201,'{}')`);
+  const { GET: feed } = await import("@/app/api/feed/route");
+  state.viewer = 8101;
+  const posts = (await (await feed(req("feed?filter=clubs"))).json()).posts.map((p) => p.id);
+  expect(posts).toContain(8301);
+  expect(posts).not.toContain(8302);
+
+  await sql("INSERT INTO user_club_memberships(user_id,club_id,club_name,membership_type,visibility) VALUES(8101,8201,'Followed Club','home','private')");
+  const { GET: stats } = await import("@/app/api/user/passport-stats/route");
+  state.viewer = 8101;
+  const passport = await (await stats(req("user/passport-stats"))).json();
+  expect(passport.memberships).toHaveLength(1);
+  const [{ count }] = await sql("SELECT COUNT(*)::int AS count FROM curated_lists WHERE is_published");
+  expect(passport.stats?.lists_total ?? passport.headline?.lists_total).toBe(count);
 });

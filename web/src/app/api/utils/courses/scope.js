@@ -1,7 +1,7 @@
 // Canonical database countries are preserved; Hawaii is a destination within USA.
 export function courseScope(searchParams, alias = "", start = 1) {
   const col = (name) => `${alias ? `${alias}.` : ""}${name}`;
-  const conditions = [],
+  const conditions = [`COALESCE(${col("is_hidden")}, false) = false`],
     params = [];
   const add = (condition, value) => {
     conditions.push(condition.replaceAll("?", `$${start + params.length}`));

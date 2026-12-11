@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { safeNotificationPath } from "@/utils/usePushNotifications";
 /**
  * Notifications screen
@@ -128,6 +129,7 @@ function notificationMessage(n) {
 }
 
 export default function NotificationsScreen() {
+  useRefreshKeysOnFocus(["notifications"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -151,7 +153,7 @@ export default function NotificationsScreen() {
         body: JSON.stringify({ notificationId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+    onSuccess: () => invalidateAfter("notifications"),
   });
 
   const respondMutation = useMutation({
@@ -173,8 +175,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["friends"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -196,8 +197,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
     },
   });
 
@@ -219,8 +219,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: (_data, variables) => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
       if (variables.action === "accept" && variables.communityId) {
         router.push(`/communities/${variables.communityId}`);
       }
@@ -248,12 +247,12 @@ export default function NotificationsScreen() {
             n.notification_type === "feed_comment" ? "?openComments=1" : "";
           router.push(`/feed/${n.feed_post_id}${openComments}`);
         } else {
-          router.push("/(tabs)");
+          router.push("/(tabs)/home");
         }
       } else if (
         ["activity_like", "activity_comment"].includes(n.notification_type)
       ) {
-        router.push("/(tabs)");
+        router.push("/(tabs)/home");
       } else if (
         [
           "community_message",
@@ -373,7 +372,12 @@ export default function NotificationsScreen() {
               }}
             >
               <Text style={{ fontWeight: "700" }}>
-                {n.from_user_name || "Heathland Links"}
+                {/* #4 — never show the app name as the triggering user; only
+                    true system/admin notifications (no from_user_id) fall
+                    back to the app name. Any missing name on a user-driven
+                    notification shows "Golfer" (matches the API fallback). */}
+                {n.from_user_name ||
+                  (n.from_user_id ? "Golfer" : "Heathland Links")}
               </Text>{" "}
               {notificationMessage(n)}
             </Text>
@@ -382,6 +386,32 @@ export default function NotificationsScreen() {
             >
               {n.time_ago}
             </Text>
+
+            {/* Admin CTA button — e.g. "View course" after a missing_course
+                report resolves, or "Add this club" after missing_club. */}
+            {n.cta_label && safeNotificationPath(n.target_path) ? (
+              <View style={{ flexDirection: "row", marginTop: 10 }}>
+                <View
+                  style={{
+                    backgroundColor: Colors.green,
+                    borderRadius: Radius.sm,
+                    paddingVertical: 8,
+                    paddingHorizontal: 14,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: Colors.ivory,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    {String(n.cta_label).toUpperCase()}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
 
             {/* Inline accept / decline for friend requests */}
             {n.notification_type === "friend_request" &&

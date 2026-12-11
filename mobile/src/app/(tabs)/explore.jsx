@@ -1,3 +1,5 @@
+import { shareContent } from "@/utils/shareContent";
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Heathland Links — Explore / Golf Course Discovery
  *
@@ -10,7 +12,6 @@
  *   ♥ Gold        — wishlisted (not yet played)
  *   ✓ Bright green — already played
  */
-import { CuratedLists } from "@/components/CuratedLists";
 import React, {
   useState,
   useRef,
@@ -28,8 +29,10 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Share,
 } from "react-native";
 import { fetchCoursePages } from "@/utils/coursePages";
+import { countryFlag } from "@/utils/countryFlags";
 import MapView, { PROVIDER_GOOGLE } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -42,9 +45,20 @@ import {
 import {
   UK_OVERVIEW_REGION,
   getClusterZoomRegion,
+  inseparableClusterCourseIds,
   quantizeMapRegion,
   regionsEqual,
 } from "@/utils/mapClustering";
+import { ClusterCoursePicker } from "@/components/ClusterCoursePicker";
+import { StatusBar } from "expo-status-bar";
+import { useIsFocused } from "@react-navigation/native";
+import {
+  courseCoords,
+  golfMapStats,
+  pickFramingCoords,
+} from "@/utils/mapFraming";
+import { todayDateString } from "@/utils/calendarDate";
+import { MapErrorBoundary } from "@/components/MapErrorBoundary";
 import { useMapClusters } from "@/utils/useMapClusters";
 import {
   Search,
@@ -59,7 +73,10 @@ import {
   Heart,
   CheckCircle,
   X,
+  Layers,
+  Share2,
 } from "lucide-react-native";
+import { shareLink } from "@/utils/shareLinks";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -69,11 +86,15 @@ import {
   Radius,
   Shadow,
   TAB_BAR_CLEARANCE,
+  TIGHT_FONT_SCALE,
 } from "@/constants/theme";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 import { RANKING_COLLECTIONS, ACCENT_HEX } from "@/data/rankingCollections";
 import { CourseImagePlaceholder } from "@/components/CourseImagePlaceholder";
+import { BrandImage } from "@/components/BrandImage";
+import { useDefaultCourseImage } from "@/utils/branding";
 import { CourseListRow } from "@/components/CourseListRow";
+import { ReportModal } from "@/components/ReportModal";
 import {
   MapCoursePreviewCard,
   markPlayedHref,
@@ -99,41 +120,46 @@ const FALLBACK_DEST = [
   { country: "Wales", course_count: 180, flag: "🏴󠁧󠁢󠁷󠁬󠁳󠁿" },
 ];
 
-const COUNTRY_FLAGS = {
-  england: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
-  scotland: "🏴󠁧󠁢󠁳󠁣󠁴󠁿",
-  wales: "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
-  ireland: "🇮🇪",
-  "northern ireland": "🇬🇧",
-  usa: "🇺🇸",
-  "united states": "🇺🇸",
-  australia: "🇦🇺",
-  "new zealand": "🇳🇿",
-  spain: "🇪🇸",
-  portugal: "🇵🇹",
-  turkey: "🇹🇷",
-  france: "🇫🇷",
-  canada: "🇨🇦",
-  netherlands: "🇳🇱",
-  "the netherlands": "🇳🇱",
-  holland: "🇳🇱",
-  "isle of man": "🇮🇲",
-  uae: "🇦🇪",
-  "united arab emirates": "🇦🇪",
-  dubai: "🇦🇪",
-};
-
 function countryFlagEmoji(country) {
   if (!country) return null;
-  return COUNTRY_FLAGS[String(country).trim().toLowerCase()] || null;
+  return countryFlag(country);
 }
 
-// ─── Map filters ─────────────────────────────────────────────────────────────
+// ─── Map filters, region quick-jumps & terrain chips (Option C) ──────────────
 const MAP_FILTERS = [
-  { key: "ALL", label: "ALL" },
-  { key: "MINE", label: "MY COURSES" },
-  { key: "PLAYED", label: "✓ PLAYED" },
-  { key: "WISHLIST", label: "♥ SAVED" },
+  { key: "ALL", label: "All" },
+  { key: "MINE", label: "My Map" },
+  { key: "PLAYED", label: "Played" },
+  { key: "WISHLIST", label: "Saved" },
+];
+
+const REGION_PRESETS = [
+  {
+    key: "Scotland",
+    label: "Scotland",
+    region: { latitude: 56.8, longitude: -4.2, latitudeDelta: 4.5, longitudeDelta: 5.5 },
+  },
+  {
+    key: "Ireland",
+    label: "Ireland",
+    region: { latitude: 53.35, longitude: -7.9, latitudeDelta: 4.2, longitudeDelta: 4.5 },
+  },
+  {
+    key: "England",
+    label: "England",
+    region: { latitude: 52.6, longitude: -1.6, latitudeDelta: 5.4, longitudeDelta: 6.0 },
+  },
+  {
+    key: "Wales",
+    label: "Wales",
+    region: { latitude: 52.4, longitude: -3.6, latitudeDelta: 2.8, longitudeDelta: 3.0 },
+  },
+];
+
+const TERRAIN_CHIPS = [
+  { key: "links", label: "Links" },
+  { key: "heathland", label: "Heathland" },
+  { key: "parkland", label: "Parkland" },
 ];
 
 const MAP_EMPTY_COPY = {
@@ -150,6 +176,15 @@ const MAP_EMPTY_COPY = {
     body: "Save courses to your wish list to plan your next round.",
   },
 };
+
+function coursesOfTerrain(courses, terrain) {
+  if (!terrain) return courses;
+  return courses.filter((c) =>
+    String(c.course_type || "")
+      .toLowerCase()
+      .includes(terrain),
+  );
+}
 
 function ExploreMapLegend({ bottom }) {
   return (
@@ -265,16 +300,22 @@ function StatusBadge({ played, wishlisted }) {
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function ExploreScreen() {
+  useRefreshKeysOnFocus(["courses-map", "ranking-collections", "courses"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
   const mapRef = useRef(null);
+  const isFocused = useIsFocused();
 
   const {
     view: paramView,
     filter: paramFilter,
     open: paramOpen,
+    userId: paramUserId,
+    userName: paramUserName,
   } = useLocalSearchParams();
+  // Another golfer's golf map (#7), opened from their passport.
+  const [mapOwner, setMapOwner] = useState(null);
 
   const [viewMode, setViewMode] = useState(
     paramView === "MAP" ? "MAP" : "LIST",
@@ -284,6 +325,9 @@ export default function ExploreScreen() {
   );
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [mapRegion, setMapRegion] = useState(UK_OVERVIEW_REGION);
+  const [mapStyleMode, setMapStyleMode] = useState("standard"); // 'standard' (Heritage Atlas) | 'hybrid' (Satellite)
+  const [terrainFilter, setTerrainFilter] = useState(null); // null | 'links' | 'heathland' | 'parkland'
+  const [activeRegionKey, setActiveRegionKey] = useState(null);
   const slideAnim = useRef(new Animated.Value(300)).current;
   const lastMarkerPressAt = useRef(0);
 
@@ -293,12 +337,22 @@ export default function ExploreScreen() {
     if (paramView === "MAP" || paramView === "LIST") setViewMode(paramView);
     if (MAP_FILTERS.some((f) => f.key === paramFilter))
       setMapFilter(paramFilter);
-  }, [paramView, paramFilter, paramOpen]);
+    if (paramOpen)
+      setMapOwner(
+        /^\d+$/.test(String(paramUserId || ""))
+          ? { id: String(paramUserId), name: String(paramUserName || "Golfer") }
+          : null,
+      );
+  }, [paramView, paramFilter, paramOpen, paramUserId, paramUserName]);
+  // Another golfer's map has no "all courses" view.
+  const effectiveMapFilter =
+    mapOwner && mapFilter === "ALL" ? "MINE" : mapFilter;
 
   // ── Search state ─────────────────────────────────────────────────────────
   const [searchActive, setSearchActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [reportMissingOpen, setReportMissingOpen] = useState(false);
   const debounceRef = useRef(null);
   const searchInputRef = useRef(null);
 
@@ -344,14 +398,66 @@ export default function ExploreScreen() {
     refetch: refetchMap,
     isFetching: mapFetching,
   } = useQuery({
-    queryKey: ["courses-map", mapFilter],
+    // Your own map keeps the ["courses-map", filter] key so the large ALL
+    // dataset is shared with Explore lists instead of loaded twice.
+    queryKey: mapOwner
+      ? ["courses-map", effectiveMapFilter, "user", mapOwner.id]
+      : ["courses-map", effectiveMapFilter],
     queryFn: ({ signal }) =>
-      fetchCoursePages(`/api/courses/map?filter=${mapFilter}`, signal),
-    staleTime: 1000 * 30, // 30 s
+      fetchCoursePages(
+        `/api/courses/map?filter=${effectiveMapFilter}${mapOwner ? `&userId=${mapOwner.id}` : ""}`,
+        signal,
+      ),
   });
-  const mapCourses = mapData?.courses ?? [];
+  const mapCourses = useMemo(() => mapData?.courses ?? [], [mapData]);
+
+  // Optional terrain filter (Links / Heathland / Parkland) for Option C map pills
+  const visibleMapCourses = useMemo(
+    () => coursesOfTerrain(mapCourses, terrainFilter),
+    [mapCourses, terrainFilter],
+  );
+  // Only offer a terrain chip when courses of that type exist: most courses
+  // have no type yet, and an always-empty filter looks like a broken map.
+  const terrainChips = useMemo(
+    () =>
+      TERRAIN_CHIPS.filter(
+        (t) =>
+          t.key === terrainFilter ||
+          coursesOfTerrain(mapCourses, t.key).length > 0,
+      ),
+    [mapCourses, terrainFilter],
+  );
+
+  // Totals come from the golfer's whole map, whichever filter is showing. Same
+  // query key as the "My Map" filter, so the two share one request.
+  const { data: ownedMapData } = useQuery({
+    queryKey: mapOwner
+      ? ["courses-map", "MINE", "user", mapOwner.id]
+      : ["courses-map", "MINE"],
+    queryFn: ({ signal }) =>
+      fetchCoursePages(
+        `/api/courses/map?filter=MINE${mapOwner ? `&userId=${mapOwner.id}` : ""}`,
+        signal,
+      ),
+    enabled: viewMode === "MAP",
+  });
+  const passportMapStats = useMemo(
+    () => golfMapStats(ownedMapData?.courses, ownedMapData?.summary),
+    [ownedMapData],
+  );
+  // Cached user profile id for the Passport Share button on the Deep Forest ribbon
+  const { data: userProfileData } = useQuery({
+    queryKey: ["user-profile"],
+    queryFn: async () => {
+      const r = await fetch("/api/user/profile");
+      if (!r.ok) return null;
+      return r.json();
+    },
+    enabled: viewMode === "MAP" && !mapOwner,
+  });
+
   const { clusters, clusterIndex, courseById } = useMapClusters(
-    mapCourses,
+    visibleMapCourses,
     mapRegion,
   );
 
@@ -460,9 +566,7 @@ export default function ExploreScreen() {
           prev ? { ...prev, user_wishlisted: result.wishlisted } : prev,
         );
       }
-      qc.invalidateQueries({ queryKey: ["courses-map"] });
-      qc.invalidateQueries({ queryKey: ["passport-stats"] });
-      qc.invalidateQueries({ queryKey: ["passport-wishlist"] });
+      invalidateAfter("wishlist");
     },
   });
 
@@ -474,7 +578,7 @@ export default function ExploreScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           courseId,
-          datePlayed: new Date().toISOString().split("T")[0],
+          datePlayed: todayDateString(),
         }),
       });
       if (!res.ok) throw new Error("Failed");
@@ -486,22 +590,63 @@ export default function ExploreScreen() {
           prev ? { ...prev, user_played: true, user_wishlisted: false } : prev,
         );
       }
-      qc.invalidateQueries({ queryKey: ["courses-map"] });
-      qc.invalidateQueries({ queryKey: ["passport-stats"] });
-      qc.invalidateQueries({ queryKey: ["passport-played"] });
-      qc.invalidateQueries({ queryKey: ["feed"] });
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("activity");
     },
   });
 
   // ── Map interactions ─────────────────────────────────────────────────────
   const handleMarkerPress = useCallback(
     (course) => {
+      const id = Number(course?.id);
+      if (!Number.isSafeInteger(id) || id <= 0) return;
+      // Guard against duplicate native tap events firing back-to-back.
+      if (Date.now() - lastMarkerPressAt.current < 350) return;
       lastMarkerPressAt.current = Date.now();
-      router.push(`/course/${course.id}`);
+
+      // Second tap on an already-selected pin navigates straight to the club page (#29).
+      if (selectedCourse?.id === id) {
+        router.push(`/course/${id}`);
+        return;
+      }
+
+      setSelectedCourse(course);
+      slideAnim.setValue(180);
+      Animated.spring(slideAnim, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 75,
+        friction: 11,
+      }).start();
     },
-    [router],
+    [router, selectedCourse?.id, slideAnim],
   );
+
+  const handleShareGolfMap = useCallback(async () => {
+    const targetUserId = mapOwner?.id || userProfileData?.profile?.id;
+    try {
+      const url = targetUserId ? shareLink("passport", targetUserId) : null;
+      const title = mapOwner
+        ? `${mapOwner.name}'s Heathland Links Golf Map`
+        : "My Heathland Links Golf Map";
+      const message = `${title} — ${passportMapStats.played} Played · ${passportMapStats.saved} Saved`;
+      await Share.share(shareContent(message, url, title));
+    } catch {
+      // User dismissed share sheet
+    }
+  }, [mapOwner, userProfileData, passportMapStats.played, passportMapStats.saved]);
+
+  const handleJumpToRegion = useCallback((preset) => {
+    setActiveRegionKey((prev) => {
+      if (prev === preset.key) {
+        mapRef.current?.animateToRegion(UK_OVERVIEW_REGION, 550);
+        setMapRegion(quantizeMapRegion(UK_OVERVIEW_REGION));
+        return null;
+      }
+      mapRef.current?.animateToRegion(preset.region, 550);
+      setMapRegion(quantizeMapRegion(preset.region));
+      return preset.key;
+    });
+  }, []);
 
   const closePreview = useCallback(() => {
     // iOS can still deliver MapView.onPress right after a pin tap even with stopPropagation.
@@ -515,14 +660,23 @@ export default function ExploreScreen() {
     });
   }, [slideAnim]);
 
+  const [pickerCourses, setPickerCourses] = useState(null);
   const handleClusterPress = useCallback(
     (feature) => {
       closePreview();
+      // Several courses at one place never split by zooming: choose one (#29).
+      const ids = inseparableClusterCourseIds(clusterIndex, feature);
+      if (ids) {
+        setPickerCourses(
+          ids.map((id) => courseById.get(id) ?? courseById.get(String(id))).filter(Boolean),
+        );
+        return;
+      }
       const region = getClusterZoomRegion(clusterIndex, feature);
       mapRef.current?.animateToRegion(region, 400);
       setMapRegion(quantizeMapRegion(region));
     },
-    [clusterIndex, closePreview],
+    [clusterIndex, closePreview, courseById],
   );
 
   const handleRegionChangeComplete = useCallback((region) => {
@@ -553,47 +707,60 @@ export default function ExploreScreen() {
     });
   }, []);
 
-  // Frame markers when map data arrives. Personal filters follow the user's
-  // pins (played first); All Courses still prefers the UK/Ireland overview.
-  useEffect(() => {
-    if (viewMode !== "MAP" || mapCourses.length === 0) return;
-    const withCoords = (courses) =>
-      courses
-        .map((c) => ({
-          latitude: Number(c.latitude),
-          longitude: Number(c.longitude),
-        }))
-        .filter(
-          (c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude),
+  // What the camera shows for a set of courses: personal filters follow the
+  // golfer's pins (played first); All prefers the UK/Ireland overview.
+  const framingCoords = useCallback(
+    (courses) => {
+      if (effectiveMapFilter === "ALL") {
+        const all = courseCoords(courses);
+        const local = all.filter(
+          (c) =>
+            c.latitude >= 49.5 &&
+            c.latitude <= 61 &&
+            c.longitude >= -11 &&
+            c.longitude <= 2.2,
         );
+        return local.length ? local : pickFramingCoords(all);
+      }
+      const played = courseCoords(courses.filter((c) => c.user_played));
+      return pickFramingCoords(played.length ? played : courseCoords(courses));
+    },
+    [effectiveMapFilter],
+  );
 
-    let fitCoords;
-    if (mapFilter === "ALL") {
-      const UK_BBOX = {
-        minLat: 49.5,
-        maxLat: 61,
-        minLng: -11,
-        maxLng: 2.2,
-      };
-      const all = withCoords(mapCourses);
-      const localCoords = all.filter(
-        (c) =>
-          c.latitude >= UK_BBOX.minLat &&
-          c.latitude <= UK_BBOX.maxLat &&
-          c.longitude >= UK_BBOX.minLng &&
-          c.longitude <= UK_BBOX.maxLng,
-      );
-      fitCoords = localCoords.length ? localCoords : all;
-    } else {
-      const played = withCoords(mapCourses.filter((c) => c.user_played));
-      fitCoords = played.length ? played : withCoords(mapCourses);
-    }
-    if (!fitCoords.length) return;
-    const t = setTimeout(() => frameMapToCoords(fitCoords), 400);
+  // Frame the pins once per view (filter or golfer). Data reloads, such as the
+  // one after saving a course, must leave the camera where the user put it.
+  const framedKey = useRef(null);
+  useEffect(() => {
+    if (viewMode !== "MAP" || searchActive || mapCourses.length === 0) return;
+    const key = `${effectiveMapFilter}|${mapOwner?.id ?? ""}|${paramOpen ?? ""}`;
+    if (framedKey.current === key) return;
+    const t = setTimeout(() => {
+      if (!mapRef.current) return;
+      framedKey.current = key;
+      frameMapToCoords(framingCoords(mapCourses));
+    }, 400);
     return () => clearTimeout(t);
-  }, [viewMode, mapFilter, mapCourses, paramOpen, frameMapToCoords]);
+  }, [
+    viewMode,
+    searchActive,
+    effectiveMapFilter,
+    mapOwner?.id,
+    mapCourses,
+    paramOpen,
+    framingCoords,
+    frameMapToCoords,
+  ]);
 
-  // Frame markers when map data arrives. Personal filters follow the user's
+  // A course card belongs to the view it was opened in.
+  useEffect(() => {
+    setSelectedCourse(null);
+  }, [effectiveMapFilter, mapOwner?.id, terrainFilter, activeRegionKey]);
+
+  // Heights of the bottom cards, so the map controls can sit above them.
+  const [courseCardHeight, setCourseCardHeight] = useState(0);
+  const [emptyCardHeight, setEmptyCardHeight] = useState(0);
+
   const searchHeader = (
     <View
       style={{
@@ -666,7 +833,7 @@ export default function ExploreScreen() {
             backgroundColor: Colors.ivoryDeep,
             borderRadius: Radius.md,
             paddingHorizontal: 14,
-            height: 44,
+            minHeight: 44,
             borderWidth: 1,
             borderColor: Colors.green,
           }}
@@ -715,7 +882,7 @@ export default function ExploreScreen() {
               viewMode === "MAP" ? Colors.white : Colors.ivoryDeep,
             borderRadius: Radius.md,
             paddingHorizontal: 14,
-            height: 44,
+            minHeight: 44,
             borderWidth: 1,
             borderColor: Colors.border,
             ...(viewMode === "MAP" ? Shadow.float : {}),
@@ -787,7 +954,7 @@ export default function ExploreScreen() {
                 </Text>
               </View>
             ) : (
-              <View style={{ alignItems: "center", paddingTop: 48 }}>
+              <View style={{ alignItems: "center", paddingTop: 48, paddingHorizontal: 24 }}>
                 <Text
                   style={{
                     fontSize: 14,
@@ -797,6 +964,24 @@ export default function ExploreScreen() {
                 >
                   No courses found for "{debouncedQ}"
                 </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Report a missing course or club"
+                  onPress={() => setReportMissingOpen(true)}
+                  style={{
+                    marginTop: 18,
+                    paddingVertical: 12,
+                    paddingHorizontal: 20,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: Colors.green,
+                    backgroundColor: Colors.white,
+                  }}
+                >
+                  <Text style={{ color: Colors.green, fontWeight: "700", fontSize: 13 }}>
+                    Report a missing course or club?
+                  </Text>
+                </TouchableOpacity>
               </View>
             )
           }
@@ -810,165 +995,643 @@ export default function ExploreScreen() {
               }}
             />
           )}
+          ListFooterComponent={
+            searchResults?.length > 0 ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setReportMissingOpen(true)}
+                style={{ paddingVertical: 18, alignItems: "center" }}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    color: Colors.green,
+                    fontWeight: "600",
+                  }}
+                >
+                  Can't find what you're looking for? Report a missing course or
+                  club
+                </Text>
+              </TouchableOpacity>
+            ) : null
+          }
+        />
+        <ReportModal
+          visible={reportMissingOpen}
+          onClose={() => setReportMissingOpen(false)}
+          reportType="missing_course"
+          defaults={{ courseName: debouncedQ || "" }}
         />
       </View>
     );
   }
 
-  // ── MAP VIEW ──────────────────────────────────────────────────────────────
+  // ── MAP VIEW (Option C — Golf Passport Atlas) ─────────────────────────────
   if (viewMode === "MAP") {
-    const mapFilterDefs = [
-      { key: "ALL", label: "ALL" },
-      { key: "PLAYED", label: "✓ PLAYED" },
-      { key: "WISHLIST", label: "♥ SAVED" },
-    ];
+    const mapFilterDefs = mapOwner
+      ? [
+          { key: "MINE", label: "All Their Courses", dot: Colors.green },
+          { key: "PLAYED", label: "Played", dot: MARKER.played.bg },
+          { key: "WISHLIST", label: "Saved", dot: MARKER.wishlisted.bg },
+        ]
+      : [
+          { key: "ALL", label: "All", dot: null },
+          { key: "MINE", label: "My Map", dot: Colors.green },
+          { key: "PLAYED", label: "Played", dot: MARKER.played.bg },
+          { key: "WISHLIST", label: "Saved", dot: MARKER.wishlisted.bg },
+        ];
+
+    const isSatellite = mapStyleMode === "hybrid";
+    const emptyCopy =
+      terrainFilter && mapCourses.length > 0
+        ? {
+            title: `No ${terrainFilter} courses here`,
+            body: "Try another filter to see more courses.",
+          }
+        : MAP_EMPTY_COPY[effectiveMapFilter];
+    const showEmptyMapCard =
+      !mapFetching &&
+      visibleMapCourses.length === 0 &&
+      Boolean(emptyCopy);
+    const bottomCardHeight = selectedCourse
+      ? courseCardHeight
+      : showEmptyMapCard
+        ? emptyCardHeight
+        : 0;
+
     return (
-      <View style={{ flex: 1 }}>
-        {/* Header overlay */}
+      <View style={{ flex: 1, backgroundColor: "#C4D7E0" }}>
+        {isFocused ? (
+          <StatusBar style={isSatellite ? "light" : "dark"} />
+        ) : null}
+        {/* Full-bleed Edge-to-Edge Heritage Golf Atlas / Satellite Map */}
+        <MapErrorBoundary>
+          <MapView
+            ref={mapRef}
+            provider={MAP_PROVIDER}
+            style={{ flex: 1 }}
+            mapType={mapStyleMode}
+            initialRegion={mapRegion}
+            customMapStyle={
+              MAP_PROVIDER === PROVIDER_GOOGLE && !isSatellite
+                ? MAP_STYLE
+                : undefined
+            }
+            rotateEnabled={false}
+            pitchEnabled={false}
+            toolbarEnabled={false}
+            moveOnMarkerPress={false}
+            onPress={closePreview}
+            onRegionChangeComplete={handleRegionChangeComplete}
+          >
+            {clusters.map((feature) => {
+              if (feature.properties.cluster) {
+                return (
+                  <ClusterMarker
+                    key={`cluster-${feature.id}`}
+                    feature={feature}
+                    onPress={handleClusterPress}
+                  />
+                );
+              }
+              const course =
+                courseById.get(feature.properties.courseId) ??
+                courseById.get(String(feature.properties.courseId));
+              if (!course) return null;
+              return (
+                <CourseMarker
+                  key={course.id}
+                  course={course}
+                  selected={selectedCourse?.id === course.id}
+                  onPress={handleMarkerPress}
+                />
+              );
+            })}
+          </MapView>
+        </MapErrorBoundary>
+
+        {/* Top Floating Option C Chrome (No solid white header slab!) */}
         <View
+          pointerEvents="box-none"
           style={{
             position: "absolute",
-            top: 0,
+            top: insets.top + 8,
             left: 0,
             right: 0,
             zIndex: 10,
           }}
         >
-          {searchHeader}
-          {/* Filter chips */}
+          {/* 1. Floating Frosted Ivory Search Pill + Embedded Map|List Toggle */}
           <View
             style={{
-              paddingHorizontal: Spacing.screenH,
-              paddingTop: 8,
-              paddingBottom: 6,
+              marginHorizontal: Spacing.screenH,
               flexDirection: "row",
-              gap: 8,
+              alignItems: "center",
+              backgroundColor: "rgba(245, 241, 235, 0.96)",
+              borderRadius: Radius.pill,
+              paddingLeft: 14,
+              paddingRight: 5,
+              minHeight: 46,
+              borderWidth: 1,
+              borderColor: Colors.border,
+              ...Shadow.float,
             }}
           >
-            {mapFilterDefs.map((f) => (
-              <TouchableOpacity
-                key={f.key}
-                onPress={() => setMapFilter(f.key)}
+            <TouchableOpacity
+              onPress={openSearch}
+              accessibilityRole="search"
+              style={{
+                flex: 1,
+                flexDirection: "row",
+                alignItems: "center",
+                alignSelf: "stretch",
+                paddingRight: 8,
+              }}
+            >
+              <Search color={Colors.textSecondary} size={16} strokeWidth={2} />
+              <Text
+                numberOfLines={1}
                 style={{
-                  paddingHorizontal: 16,
-                  paddingVertical: 8,
+                  flex: 1,
+                  color: Colors.textSecondary,
+                  marginLeft: 9,
+                  fontSize: 13.5,
+                }}
+              >
+                Search courses, clubs…
+              </Text>
+            </TouchableOpacity>
+
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: Colors.ivoryDeep,
+                borderRadius: Radius.pill,
+                padding: 3,
+                borderWidth: 1,
+                borderColor: Colors.border,
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => setViewMode("MAP")}
+                accessibilityRole="button"
+                accessibilityState={{ selected: true }}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
                   borderRadius: Radius.pill,
-                  backgroundColor:
-                    mapFilter === f.key ? Colors.green : Colors.white,
+                  backgroundColor: Colors.white,
                   ...Shadow.card,
                 }}
               >
                 <Text
                   style={{
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: "700",
-                    letterSpacing: 0.8,
-                    color:
-                      mapFilter === f.key ? Colors.ivory : Colors.textPrimary,
+                    color: Colors.textPrimary,
                   }}
                 >
-                  {f.label}
+                  Map
                 </Text>
               </TouchableOpacity>
-            ))}
+              <TouchableOpacity
+                onPress={() => {
+                  closePreview();
+                  setViewMode("LIST");
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: false }}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: Radius.pill,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "600",
+                    color: Colors.textSecondary,
+                  }}
+                >
+                  List
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
+
+          {/* 2. Deep Forest Golf Passport Stats Ribbon */}
+          <View
+            style={{
+              marginHorizontal: Spacing.screenH,
+              marginTop: 10,
+              paddingHorizontal: 16,
+              paddingVertical: 11,
+              borderRadius: Radius.lg,
+              backgroundColor: Colors.green,
+              borderWidth: 1,
+              borderColor: "rgba(201, 168, 76, 0.55)",
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              ...Shadow.float,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                numberOfLines={2}
+                style={{
+                  fontSize: 19,
+                  fontWeight: "400",
+                  fontStyle: "italic",
+                  color: Colors.ivory,
+                  lineHeight: 23,
+                }}
+              >
+                {mapOwner ? `${mapOwner.name}'s Golf Map` : "My Golf Map"}
+              </Text>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  marginTop: 2,
+                }}
+              >
+                <Text style={{ fontSize: 11.5, color: Colors.ivory }}>
+                  <Text style={{ fontWeight: "800", color: Colors.gold }}>
+                    {passportMapStats.played}
+                  </Text>{" "}
+                  Played
+                </Text>
+                <Text style={{ fontSize: 11.5, color: "rgba(245,241,235,0.45)" }}>
+                  ·
+                </Text>
+                <Text style={{ fontSize: 11.5, color: Colors.ivory }}>
+                  <Text style={{ fontWeight: "800", color: Colors.gold }}>
+                    {passportMapStats.saved}
+                  </Text>{" "}
+                  Saved
+                </Text>
+                <Text style={{ fontSize: 11.5, color: "rgba(245,241,235,0.45)" }}>
+                  ·
+                </Text>
+                <Text style={{ fontSize: 11.5, color: Colors.ivory }}>
+                  <Text style={{ fontWeight: "800", color: Colors.gold }}>
+                    {passportMapStats.countries}
+                  </Text>{" "}
+                  {passportMapStats.countries === 1 ? "Country" : "Countries"}
+                </Text>
+              </View>
+            </View>
+
+            {mapOwner ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Back to my golf map"
+                onPress={() => {
+                  setMapOwner(null);
+                  setMapFilter("MINE");
+                  setActiveRegionKey(null);
+                  closePreview();
+                }}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: Radius.pill,
+                  backgroundColor: "rgba(245, 241, 235, 0.16)",
+                  borderWidth: 1,
+                  borderColor: "rgba(201, 168, 76, 0.4)",
+                }}
+              >
+                <Text
+                  style={{
+                    color: Colors.ivory,
+                    fontSize: 10.5,
+                    fontWeight: "700",
+                    letterSpacing: 0.6,
+                  }}
+                >
+                  MY MAP
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Share my golf map"
+                onPress={handleShareGolfMap}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 17,
+                  backgroundColor: "rgba(245, 241, 235, 0.12)",
+                  borderWidth: 1,
+                  borderColor: "rgba(245, 241, 235, 0.18)",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Share2 color={Colors.ivory} size={15} strokeWidth={2} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* 3. Scrollable Status, Region Quick-Jump & Terrain Pills */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{
+              paddingHorizontal: Spacing.screenH,
+              paddingTop: 9,
+              paddingBottom: 6,
+              gap: 7,
+              alignItems: "center",
+            }}
+          >
+            {mapFilterDefs.map((f) => {
+              const active = effectiveMapFilter === f.key;
+              return (
+                <TouchableOpacity
+                  key={f.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    setMapFilter(f.key);
+                    setActiveRegionKey(null);
+                  }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    paddingHorizontal: 13,
+                    paddingVertical: 7,
+                    minHeight: 32,
+                    borderRadius: Radius.pill,
+                    backgroundColor: active
+                      ? Colors.green
+                      : "rgba(245, 241, 235, 0.95)",
+                    borderWidth: 1,
+                    borderColor: active ? Colors.green : Colors.border,
+                    ...Shadow.card,
+                  }}
+                >
+                  {f.dot ? (
+                    <View
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 4,
+                        backgroundColor: active ? Colors.gold : f.dot,
+                      }}
+                    />
+                  ) : null}
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: active ? "700" : "600",
+                      color: active ? Colors.ivory : Colors.textPrimary,
+                    }}
+                  >
+                    {f.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            {/* Subtle vertical separator */}
+            <View
+              style={{
+                width: 1,
+                height: 18,
+                backgroundColor: "rgba(27, 46, 34, 0.2)",
+                marginHorizontal: 2,
+              }}
+            />
+
+            {/* Country / Region Quick-Jump Pills */}
+            {REGION_PRESETS.map((preset) => {
+              const active = activeRegionKey === preset.key;
+              return (
+                <TouchableOpacity
+                  key={preset.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => handleJumpToRegion(preset)}
+                  style={{
+                    paddingHorizontal: 13,
+                    paddingVertical: 7,
+                    minHeight: 32,
+                    justifyContent: "center",
+                    borderRadius: Radius.pill,
+                    backgroundColor: active
+                      ? Colors.green
+                      : "rgba(245, 241, 235, 0.95)",
+                    borderWidth: 1,
+                    borderColor: active ? Colors.gold : Colors.border,
+                    ...Shadow.card,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: active ? "700" : "600",
+                      color: active ? Colors.ivory : Colors.textPrimary,
+                    }}
+                  >
+                    {preset.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            {/* Terrain Filter Pills (Links / Heathland / Parkland) */}
+            {terrainChips.map((t) => {
+              const active = terrainFilter === t.key;
+              return (
+                <TouchableOpacity
+                  key={t.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    const next = terrainFilter === t.key ? null : t.key;
+                    setTerrainFilter(next);
+                    setActiveRegionKey(null);
+                    // Show where the matching courses are.
+                    if (next)
+                      frameMapToCoords(
+                        framingCoords(coursesOfTerrain(mapCourses, next)),
+                      );
+                  }}
+                  style={{
+                    paddingHorizontal: 13,
+                    paddingVertical: 7,
+                    minHeight: 32,
+                    justifyContent: "center",
+                    borderRadius: Radius.pill,
+                    backgroundColor: active
+                      ? Colors.purple
+                      : "rgba(245, 241, 235, 0.95)",
+                    borderWidth: 1,
+                    borderColor: active ? Colors.purple : Colors.border,
+                    ...Shadow.card,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: active ? "700" : "600",
+                      color: active ? Colors.ivory : Colors.textPrimary,
+                    }}
+                  >
+                    {t.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
 
-        {/* Map */}
-        <MapView
-          ref={mapRef}
-          provider={MAP_PROVIDER}
-          style={{ flex: 1 }}
-          initialRegion={UK_OVERVIEW_REGION}
-          customMapStyle={
-            MAP_PROVIDER === PROVIDER_GOOGLE ? MAP_STYLE : undefined
-          }
-          rotateEnabled={false}
-          pitchEnabled={false}
-          toolbarEnabled={false}
-          moveOnMarkerPress={false}
-          onPress={closePreview}
-          onRegionChangeComplete={handleRegionChangeComplete}
-        >
-          {clusters.map((feature) => {
-            if (feature.properties.cluster) {
-              return (
-                <ClusterMarker
-                  key={`cluster-${feature.id}`}
-                  feature={feature}
-                  onPress={handleClusterPress}
-                />
-              );
-            }
-            const course =
-              courseById.get(feature.properties.courseId) ??
-              courseById.get(String(feature.properties.courseId));
-            if (!course) return null;
-            return (
-              <CourseMarker
-                key={course.id}
-                course={course}
-                onPress={handleMarkerPress}
-              />
-            );
-          })}
-        </MapView>
-
-        {/* Locate button — personal maps go to your pins; All Courses stays on UK */}
-        <TouchableOpacity
-          onPress={() => {
-            if (mapFilter !== "ALL") {
-              const played = mapCourses.filter(
-                (c) =>
-                  c.user_played &&
-                  Number.isFinite(Number(c.latitude)) &&
-                  Number.isFinite(Number(c.longitude)),
-              );
-              const source = played.length ? played : mapCourses;
-              const coords = source
-                .map((c) => ({
-                  latitude: Number(c.latitude),
-                  longitude: Number(c.longitude),
-                }))
-                .filter(
-                  (c) =>
-                    Number.isFinite(c.latitude) && Number.isFinite(c.longitude),
-                );
-              if (coords.length) {
-                frameMapToCoords(coords);
-                return;
-              }
-            }
-            mapRef.current?.animateToRegion(UK_OVERVIEW_REGION, 600);
-            setMapRegion(quantizeMapRegion(UK_OVERVIEW_REGION));
+        <ClusterCoursePicker
+          courses={pickerCourses}
+          onClose={() => setPickerCourses(null)}
+          onSelect={(course) => {
+            setPickerCourses(null);
+            handleMarkerPress(course);
           }}
+        />
+
+        {/* Right-Edge Floating Vertical Map Controls: Satellite/Atlas + Recenter */}
+        <View
           style={{
             position: "absolute",
             right: Spacing.screenH,
             bottom:
-              insets.bottom + TAB_BAR_CLEARANCE + (selectedCourse ? 258 : 0),
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: Colors.white,
-            justifyContent: "center",
+              insets.bottom + TAB_BAR_CLEARANCE + bottomCardHeight + 12,
+            backgroundColor: "rgba(245, 241, 235, 0.96)",
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: Colors.border,
+            overflow: "hidden",
             alignItems: "center",
+            width: 54,
             ...Shadow.float,
           }}
         >
-          <Crosshair color={Colors.green} size={20} strokeWidth={1.8} />
-        </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={
+              isSatellite ? "Switch to Atlas map" : "Switch to Satellite map"
+            }
+            onPress={() =>
+              setMapStyleMode((prev) =>
+                prev === "standard" ? "hybrid" : "standard",
+              )
+            }
+            style={{
+              width: "100%",
+              paddingVertical: 10,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: isSatellite ? Colors.green : "transparent",
+              gap: 3,
+            }}
+          >
+            <Layers
+              color={isSatellite ? Colors.gold : Colors.green}
+              size={18}
+              strokeWidth={1.9}
+            />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={TIGHT_FONT_SCALE}
+              style={{
+                fontSize: 9,
+                fontWeight: "700",
+                color: isSatellite ? Colors.ivory : Colors.textPrimary,
+              }}
+            >
+              {isSatellite ? "Atlas" : "Satellite"}
+            </Text>
+          </TouchableOpacity>
 
-        {/* Legend */}
-        <ExploreMapLegend
-          bottom={
-            insets.bottom + TAB_BAR_CLEARANCE + (selectedCourse ? 248 : 0)
-          }
-        />
+          <View
+            style={{
+              width: 32,
+              height: 1,
+              backgroundColor: Colors.border,
+            }}
+          />
 
-        {/* Course preview panel */}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Recenter map"
+            onPress={() => {
+              setActiveRegionKey(null);
+              if (effectiveMapFilter !== "ALL") {
+                const coords = framingCoords(visibleMapCourses);
+                if (coords.length) {
+                  frameMapToCoords(coords);
+                  return;
+                }
+              }
+              mapRef.current?.animateToRegion(UK_OVERVIEW_REGION, 600);
+              setMapRegion(quantizeMapRegion(UK_OVERVIEW_REGION));
+            }}
+            style={{
+              width: "100%",
+              paddingVertical: 11,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Crosshair color={Colors.green} size={19} strokeWidth={1.9} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Empty Personal Map Hint Card (only if filter has 0 courses) */}
+        {showEmptyMapCard && !selectedCourse ? (
+          <View
+            onLayout={(e) => setEmptyCardHeight(e.nativeEvent.layout.height)}
+            style={{
+              position: "absolute",
+              bottom: insets.bottom + TAB_BAR_CLEARANCE,
+              left: Spacing.screenH,
+              right: Spacing.screenH,
+              backgroundColor: "rgba(255,255,255,0.96)",
+              borderRadius: Radius.xl,
+              borderWidth: 1,
+              borderColor: Colors.border,
+              paddingHorizontal: 18,
+              paddingVertical: 14,
+              ...Shadow.float,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 16,
+                fontStyle: "italic",
+                color: Colors.textPrimary,
+                marginBottom: 3,
+              }}
+            >
+              {emptyCopy.title}
+            </Text>
+            <Text style={{ fontSize: 12, color: Colors.textSecondary }}>
+              {emptyCopy.body}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Option C Compact Floating Course Action Card */}
         {selectedCourse && (
           <Animated.View
+            onLayout={(e) => setCourseCardHeight(e.nativeEvent.layout.height)}
             style={{
               position: "absolute",
               bottom: insets.bottom + TAB_BAR_CLEARANCE,
@@ -1007,7 +1670,6 @@ export default function ExploreScreen() {
           paddingBottom: insets.bottom + 100,
         }}
       >
-        <CuratedLists />
         {/* ── RANKING COLLECTIONS ── (hidden for now; flip SHOW_RANKING_COLLECTIONS) */}
         {SHOW_RANKING_COLLECTIONS && (
           <>
@@ -1191,6 +1853,23 @@ export default function ExploreScreen() {
           offset={3}
         /> */}
 
+        {/* Curated lists live in their own view, after the ranking shortcuts. */}
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Open Heathland Links Lists"
+          onPress={() => router.push("/lists")}
+          style={{ marginHorizontal: Spacing.screenH, marginTop: 22, padding: 18,
+            backgroundColor: Colors.green, borderRadius: Radius.md,
+            flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+        >
+          <ListsShortcutImage />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: Colors.ivory, fontSize: 16, fontWeight: "700" }}>Heathland Links Lists</Text>
+            <Text style={{ color: Colors.ivory, opacity: 0.8, marginTop: 4 }}>Explore curated golf challenges</Text>
+          </View>
+          <ChevronRight color={Colors.ivory} size={20} style={{ marginLeft: 10 }} />
+        </TouchableOpacity>
+
         {/* ── GOLF DESTINATIONS ── */}
         <View style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}>
           <SectionLabel
@@ -1352,7 +2031,8 @@ function SectionLabel({ label, subtitle, onViewAll }) {
         marginBottom: 14,
       }}
     >
-      <View>
+      {/* flex: 1 keeps a long subtitle from pushing "View all" off screen */}
+      <View style={{ flex: 1, marginRight: 10 }}>
         <Text
           style={{
             fontSize: 9,
@@ -1552,6 +2232,23 @@ function RankingCollectionCard({ col, onPress }) {
   );
 }
 
+// The owner's default list image once one is uploaded; until then the HL
+// monogram (gold on transparent), which stays legible at this size.
+function ListsShortcutImage() {
+  const custom = useDefaultCourseImage();
+  return custom ? (
+    <BrandImage style={{ width: 56, height: 56, borderRadius: 10, marginRight: 14 }} />
+  ) : (
+    <Image
+      source={require("../../../assets/images/hl-monogram.png")}
+      style={{ width: 46, height: 40, marginRight: 14 }}
+      contentFit="contain"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    />
+  );
+}
+
 function CourseCard({ item, imgIndex, onPress }) {
   const [imgErr, setImgErr] = React.useState(false);
   const thumbUrl =
@@ -1614,7 +2311,7 @@ function CourseCard({ item, imgIndex, onPress }) {
       <View style={{ paddingTop: 8, paddingHorizontal: 2 }}>
         <Text
           style={{ fontSize: 13, fontWeight: "700", color: Colors.textPrimary }}
-          numberOfLines={1}
+          numberOfLines={2}
         >
           {title}
         </Text>
@@ -1625,22 +2322,18 @@ function CourseCard({ item, imgIndex, onPress }) {
               color: Colors.textSecondary,
               marginTop: 2,
             }}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {subtitle}
           </Text>
         ) : null}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginTop: 3,
-          }}
-        >
+        <View style={{ marginTop: 3, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
             <MapPin color={Colors.textMuted} size={10} strokeWidth={1.8} />
-            <Text style={{ fontSize: 11, color: Colors.textSecondary }}>
+            <Text
+              style={{ fontSize: 11, color: Colors.textSecondary, flexShrink: 1 }}
+              numberOfLines={2}
+            >
               {location || item.county || item.city || item.country}
             </Text>
           </View>
@@ -1672,7 +2365,7 @@ function DestinationCard({ dest, onPress }) {
       onPress={onPress}
       style={{
         width: "47%",
-        height: 90,
+        minHeight: 90,
         borderRadius: Radius.lg,
         overflow: "hidden",
         backgroundColor: Colors.green,

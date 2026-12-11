@@ -1,17 +1,22 @@
 package com.heathlandlinks.app
 import expo.modules.splashscreen.SplashScreenManager
 
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
+import com.facebook.react.ReactApplication
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 import expo.modules.ReactActivityDelegateWrapper
 
 class MainActivity : ReactActivity() {
+  private var fontScale = 0f
+  private var densityDpi = 0
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Set the theme to AppTheme BEFORE onCreate to support
     // coloring the background, status bar, and navigation bar.
@@ -21,6 +26,22 @@ class MainActivity : ReactActivity() {
     SplashScreenManager.registerOnActivity(this)
     // @generated end expo-splashscreen
     super.onCreate(null)
+    fontScale = resources.configuration.fontScale
+    densityDpi = resources.configuration.densityDpi
+  }
+
+  /**
+   * Font and display size changes are handled here (see configChanges in the
+   * manifest). Letting Android recreate the activity left the app on its error
+   * screen, and text measured at the old size stays wrong, so React reloads.
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    if (newConfig.fontScale != fontScale || newConfig.densityDpi != densityDpi) {
+      fontScale = newConfig.fontScale
+      densityDpi = newConfig.densityDpi
+      (application as ReactApplication).reactHost?.reload("Text or display size changed")
+    }
   }
 
   /**

@@ -1,5 +1,7 @@
+import { StatusBar } from "expo-status-bar";
 import { usePushNotifications } from "@/utils/usePushNotifications";
 import { useAuth } from "@/utils/auth/useAuth";
+import { useSessionRenewal } from "@/utils/auth/renewSession";
 import { AuthModal } from "@/utils/auth/useAuthModal";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -12,22 +14,20 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/utils/queryClient";
 import { PostHogAppShell } from "@/utils/PostHogAppShell";
+import { SplashFade } from "@/components/SplashFade";
+import { AppAlertHost } from "@/components/AppAlertHost";
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   usePushNotifications();
   const { initiate, isReady } = useAuth();
+  useSessionRenewal(isReady);
 
   useEffect(() => {
     initiate();
   }, [initiate]);
 
-  useEffect(() => {
-    if (isReady) {
-      SplashScreen.hideAsync();
-    }
-  }, [isReady]);
-
+  // The native splash is hidden by <SplashFade> once it is drawn on top (#1).
   if (!isReady) {
     return null;
   }
@@ -37,6 +37,8 @@ export default function RootLayout() {
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <GestureHandlerRootView style={{ flex: 1 }}>
           <PostHogAppShell>
+            {/* Default for light screens; dark screens use ScreenStatusBar. */}
+            <StatusBar style="dark" />
             <Stack
               screenOptions={{ headerShown: false }}
               initialRouteName="index"
@@ -62,6 +64,10 @@ export default function RootLayout() {
                 name="communities/create"
                 options={{ presentation: "modal" }}
               />
+              <Stack.Screen
+                name="communities/premium"
+                options={{ presentation: "modal" }}
+              />
               <Stack.Screen name="friends/index" />
               <Stack.Screen name="friends/discover" />
               <Stack.Screen name="notifications/index" />
@@ -71,7 +77,9 @@ export default function RootLayout() {
               />
               <Stack.Screen name="profile/edit-club" />
               <Stack.Screen name="profile/edit" />
+              <Stack.Screen name="profile/notifications" />
               <Stack.Screen name="profile/privacy" />
+              <Stack.Screen name="profile/support" />
               <Stack.Screen
                 name="passport/played"
                 options={{ presentation: "card" }}
@@ -90,6 +98,8 @@ export default function RootLayout() {
               />
             </Stack>
             <AuthModal />
+            <AppAlertHost />
+            <SplashFade />
           </PostHogAppShell>
         </GestureHandlerRootView>
       </SafeAreaProvider>

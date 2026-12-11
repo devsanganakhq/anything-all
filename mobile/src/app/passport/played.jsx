@@ -1,4 +1,6 @@
+import { toCalendarDate } from "@/utils/calendarDate";
 import { useLocalSearchParams } from "expo-router";
+import { RatingStars } from "@/components/RatingStars";
 /**
  * Passport — Played Courses
  * Full list of every course the signed-in user has marked as played.
@@ -27,6 +29,10 @@ import {
   courseDisplayName,
   formatCourseLocation,
 } from "@/utils/courseDisplayName";
+import {
+  CourseListLogo,
+  resolveCourseLogoUrl,
+} from "@/components/CourseListRow";
 
 const COURSE_TYPE_COLOR = {
   Links: Colors.green,
@@ -82,19 +88,31 @@ export default function PlayedCoursesScreen() {
           ...Shadow.card,
         }}
       >
-        {/* Green tick */}
-        <View
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            backgroundColor: Colors.greenLight,
-            justifyContent: "center",
-            alignItems: "center",
-            flexShrink: 0,
-          }}
-        >
-          <CheckCircle color={Colors.green} size={20} strokeWidth={1.8} />
+        {/* Club logo (HL fallback when no club logo is set) — matches
+            CourseListRow so Played Courses stops showing a bare green tick. */}
+        <View style={{ position: "relative" }}>
+          <CourseListLogo
+            url={resolveCourseLogoUrl(item)}
+            label={item.name || item.club_name}
+            size={44}
+          />
+          <View
+            style={{
+              position: "absolute",
+              right: -2,
+              bottom: -2,
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: Colors.green,
+              borderWidth: 2,
+              borderColor: Colors.white,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <CheckCircle color={Colors.ivory} size={10} strokeWidth={2.5} />
+          </View>
         </View>
 
         <View style={{ flex: 1 }}>
@@ -111,7 +129,7 @@ export default function PlayedCoursesScreen() {
                     fontWeight: "700",
                     color: Colors.textPrimary,
                   }}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {title}
                 </Text>
@@ -122,7 +140,7 @@ export default function PlayedCoursesScreen() {
                       color: Colors.textSecondary,
                       marginTop: 2,
                     }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {subtitle}
                   </Text>
@@ -142,7 +160,7 @@ export default function PlayedCoursesScreen() {
                   />
                   <Text
                     style={{ fontSize: 11, color: Colors.textSecondary }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {location}
                   </Text>
@@ -170,7 +188,7 @@ export default function PlayedCoursesScreen() {
                   strokeWidth={1.8}
                 />
                 <Text style={{ fontSize: 10, color: Colors.textMuted }}>
-                  {new Date(item.date_played).toLocaleDateString("en-GB", {
+                  {toCalendarDate(item.date_played).toLocaleDateString("en-GB", {
                     day: "numeric",
                     month: "short",
                     year: "numeric",
@@ -178,20 +196,8 @@ export default function PlayedCoursesScreen() {
                 </Text>
               </View>
             )}
-            {item.rating > 0 && (
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
-              >
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Star
-                    key={s}
-                    size={10}
-                    color={Colors.gold}
-                    fill={s <= item.rating ? Colors.gold : "transparent"}
-                    strokeWidth={1.5}
-                  />
-                ))}
-              </View>
+            {Number(item.rating) > 0 && (
+              <RatingStars rating={item.rating} size={10} gap={2} />
             )}
             {item.course_type && (
               <View
