@@ -127,7 +127,7 @@ export async function GET(request) {
 
     // ── 5. Club memberships summary ─────────────────────────────────────────
     const memberships = await sql(
-      `SELECT ucm.club_name, ucm.membership_type, ucm.visibility, ucm.verified_status, ucm.joined_year
+      `SELECT ucm.hl_club_id, ucm.club_name, ucm.membership_type, ucm.visibility, ucm.verified_status, ucm.joined_year
         FROM user_club_memberships ucm
         WHERE ucm.user_id = $1
         ORDER BY CASE ucm.membership_type WHEN 'home' THEN 0 ELSE 1 END, ucm.display_order`,

@@ -10,6 +10,7 @@ import {
   validateBulkCourses,
   TEMPLATE_HEADERS,
 } from "../utils/bulkImport.js";
+import { validateBulkCourseUpdates, UPDATABLE_COLUMNS } from "../utils/bulkUpdate.js";
 import { csvDownload, toCsv } from "../utils/csv.js";
 
 function cleanUrl(v) {
@@ -86,18 +87,24 @@ export function createCoursesRoutes({ sql }) {
         return { error: "File upload is required." };
       }
       const buf = Buffer.from(await file.arrayBuffer());
-      return { filename: file.name || "upload.csv", fileBuffer: buf };
+      return {
+        filename: file.name || "upload.csv",
+        fileBuffer: buf,
+        country: String(fd.get("country") || "").trim(),
+      };
     }
     const body = await c.req.json().catch(() => ({}));
     if (body.fileBase64) {
       return {
         filename: body.filename || "upload.xlsx",
         fileBuffer: Buffer.from(String(body.fileBase64), "base64"),
+        country: String(body.country || "").trim(),
       };
     }
     return {
       filename: body.filename || "upload.csv",
       csvText: body.csv ?? "",
+      country: String(body.country || "").trim(),
     };
   }
 
@@ -209,6 +216,131 @@ export function createCoursesRoutes({ sql }) {
       },
       201,
     );
+  });
+
+  // POST /api/courses/bulk-update/validate — country-scoped dry-run diff preview (0 DB writes)
+  app.post("/bulk-update/validate", async (c) => {
+    const extracted = await extractImportInput(c);
+    if (extracted.error) {
+      return c.json({ ok: false, headerErrors: [extracted.error], rows: [] }, 400);
+    }
+    const report = await validateBulkCourseUpdates(sql, extracted);
+    const safeRows = report.rows.map(({ beforeRow: _omit, ...rest }) => rest);
+    return c.json({ ...report, rows: safeRows }, report.ok ? 200 : 422);
+  });
+
+  // POST /api/courses/bulk-update/commit — backup snapshot + single-transaction in-place UPDATE
+  app.post("/bulk-update/commit", async (c) => {
+    const admin = c.get("admin");
+    const extracted = await extractImportInput(c);
+    if (extracted.error) {
+      return c.json({ ok: false, error: extracted.error }, 400);
+    }
+
+    const report = await validateBulkCourseUpdates(sql, extracted);
+    if (!report.ok) {
+      const safeRows = report.rows
+        .filter((r) => r.status === "error" || r.status === "not_found")
+        .map(({ beforeRow: _omit, ...rest }) => rest);
+      return c.json(
+        {
+          ok: false,
+          error: "VALIDATION_FAILED",
+          message: "Bulk update rejected: fix all not-found rows and errors before applying.",
+          headerErrors: report.headerErrors,
+          summary: report.summary,
+          rows: safeRows,
+        },
+        422,
+      );
+    }
+
+    const toApply = report.rows.filter((r) => r.status === "update" && r.patch && r.courseId);
+    const rawBytes = extracted.fileBuffer || Buffer.from(String(extracted.csvText || ""), "utf8");
+    const fileSha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
+    const allowedSet = new Set(UPDATABLE_COLUMNS);
+
+    const { backupId, updatedIds } = await sql.transaction(async (tx) => {
+      // 1. Save full pre-update backup snapshot before modifying any row
+      const snapshot = toApply.map((r) => r.beforeRow);
+      let bId = null;
+      const [hasBackupTable] = await tx(
+        `SELECT to_regclass('public.course_bulk_update_backups') IS NOT NULL AS exists`,
+      );
+      if (hasBackupTable?.exists) {
+        const [bRow] = await tx(
+          `INSERT INTO course_bulk_update_backups (country, filename, file_sha256, admin_id, admin_email, row_count, snapshot)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+           RETURNING id`,
+          [
+            report.country,
+            extracted.filename,
+            fileSha256,
+            admin.id,
+            admin.email,
+            snapshot.length,
+            JSON.stringify(snapshot),
+          ],
+        );
+        bId = bRow?.id ?? null;
+      }
+
+      // 2. Apply every row UPDATE in place (preserving internal course.id and all FKs!)
+      const ids = [];
+      for (const row of toApply) {
+        const sets = [];
+        const params = [];
+        for (const [col, val] of Object.entries(row.patch)) {
+          if (!allowedSet.has(col)) continue;
+          params.push(val);
+          sets.push(`${col} = $${params.length}`);
+        }
+        if (!sets.length) continue;
+        sets.push("updated_at = NOW()");
+        params.push(row.courseId);
+        const idIdx = params.length;
+        params.push(report.country);
+        const countryIdx = params.length;
+        const updated = await tx(
+          `UPDATE courses
+              SET ${sets.join(", ")}
+            WHERE id = $${idIdx}
+              AND LOWER(TRIM(COALESCE(country, ''))) = LOWER(TRIM($${countryIdx}))
+            RETURNING id`,
+          params,
+        );
+        if (updated.length) ids.push(updated[0].id);
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action: "courses_bulk_updated",
+        targetType: "course_bulk_update",
+        targetId: bId ? String(bId) : fileSha256.slice(0, 16),
+        newValue: {
+          country: report.country,
+          filename: extracted.filename,
+          file_sha256: fileSha256,
+          backup_id: bId,
+          updated_count: ids.length,
+          unchanged_count: report.summary.unchanged,
+          course_ids: ids.slice(0, 50),
+        },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+
+      return { backupId: bId, updatedIds: ids };
+    });
+
+    return c.json({
+      ok: true,
+      country: report.country,
+      backupId,
+      updatedCount: updatedIds.length,
+      unchangedCount: report.summary.unchanged,
+      courseIds: updatedIds,
+    });
   });
 
   // GET /api/courses — searchable/filterable list formatted as "Club Name — Course Name — Location"

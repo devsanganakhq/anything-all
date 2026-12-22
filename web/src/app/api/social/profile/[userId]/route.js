@@ -161,7 +161,7 @@ export async function GET(request, { params }) {
     const canSeeFriends = isSelf || isFriend;
     const clubMemberships = await sql(
       `SELECT
-          ucm.id, ucm.club_id, ucm.club_name, ucm.membership_type,
+          ucm.id, ucm.club_id, ucm.hl_club_id, ucm.club_name, ucm.membership_type,
           ucm.display_order, ucm.visibility, ucm.verified_status, ucm.joined_year,
           c.id AS course_id, c.city AS club_city, c.country AS club_country
         FROM user_club_memberships ucm

@@ -19,24 +19,36 @@ import { visibleHomeClub } from "@/app/api/utils/homeClub";
 const FRIEND_OF_VIEWER = `EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted'
   AND ((f.user_id=$1 AND f.friend_id=fp.author_id) OR (f.friend_id=$1 AND f.user_id=fp.author_id)))`;
 const PUBLIC_AUTHOR = `COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)`;
-// Shares a Home or Away club with the viewer: club memberships (course ids),
-// or the free-text home club for golfers who have not added memberships.
+// Shares a Home or Away club with the viewer: matched by hl_club_id first
+// (Addition E), with club_id and legacy home_club_name fallback.
 const SHARES_CLUB = `(
   EXISTS(SELECT 1 FROM user_club_memberships mine JOIN user_club_memberships theirs
-    ON theirs.club_id=mine.club_id
+    ON (
+      (mine.hl_club_id IS NOT NULL AND theirs.hl_club_id IS NOT NULL AND LOWER(theirs.hl_club_id) = LOWER(mine.hl_club_id))
+      OR (mine.club_id IS NOT NULL AND theirs.club_id = mine.club_id)
+    )
    WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id
      AND (theirs.visibility='public' OR ${FRIEND_OF_VIEWER}))
   OR EXISTS(SELECT 1 FROM users me WHERE me.id=$1
-    AND NULLIF(LOWER(TRIM(me.home_club_name)),'') = LOWER(TRIM(${visibleHomeClub("u", "$1")})))
+    AND (
+      (me.home_hl_club_id IS NOT NULL AND u.home_hl_club_id IS NOT NULL AND LOWER(me.home_hl_club_id) = LOWER(u.home_hl_club_id)
+        AND ${visibleHomeClub("u", "$1")} IS NOT NULL)
+      OR NULLIF(LOWER(TRIM(me.home_club_name)),'') = LOWER(TRIM(${visibleHomeClub("u", "$1")}))
+    ))
 )`;
 // A post about a club (any of its courses) that the viewer follows.
 const ABOUT_FOLLOWED_CLUB = `EXISTS(SELECT 1 FROM follows fw
   JOIN courses followed ON followed.id=fw.followee_id
   JOIN courses posted ON posted.id=fp.course_id
   WHERE fw.follower_id=$1 AND fw.followee_type='course'
-    AND (posted.id=followed.id OR (NULLIF(TRIM(followed.club_name),'') IS NOT NULL
-      AND LOWER(posted.club_name)=LOWER(followed.club_name)
-      AND posted.country IS NOT DISTINCT FROM followed.country)))`;
+    AND (
+      posted.id=followed.id
+      OR (NULLIF(TRIM(COALESCE(followed.hl_club_id,'')),'') IS NOT NULL
+        AND LOWER(TRIM(COALESCE(posted.hl_club_id,''))) = LOWER(TRIM(followed.hl_club_id)))
+      OR (NULLIF(TRIM(followed.club_name),'') IS NOT NULL
+        AND LOWER(posted.club_name)=LOWER(followed.club_name)
+        AND posted.country IS NOT DISTINCT FROM followed.country)
+    ))`;
 const SHARES_COMMUNITY = `EXISTS(SELECT 1 FROM community_members mine JOIN community_members theirs
   ON theirs.community_id=mine.community_id WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id)`;
 const MEMBER_OF_POST_COMMUNITY = `EXISTS(SELECT 1 FROM community_members m

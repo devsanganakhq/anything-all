@@ -42,6 +42,11 @@ UPDATE auth_users
    SET "emailVerified" = NOW()
  WHERE "emailVerified" IS NULL;
 
+CREATE TABLE IF NOT EXISTS app_schema_migrations (
+  version TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 INSERT INTO app_schema_migrations (version)
 VALUES ('20261222_comments_and_verification')
 ON CONFLICT DO NOTHING;
