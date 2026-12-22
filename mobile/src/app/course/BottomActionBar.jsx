@@ -44,11 +44,13 @@ export function SecondaryAction({
         />
       </View>
       <Text
+        numberOfLines={2}
         style={{
           fontSize: 9,
           fontWeight: "700",
           color: active ? c : Colors.textSecondary,
           letterSpacing: 0.3,
+          textAlign: "center",
         }}
       >
         {label}

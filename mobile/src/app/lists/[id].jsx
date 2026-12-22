@@ -34,7 +34,9 @@ export default function ListDetail() {
       style={{ flex: 1, backgroundColor: Colors.ivory, paddingTop: insets.top }}
     >
       <TouchableOpacity
-        onPress={() => router.back()}
+        onPress={() =>
+          router.canGoBack() ? router.back() : router.replace("/(tabs)/home")
+        }
         style={{ padding: Spacing.screenH }}
       >
         <Text style={{ color: Colors.green }}>‹ Back</Text>

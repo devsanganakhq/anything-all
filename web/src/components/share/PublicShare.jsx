@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import BrandedPage from "./BrandedPage";
+import { IOS_APP_STORE_URL, ANDROID_PLAY_STORE_URL } from "./storeLinks";
 export default function PublicShare({ kind }) {
   const params = useParams(),
     id = params.id || params.postId || params.userId;
@@ -93,10 +94,33 @@ export default function PublicShare({ kind }) {
         )}
         <a
           href={`heathlandlinks://${kind}/${id}`}
-          className="inline-block rounded-lg bg-[#1B3828] text-white px-6 py-3"
+          className="inline-block rounded-lg bg-[#1B3828] text-white px-6 py-3 font-medium"
         >
           Open in Heathland Links
         </a>
+        <div className="mt-6 pt-5 border-t border-[#E3DED5]">
+          <p className="text-xs text-[#5a6e61] mb-3">
+            Don&apos;t have the app yet? Download Heathland Links:
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <a
+              href={IOS_APP_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center rounded-lg border border-[#1B3828] text-[#1B3828] px-4 py-2 text-sm font-semibold hover:bg-[#1B3828] hover:text-white transition-colors"
+            >
+              App Store
+            </a>
+            <a
+              href={ANDROID_PLAY_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center rounded-lg border border-[#1B3828] text-[#1B3828] px-4 py-2 text-sm font-semibold hover:bg-[#1B3828] hover:text-white transition-colors"
+            >
+              Google Play
+            </a>
+          </div>
+        </div>
         <a
           href={`/account/signin?callbackUrl=${encodeURIComponent(`/${kind}/${id}`)}`}
           className="block mt-5 underline text-sm"

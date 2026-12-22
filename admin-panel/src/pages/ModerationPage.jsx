@@ -21,6 +21,7 @@ export function ModerationPage({ onCountsChanged }) {
   const [actionType, setActionType] = useState("remove");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [previewImage, setPreviewImage] = useState(null);
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -169,18 +170,52 @@ export function ModerationPage({ onCountsChanged }) {
           <div className="divide-y divide-hl-border">
             {items.map((item) => {
               const isOpen = item.status === "open";
+              const mediaList =
+                Array.isArray(item.media_urls) && item.media_urls.length > 0
+                  ? item.media_urls
+                  : item.image_url
+                    ? [item.image_url]
+                    : [];
               return (
                 <div
                   key={item.queue_key}
                   className="flex flex-wrap items-start justify-between gap-4 p-5 hover:bg-hl-ivory/40"
                 >
                   <div className="flex gap-4 min-w-0 flex-1">
-                    {item.image_url && (
-                      <img
-                        src={item.image_url}
-                        alt=""
-                        className="h-20 w-24 rounded-lg border border-hl-border object-cover shrink-0"
-                      />
+                    {mediaList.length > 0 && (
+                      <div className="flex flex-col gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewImage({ url: mediaList[0], caption: item.content_text, title: item.course_label || item.community_name || "Reported Image" })}
+                          title="Click to enlarge image"
+                          className="group relative block overflow-hidden rounded-lg border border-hl-border focus:outline-none focus:ring-2 focus:ring-hl-green"
+                        >
+                          <img
+                            src={mediaList[0]}
+                            alt="Reported content"
+                            className="h-24 w-28 object-cover transition group-hover:scale-105"
+                          />
+                          {mediaList.length > 1 && (
+                            <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              +{mediaList.length - 1} more
+                            </span>
+                          )}
+                        </button>
+                        {mediaList.length > 1 && (
+                          <div className="flex gap-1 max-w-[112px] overflow-x-auto">
+                            {mediaList.slice(1, 4).map((url, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setPreviewImage({ url, caption: item.content_text, title: item.course_label || item.community_name || "Reported Image" })}
+                                className="h-7 w-7 shrink-0 overflow-hidden rounded border border-hl-border"
+                              >
+                                <img src={url} alt="" className="h-full w-full object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -194,6 +229,9 @@ export function ModerationPage({ onCountsChanged }) {
                           )}
                           {item.kind.replace("_", " ")}
                         </Badge>
+                        {item.rating != null && (
+                          <Badge tone="gold">★ {Number(item.rating).toFixed(1)} / 5</Badge>
+                        )}
                         <Badge tone="danger">Reason: {item.reason}</Badge>
                         <Badge tone={isOpen ? "gold" : "green"}>{item.status}</Badge>
                         <span className="text-xs text-hl-muted">
@@ -201,23 +239,39 @@ export function ModerationPage({ onCountsChanged }) {
                         </span>
                       </div>
 
-                      {item.course_label && (
-                        <div className="mt-1.5 text-xs font-medium text-hl-green">
-                          {item.course_label}
+                      {(item.course_label || item.community_name) && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-medium text-hl-green">
+                          {item.course_label && <span>Club / Course: {item.course_label}</span>}
+                          {item.community_name && <span>Community: {item.community_name}</span>}
                         </div>
                       )}
 
-                      <p className="mt-1.5 text-sm text-hl-ink whitespace-pre-line">
-                        {item.content_text}
-                      </p>
+                      <div className="mt-2 rounded-lg border border-hl-border bg-hl-ivory/60 px-3 py-2">
+                        {item.content_title && (
+                          <div className="text-xs font-semibold text-hl-ink mb-0.5">
+                            {item.content_title}
+                          </div>
+                        )}
+                        <p className="text-sm text-hl-ink whitespace-pre-line">
+                          {item.content_text}
+                        </p>
+                      </div>
+
                       {item.details && (
-                        <p className="mt-1 text-xs text-hl-secondary">
-                          Reporter details: &ldquo;{item.details}&rdquo;
+                        <p className="mt-1.5 text-xs text-hl-secondary">
+                          <span className="font-semibold text-hl-ink">Reporter note:</span> &ldquo;{item.details}&rdquo;
                         </p>
                       )}
-                      <div className="mt-2 text-xs text-hl-muted">
-                        Author: <strong className="text-hl-ink">{item.author_name}</strong> ·
-                        Reported by: {item.reporter_name}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-hl-muted">
+                        <span>
+                          Posted by: <strong className="text-hl-ink">{item.author_name}</strong>
+                          {item.author_email ? ` (${item.author_email})` : ""}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Reported by: <strong className="text-hl-ink">{item.reporter_name}</strong>
+                          {item.reporter_email ? ` (${item.reporter_email})` : ""}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -298,6 +352,26 @@ export function ModerationPage({ onCountsChanged }) {
           placeholder="Moderation note (optional)..."
           className="hl-input"
         />
+      </Modal>
+
+      <Modal
+        open={Boolean(previewImage)}
+        onClose={() => setPreviewImage(null)}
+        title={previewImage?.title || "Reported Image"}
+        maxWidth="max-w-3xl"
+      >
+        {previewImage && (
+          <div className="space-y-3">
+            <img
+              src={previewImage.url}
+              alt="Full-size reported content"
+              className="max-h-[70vh] w-full rounded-lg border border-hl-border object-contain bg-black/5"
+            />
+            {previewImage.caption && (
+              <p className="text-sm text-hl-secondary whitespace-pre-line">{previewImage.caption}</p>
+            )}
+          </div>
+        )}
       </Modal>
     </div>
   );

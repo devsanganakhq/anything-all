@@ -25,6 +25,7 @@ export async function GET(request) {
           n.community_id,
           n.feed_post_id,
           n.community_post_id,
+          n.course_id,
           n.message,
           n.target_path,
           n.cta_label,

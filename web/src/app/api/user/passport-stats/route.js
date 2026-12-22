@@ -133,6 +133,21 @@ export async function GET(request) {
         ORDER BY CASE ucm.membership_type WHEN 'home' THEN 0 ELSE 1 END, ucm.display_order`,
       [USER_ID],
     );
+    if (memberships.length === 0) {
+      const [userClub] = await sql(
+        `SELECT NULLIF(TRIM(home_club_name), '') AS home_club_name FROM users WHERE id = $1`,
+        [USER_ID],
+      );
+      if (userClub?.home_club_name) {
+        memberships.push({
+          club_name: userClub.home_club_name,
+          membership_type: "home",
+          visibility: "public",
+          verified_status: "unverified",
+          joined_year: null,
+        });
+      }
+    }
 
     // ── 6. Friends count ────────────────────────────────────────────────────
     const [friendRow] = await sql(

@@ -95,6 +95,21 @@ const TYPE_CONFIG = {
     label: "Comment",
   },
   message: { icon: MessageCircle, color: Colors.green, label: "Message" },
+  report_missing_course_resolved: {
+    icon: CheckCircle,
+    color: Colors.green,
+    label: "Course Added",
+  },
+  report_missing_club_resolved: {
+    icon: CheckCircle,
+    color: Colors.green,
+    label: "Club Added",
+  },
+  report_app_issue_resolved: {
+    icon: CheckCircle,
+    color: Colors.green,
+    label: "Issue Resolved",
+  },
 };
 
 function notificationMessage(n) {

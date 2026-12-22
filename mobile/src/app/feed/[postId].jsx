@@ -62,6 +62,11 @@ export default function FeedPostScreen() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const goBackSafe = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/home");
+  }, [router]);
+
   const hideMutation = useMutation({
     mutationFn: async () => {
       await fetch("/api/feed/hide", {
@@ -72,7 +77,7 @@ export default function FeedPostScreen() {
     },
     onSuccess: () => {
       invalidateAfter("feed");
-      router.back();
+      goBackSafe();
     },
   });
 
@@ -83,7 +88,7 @@ export default function FeedPostScreen() {
     },
     onSuccess: () => {
       invalidateAfter("feed");
-      router.back();
+      goBackSafe();
     },
     onError: (err) => Alert.alert("Error", err.message || "Could not delete."),
   });
@@ -214,7 +219,7 @@ export default function FeedPostScreen() {
         }}
       >
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={goBackSafe}
           style={{
             width: 36,
             height: 36,

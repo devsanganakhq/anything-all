@@ -23,7 +23,7 @@ const EMPTY_FORM = {
   country: "",
   latitude: "",
   longitude: "",
-  course_type: "links",
+  course_type: "Links",
   holes: "18",
   par: "72",
   website: "",
@@ -103,7 +103,9 @@ export function CoursesPage() {
         country: c.country || "",
         latitude: c.latitude != null ? String(c.latitude) : "",
         longitude: c.longitude != null ? String(c.longitude) : "",
-        course_type: c.course_type || "links",
+        course_type: c.course_type
+          ? c.course_type.charAt(0).toUpperCase() + c.course_type.slice(1)
+          : "Links",
         holes: c.holes != null ? String(c.holes) : "18",
         par: c.par != null ? String(c.par) : "",
         website: c.website || "",
@@ -443,14 +445,18 @@ export function CoursesPage() {
                 onChange={(e) => setForm({ ...form, course_type: e.target.value })}
                 className="hl-input"
               >
-                <option value="links">Links</option>
-                <option value="heathland">Heathland</option>
-                <option value="parkland">Parkland</option>
-                <option value="moorland">Moorland</option>
-                <option value="clifftop">Clifftop</option>
-                <option value="downland">Downland</option>
-                <option value="desert">Desert</option>
-                <option value="other">Other</option>
+                <option value="Links">Links</option>
+                <option value="Heathland">Heathland</option>
+                <option value="Parkland">Parkland</option>
+                <option value="Moorland">Moorland</option>
+                <option value="Clifftop">Clifftop</option>
+                <option value="Cliff/Coastal">Cliff/Coastal</option>
+                <option value="Downland">Downland</option>
+                <option value="Woodland">Woodland</option>
+                <option value="Mountain">Mountain</option>
+                <option value="Desert">Desert</option>
+                <option value="Resort">Resort</option>
+                <option value="Other">Other</option>
               </select>
             </div>
             <div>

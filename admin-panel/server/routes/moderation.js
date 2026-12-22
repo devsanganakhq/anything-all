@@ -24,32 +24,78 @@ export function createModerationRoutes({ sql }) {
       return "TRUE";
     };
 
+    const cpCols = new Set(
+      (
+        await sql(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'course_photos'`,
+        )
+      ).map((r) => r.column_name),
+    );
+    const hasReviewLinkCol = cpCols.has("course_review_id");
+    const hasRoundLinkCol = cpCols.has("round_id");
+    const feedPhotoFallbackSql = hasReviewLinkCol
+      ? `(SELECT json_agg(COALESCE(cp.image_url, cp.thumbnail_url) ORDER BY cp.uploaded_at DESC)
+            FROM course_photos cp
+           WHERE cp.user_id = fp.author_id
+             AND cp.course_id = fp.course_id
+             AND cp.deleted_at IS NULL
+             AND (
+               (fp.metadata ? 'course_review_id' AND cp.course_review_id = (fp.metadata->>'course_review_id')::int)
+               ${hasRoundLinkCol ? "OR (fp.metadata ? 'round_id' AND cp.round_id = (fp.metadata->>'round_id')::int)" : ""}
+             ))`
+      : `NULL::json`;
+    const reviewPhotosSql = hasReviewLinkCol
+      ? `COALESCE(
+          (SELECT json_agg(COALESCE(cp.image_url, cp.thumbnail_url) ORDER BY cp.uploaded_at, cp.id)
+             FROM course_photos cp
+            WHERE cp.course_review_id = rv.id AND cp.deleted_at IS NULL),
+          '[]'::json
+        )`
+      : `'[]'::json`;
+
     const items = [];
 
     if (type === "all" || type === "post") {
       const feedReports = await sql(
         `SELECT r.id AS report_id, r.post_id, r.reason, r.details, r.status,
                 r.resolution_note, r.reviewed_at, r.created_at,
-                fp.caption, fp.post_type, fp.deleted_at, fp.created_at AS content_created_at,
+                fp.caption, fp.post_type, fp.metadata, fp.deleted_at, fp.created_at AS content_created_at,
+                cr.rating AS review_rating, cr.review_text AS linked_review_text,
+                COALESCE(
+                  (SELECT json_agg(m.media_url ORDER BY m.display_order) FROM feed_post_media m WHERE m.post_id = fp.id AND m.media_type = 'photo'),
+                  ${feedPhotoFallbackSql},
+                  '[]'::json
+                ) AS media_urls,
                 author.id AS author_id, author.email AS author_email,
                 TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
                 rep.email AS reporter_email,
                 TRIM(COALESCE(rep.first_name,'') || ' ' || COALESCE(rep.last_name,'')) AS reporter_name,
-                c.club_name, c.name AS course_name, c.city, c.county, c.country
+                c.club_name, c.name AS course_name, c.city, c.county, c.country,
+                comm.name AS community_name
          FROM feed_post_reports r
          JOIN feed_posts fp ON fp.id = r.post_id
+         LEFT JOIN course_reviews cr ON fp.metadata ? 'course_review_id' AND cr.id = (fp.metadata->>'course_review_id')::int
          LEFT JOIN users author ON author.id = fp.author_id
          LEFT JOIN users rep ON rep.id = r.reporter_id
          LEFT JOIN courses c ON c.id = fp.course_id
+         LEFT JOIN communities comm ON comm.id = fp.community_id
          WHERE ${statusCond("r.status")}
          ORDER BY r.created_at DESC
          LIMIT 5000`,
       );
       for (const r of feedReports) {
+        const mediaUrls = (Array.isArray(r.media_urls) ? r.media_urls : []).filter(Boolean);
+        const text =
+          r.caption ||
+          r.linked_review_text ||
+          (r.metadata && typeof r.metadata === "object" ? r.metadata.review_text || r.metadata.title : null) ||
+          (mediaUrls.length ? "(Photo post — no caption)" : "(No caption)");
         items.push({
           queue_key: `feed_post:${r.report_id}`,
           kind: "feed_post",
           category: "post",
+          post_type: r.post_type,
           report_id: r.report_id,
           target_id: r.post_id,
           status: r.status,
@@ -58,12 +104,21 @@ export function createModerationRoutes({ sql }) {
           resolution_note: r.resolution_note,
           reviewed_at: r.reviewed_at,
           created_at: r.created_at,
-          content_text: r.caption || "(No caption)",
+          content_title:
+            r.metadata && typeof r.metadata === "object" && r.metadata.title
+              ? r.metadata.title
+              : null,
+          content_text: text,
+          rating: r.review_rating != null ? Number(r.review_rating) : null,
+          image_url: mediaUrls[0] || null,
+          media_urls: mediaUrls,
           content_removed: Boolean(r.deleted_at),
           author_id: r.author_id,
           author_name: r.author_name || r.author_email || "Member",
           author_email: r.author_email,
           reporter_name: r.reporter_name || r.reporter_email || "Member",
+          reporter_email: r.reporter_email || null,
+          community_name: r.community_name || null,
           course_label: r.course_name
             ? formatAdminCourseLabel({
                 club_name: r.club_name,
@@ -79,7 +134,7 @@ export function createModerationRoutes({ sql }) {
       const commReports = await sql(
         `SELECT r.id AS report_id, r.post_id, r.community_id, r.reason, r.details, r.status,
                 r.resolution_note, r.reviewed_at, r.created_at,
-                cp.title, cp.body, cp.is_deleted,
+                cp.title, cp.body, cp.photo_urls, cp.is_deleted,
                 author.id AS author_id, author.email AS author_email,
                 TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
                 rep.email AS reporter_email,
@@ -95,6 +150,7 @@ export function createModerationRoutes({ sql }) {
          LIMIT 5000`,
       );
       for (const r of commReports) {
+        const mediaUrls = (Array.isArray(r.photo_urls) ? r.photo_urls : []).filter(Boolean);
         items.push({
           queue_key: `community_post:${r.report_id}`,
           kind: "community_post",
@@ -108,12 +164,15 @@ export function createModerationRoutes({ sql }) {
           reviewed_at: r.reviewed_at,
           created_at: r.created_at,
           content_title: r.title || r.community_name || "Community Post",
-          content_text: r.body || "(No body text)",
+          content_text: r.body || (mediaUrls.length ? "(Photo post — no text)" : "(No body text)"),
+          image_url: mediaUrls[0] || null,
+          media_urls: mediaUrls,
           content_removed: Boolean(r.is_deleted),
           author_id: r.author_id,
           author_name: r.author_name || r.author_email || "Member",
           author_email: r.author_email,
           reporter_name: r.reporter_name || r.reporter_email || "Member",
+          reporter_email: r.reporter_email || null,
           community_name: r.community_name,
         });
       }
@@ -124,6 +183,7 @@ export function createModerationRoutes({ sql }) {
         `SELECT r.id AS report_id, r.review_id, r.reason, r.details, r.status,
                 r.resolution_note, r.reviewed_at, r.created_at,
                 rv.rating, rv.review_text, rv.deleted_at, rv.course_id,
+                ${reviewPhotosSql} AS photo_urls,
                 author.id AS author_id, author.email AS author_email,
                 TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
                 rep.email AS reporter_email,
@@ -139,6 +199,7 @@ export function createModerationRoutes({ sql }) {
          LIMIT 5000`,
       );
       for (const r of reviewReports) {
+        const mediaUrls = (Array.isArray(r.photo_urls) ? r.photo_urls : []).filter(Boolean);
         items.push({
           queue_key: `review:${r.report_id}`,
           kind: "review",
@@ -154,11 +215,14 @@ export function createModerationRoutes({ sql }) {
           created_at: r.created_at,
           rating: r.rating != null ? Number(r.rating) : null,
           content_text: r.review_text || "(Rating only)",
+          image_url: mediaUrls[0] || null,
+          media_urls: mediaUrls,
           content_removed: Boolean(r.deleted_at),
           author_id: r.author_id,
           author_name: r.author_name || r.author_email || "Member",
           author_email: r.author_email,
           reporter_name: r.reporter_name || r.reporter_email || "Member",
+          reporter_email: r.reporter_email || null,
           course_label: formatAdminCourseLabel({
             club_name: r.club_name,
             name: r.course_name,
@@ -204,6 +268,7 @@ export function createModerationRoutes({ sql }) {
           reviewed_at: r.reviewed_at,
           created_at: r.created_at,
           image_url: r.image_url,
+          media_urls: r.image_url ? [r.image_url] : [],
           content_text: r.caption || "(No caption)",
           moderation_status: r.moderation_status,
           content_removed: Boolean(r.deleted_at) || r.moderation_status === "rejected",
@@ -211,6 +276,7 @@ export function createModerationRoutes({ sql }) {
           author_name: r.author_name || r.author_email || "Member",
           author_email: r.author_email,
           reporter_name: r.reporter_name || r.reporter_email || "Member",
+          reporter_email: r.reporter_email || null,
           course_label: formatAdminCourseLabel({
             club_name: r.club_name,
             name: r.course_name,
@@ -381,6 +447,14 @@ export function createModerationRoutes({ sql }) {
           await tx(
             `UPDATE communities SET post_count = GREATEST(0, COALESCE(post_count, 0) - 1) WHERE id = $1`,
             [updated[0].community_id],
+          );
+          await tx(
+            `UPDATE feed_posts
+             SET deleted_at = COALESCE(deleted_at, NOW()),
+                 removed_by_admin_id = $1,
+                 removal_reason = $2
+             WHERE community_id = $3 AND metadata->>'community_post_id' = $4`,
+            [admin.id, note || report.reason, updated[0].community_id, String(report.post_id)],
           );
         }
         await tx(

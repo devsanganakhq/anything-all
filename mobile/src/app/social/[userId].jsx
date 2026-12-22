@@ -87,6 +87,11 @@ export default function GolferProfileScreen() {
     .filter((m) => m.membership_type === "additional")
     .sort((a, b) => a.display_order - b.display_order);
 
+  const goBackSafe = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/home");
+  }, [router]);
+
   // ── Mutations ─────────────────────────────────────────────────────────────
   const requestMutation = useMutation({
     mutationFn: async (friendId) => {
@@ -95,8 +100,34 @@ export default function GolferProfileScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ friendId }),
       });
-      if (!r.ok) throw new Error("Failed");
-      return r.json();
+      const json = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(json?.error || "Could not send friend request");
+      return json;
+    },
+    onMutate: async () => {
+      const key = ["social", "profile", targetId];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData(key);
+      qc.setQueryData(key, (old) =>
+        old?.profile
+          ? {
+              ...old,
+              profile: {
+                ...old.profile,
+                friendship_status: "pending",
+                request_initiator_id: -1,
+              },
+            }
+          : old,
+      );
+      return { prev, key };
+    },
+    onError: (err, _friendId, ctx) => {
+      if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev);
+      Alert.alert(
+        "Friend Request Failed",
+        err?.message || "Could not send friend request. Please try again.",
+      );
     },
     onSuccess: () => {
       invalidateAfter("friendship");
@@ -105,11 +136,34 @@ export default function GolferProfileScreen() {
 
   const cancelRequestMutation = useMutation({
     mutationFn: async (friendId) => {
-      await fetch("/api/friends/request", {
+      const r = await fetch("/api/friends/request", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ friendId }),
       });
+      if (!r.ok) throw new Error("Could not cancel friend request");
+    },
+    onMutate: async () => {
+      const key = ["social", "profile", targetId];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData(key);
+      qc.setQueryData(key, (old) =>
+        old?.profile
+          ? {
+              ...old,
+              profile: {
+                ...old.profile,
+                friendship_status: null,
+                request_initiator_id: null,
+              },
+            }
+          : old,
+      );
+      return { prev, key };
+    },
+    onError: (err, _friendId, ctx) => {
+      if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev);
+      Alert.alert("Error", err?.message || "Could not cancel request.");
     },
     onSuccess: () =>
       invalidateAfter("friendship", "follow"),
@@ -256,10 +310,14 @@ export default function GolferProfileScreen() {
 
   // ── Private profile (non-friend) ─────────────────────────────────────────
   if (profile.private) {
+    const privPending = profile.friendship_status === "pending";
+    const privOutbound = privPending && profile.request_initiator_id !== targetId;
+    const privInbound = privPending && profile.request_initiator_id === targetId;
+
     return (
       <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
         <ProfileHeader
-          onBack={() => router.back()}
+          onBack={goBackSafe}
           onMenu={!isSelf ? handleMenu : undefined}
         />
         <View
@@ -314,34 +372,90 @@ export default function GolferProfileScreen() {
             Send a friend request to see {profile.name}'s rounds, reviews and
             achievements.
           </Text>
-          {profile.friendship_status !== "accepted" && (
-            <TouchableOpacity
-              onPress={() => requestMutation.mutate(targetId)}
-              disabled={requestMutation.isPending}
-              style={{
-                marginTop: 20,
-                backgroundColor: Colors.green,
-                paddingHorizontal: 28,
-                paddingVertical: 13,
-                borderRadius: Radius.pill,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <UserPlus color={Colors.ivory} size={15} strokeWidth={2} />
-              <Text
+          {profile.friendship_status !== "accepted" &&
+            (privOutbound ? (
+              <TouchableOpacity
+                onPress={() => cancelRequestMutation.mutate(targetId)}
+                disabled={cancelRequestMutation.isPending}
                 style={{
-                  fontSize: 11,
-                  fontWeight: "700",
-                  letterSpacing: 1,
-                  color: Colors.ivory,
+                  marginTop: 20,
+                  backgroundColor: Colors.white,
+                  borderWidth: 1,
+                  borderColor: Colors.border,
+                  paddingHorizontal: 28,
+                  paddingVertical: 13,
+                  borderRadius: Radius.pill,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
                 }}
               >
-                ADD FRIEND
-              </Text>
-            </TouchableOpacity>
-          )}
+                <Check color={Colors.green} size={15} strokeWidth={2.5} />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "700",
+                    letterSpacing: 1,
+                    color: Colors.textSecondary,
+                  }}
+                >
+                  REQUEST SENT
+                </Text>
+              </TouchableOpacity>
+            ) : privInbound ? (
+              <TouchableOpacity
+                onPress={() => router.push("/friends")}
+                style={{
+                  marginTop: 20,
+                  backgroundColor: Colors.green,
+                  paddingHorizontal: 28,
+                  paddingVertical: 13,
+                  borderRadius: Radius.pill,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <UserPlus color={Colors.ivory} size={15} strokeWidth={2} />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "700",
+                    letterSpacing: 1,
+                    color: Colors.ivory,
+                  }}
+                >
+                  RESPOND TO REQUEST
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => requestMutation.mutate(targetId)}
+                disabled={requestMutation.isPending}
+                style={{
+                  marginTop: 20,
+                  backgroundColor: Colors.green,
+                  paddingHorizontal: 28,
+                  paddingVertical: 13,
+                  borderRadius: Radius.pill,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <UserPlus color={Colors.ivory} size={15} strokeWidth={2} />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "700",
+                    letterSpacing: 1,
+                    color: Colors.ivory,
+                  }}
+                >
+                  ADD FRIEND
+                </Text>
+              </TouchableOpacity>
+            ))}
         </View>
       </View>
     );
@@ -358,7 +472,7 @@ export default function GolferProfileScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
       <ProfileHeader
-        onBack={() => router.back()}
+        onBack={goBackSafe}
         onMenu={!isSelf ? handleMenu : undefined}
         onShare={() =>
           sharePassport({

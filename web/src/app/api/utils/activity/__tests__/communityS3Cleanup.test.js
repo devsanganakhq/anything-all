@@ -103,6 +103,17 @@ beforeAll(async () => {
       id SERIAL PRIMARY KEY,
       community_post_id INT
     );
+    CREATE TABLE feed_posts (
+      id SERIAL PRIMARY KEY,
+      author_id INT NOT NULL,
+      post_type TEXT NOT NULL,
+      community_id INT,
+      course_id INT,
+      caption TEXT,
+      metadata JSONB DEFAULT '{}'::jsonb,
+      is_private BOOLEAN DEFAULT false,
+      deleted_at TIMESTAMPTZ
+    );
   `);
 });
 
@@ -110,7 +121,7 @@ afterAll(() => state.db?.close());
 
 afterEach(async () => {
   await state.db.query(
-    "TRUNCATE community_chat_messages, community_members, community_posts, community_post_comments, notifications RESTART IDENTITY",
+    "TRUNCATE community_chat_messages, community_members, community_posts, community_post_comments, notifications, feed_posts RESTART IDENTITY",
   );
   state.deleteCalls = [];
 });

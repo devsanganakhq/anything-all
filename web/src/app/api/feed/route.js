@@ -39,15 +39,20 @@ const ABOUT_FOLLOWED_CLUB = `EXISTS(SELECT 1 FROM follows fw
       AND posted.country IS NOT DISTINCT FROM followed.country)))`;
 const SHARES_COMMUNITY = `EXISTS(SELECT 1 FROM community_members mine JOIN community_members theirs
   ON theirs.community_id=mine.community_id WHERE mine.user_id=$1 AND theirs.user_id=fp.author_id)`;
+const MEMBER_OF_POST_COMMUNITY = `EXISTS(SELECT 1 FROM community_members m
+  WHERE m.community_id=fp.community_id AND m.user_id=$1)`;
 export const ACHIEVEMENT_POST_TYPES = `('achievement','milestone','list_complete','passport_complete','ranking_progress','ranking_complete')`;
 
 /**
  * News Feed tabs:
- *   all          own activity + friends + community co-members + public profiles
+ *   all          own activity + friends + community posts (public author in
+ *                public community for everyone; private author for members) +
+ *                public profiles
  *   friends      friends only
  *   clubs        friends / public profiles sharing a Home or Away club, plus
  *                public profiles' activity on clubs you follow
- *   communities  friends / public profiles sharing a community group
+ *   communities  posts inside communities the viewer has joined (both public
+ *                and private authors who are members of that community)
  *   achievements achievements earned by friends / public profiles
  */
 export function feedAudience(filter) {
@@ -58,12 +63,11 @@ export function feedAudience(filter) {
     case "clubs":
       return `${others} AND (${SHARES_CLUB} OR (${PUBLIC_AUTHOR} AND ${ABOUT_FOLLOWED_CLUB}))`;
     case "communities":
-      // Community activity only: posts made in a community, and joined-community posts.
-      return `${others} AND ${SHARES_COMMUNITY} AND (fp.community_id IS NOT NULL OR fp.post_type='community_discussion')`;
+      return `fp.community_id IS NOT NULL AND ${MEMBER_OF_POST_COMMUNITY}`;
     case "achievements":
       return `${others} AND fp.post_type IN ${ACHIEVEMENT_POST_TYPES}`;
     default:
-      return `(fp.author_id=$1 OR ${FRIEND_OF_VIEWER} OR ${SHARES_COMMUNITY} OR ${PUBLIC_AUTHOR})`;
+      return `(fp.author_id=$1 OR ${FRIEND_OF_VIEWER} OR ${MEMBER_OF_POST_COMMUNITY} OR ${SHARES_COMMUNITY} OR ${PUBLIC_AUTHOR})`;
   }
 }
 

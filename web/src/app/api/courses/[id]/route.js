@@ -74,8 +74,6 @@ export async function GET(request, { params }) {
       FROM course_reviews r JOIN users u ON u.id=r.user_id WHERE r.course_id=$1 AND r.deleted_at IS NULL
       AND COALESCE(u.is_suspended,false)=false AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked'
        AND ((user_id=$2 AND friend_id=r.user_id) OR (friend_id=$2 AND user_id=r.user_id)))
-      AND (r.user_id=$2 OR COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-       OR EXISTS(SELECT 1 FROM friendships WHERE status='accepted' AND ((user_id=$2 AND friend_id=r.user_id) OR (friend_id=$2 AND user_id=r.user_id))))
       ORDER BY r.created_at DESC,r.id DESC LIMIT 100`,
       [id, userId],
     );

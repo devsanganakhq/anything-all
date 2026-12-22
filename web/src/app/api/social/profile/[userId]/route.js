@@ -87,6 +87,7 @@ export async function GET(request, { params }) {
           private: true,
           is_following: user.is_following,
           friendship_status: user.friendship_status,
+          request_initiator_id: user.request_initiator_id,
           is_self: isSelf,
         },
       });

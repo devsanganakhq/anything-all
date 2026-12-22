@@ -6,7 +6,7 @@ import {
   dispatchReportResolutionNotification,
 } from "../utils/notifications.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
-import { deliverPush, expoSend, queuePush } from "../utils/push.js";
+import { deliverPushDetailed, expoSend, queuePush } from "../utils/push.js";
 import { csvDownload, toCsv } from "../utils/csv.js";
 
 /**
@@ -242,13 +242,159 @@ export function createReportsRoutes({ sql, sendPush = expoSend }) {
     });
 
     const { pushJobs, ...saved } = result;
-    const pushSent = await deliverPush(sql, sendPush, pushJobs, {
+    const pushResult = await deliverPushDetailed(sql, sendPush, pushJobs, {
       notificationId: saved.notification?.id,
       message: saved.notification?.message,
       targetPath: saved.notification?.target_path,
     });
 
-    return c.json({ ok: true, ...saved, pushSent });
+    let tokenCount = pushJobs.length;
+    if (!tokenCount && existing.reporter_user_id) {
+      const [tc] = await sql(
+        `SELECT COUNT(*)::int AS cnt FROM device_push_tokens WHERE user_id = $1`,
+        [existing.reporter_user_id],
+      );
+      tokenCount = tc?.cnt ?? 0;
+    }
+
+    const delivery = {
+      inAppCreated: Boolean(saved.notification),
+      pushSent: pushResult.sent,
+      pushFailed: pushResult.failed,
+      pushErrors: pushResult.errors,
+      tokenCount,
+      skippedReason: !sendNotification
+        ? "notification_disabled"
+        : !existing.reporter_user_id
+          ? "no_reporter_account"
+          : !saved.notification
+            ? "already_notified"
+            : tokenCount === 0
+              ? "no_push_token"
+              : pushJobs.length === 0
+                ? "push_disabled_by_user"
+                : null,
+    };
+
+    return c.json({ ok: true, ...saved, pushSent: pushResult.sent, delivery });
+  });
+
+  // POST /api/reports/:id/notify — Retry sending in-app & push notification to the reporter
+  app.post("/:id/notify", async (c) => {
+    const admin = c.get("admin");
+    const id = Number(c.req.param("id"));
+    if (!Number.isFinite(id)) {
+      return c.json({ error: "INVALID_ID", message: "Invalid report id." }, 400);
+    }
+
+    const rows = await sql(`SELECT * FROM user_reports WHERE id = $1 LIMIT 1`, [id]);
+    if (!rows.length) {
+      return c.json({ error: "NOT_FOUND", message: "Report not found." }, 404);
+    }
+    const report = rows[0];
+    if (!report.reporter_user_id) {
+      return c.json(
+        { error: "NO_REPORTER", message: "This report has no linked Heathland Links user account to notify." },
+        400,
+      );
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const resolvedCourseId =
+      body.resolvedCourseId != null && body.resolvedCourseId !== ""
+        ? Number(body.resolvedCourseId)
+        : report.resolved_course_id || null;
+
+    const { notification, pushJobs } = await sql.transaction(async (tx) => {
+      let notif = null;
+      if (report.notification_id) {
+        const existingNotif = await tx(
+          `SELECT id, notification_type, message, cta_label, target_path, course_id
+             FROM notifications WHERE id = $1 LIMIT 1`,
+          [report.notification_id],
+        );
+        notif = existingNotif[0] || null;
+      }
+      if (!notif) {
+        notif = await dispatchReportResolutionNotification(tx, report, { resolvedCourseId });
+      }
+      if (!notif) {
+        const byKey = await tx(
+          `SELECT id, notification_type, message, cta_label, target_path, course_id
+             FROM notifications WHERE event_key = $1 LIMIT 1`,
+          [`user_report_resolved:${report.id}`],
+        );
+        notif = byKey[0] || null;
+      }
+      if (notif && resolvedCourseId && (!notif.course_id || !notif.target_path)) {
+        const payload = buildReportNotification(report.report_type, { resolvedCourseId });
+        const [updatedNotif] = await tx(
+          `UPDATE notifications
+              SET course_id = COALESCE(course_id, $1),
+                  target_path = COALESCE(target_path, $2),
+                  cta_label = COALESCE(cta_label, $3),
+                  read_at = NULL
+            WHERE id = $4
+            RETURNING id, notification_type, message, cta_label, target_path, course_id`,
+          [resolvedCourseId, payload.targetPath, payload.ctaLabel, notif.id],
+        );
+        if (updatedNotif) notif = updatedNotif;
+      }
+
+      if (notif && !report.notification_id) {
+        await tx(
+          `UPDATE user_reports SET notification_id = $1, resolved_course_id = COALESCE(resolved_course_id, $2), updated_at = NOW() WHERE id = $3`,
+          [notif.id, resolvedCourseId, id],
+        );
+      }
+
+      let jobs = [];
+      if (notif) {
+        // Clear any previous push_outbox row for this notification so retry sends cleanly
+        await tx(`DELETE FROM push_outbox WHERE notification_id = $1`, [notif.id]);
+        jobs = await queuePush(tx, {
+          notificationId: notif.id,
+          userId: report.reporter_user_id,
+        });
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action: "report_notification_retried",
+        targetType: "user_report",
+        targetId: id,
+        targetUserId: report.reporter_user_id,
+        newValue: { notification_id: notif?.id || null, resolved_course_id: resolvedCourseId },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+
+      return { notification: notif, pushJobs: jobs };
+    });
+
+    const pushResult = await deliverPushDetailed(sql, sendPush, pushJobs, {
+      notificationId: notification?.id,
+      message: notification?.message,
+      targetPath: notification?.target_path,
+    });
+
+    const [tc] = await sql(
+      `SELECT COUNT(*)::int AS cnt FROM device_push_tokens WHERE user_id = $1`,
+      [report.reporter_user_id],
+    );
+
+    return c.json({
+      ok: true,
+      notification,
+      pushSent: pushResult.sent,
+      delivery: {
+        inAppCreated: Boolean(notification),
+        pushSent: pushResult.sent,
+        pushFailed: pushResult.failed,
+        pushErrors: pushResult.errors,
+        tokenCount: tc?.cnt ?? 0,
+      },
+    });
   });
 
   // POST /api/reports/:id/dismiss — Dismiss report without sending resolution notification

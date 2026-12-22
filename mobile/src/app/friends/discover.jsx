@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -67,8 +68,33 @@ export default function DiscoverGolfersScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ friendId }),
       });
-      if (!r.ok) throw new Error("Failed");
-      return r.json();
+      const json = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(json?.error || "Could not send friend request");
+      return json;
+    },
+    onMutate: async (friendId) => {
+      const key = ["social", "search", debouncedQuery];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData(key);
+      qc.setQueryData(key, (old) => {
+        if (!old?.users) return old;
+        return {
+          ...old,
+          users: old.users.map((u) =>
+            u.id === friendId
+              ? { ...u, friendship_status: "pending", request_initiator_id: -1 }
+              : u,
+          ),
+        };
+      });
+      return { prev, key };
+    },
+    onError: (err, _friendId, ctx) => {
+      if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev);
+      Alert.alert(
+        "Friend Request Failed",
+        err?.message || "Could not send friend request. Please try again.",
+      );
     },
     onSuccess: () => {
       invalidateAfter("friendship");
@@ -77,11 +103,33 @@ export default function DiscoverGolfersScreen() {
 
   const cancelRequestMutation = useMutation({
     mutationFn: async (friendId) => {
-      await fetch("/api/friends/request", {
+      const r = await fetch("/api/friends/request", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ friendId }),
       });
+      if (!r.ok) throw new Error("Could not cancel friend request");
+    },
+    onMutate: async (friendId) => {
+      const key = ["social", "search", debouncedQuery];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData(key);
+      qc.setQueryData(key, (old) => {
+        if (!old?.users) return old;
+        return {
+          ...old,
+          users: old.users.map((u) =>
+            u.id === friendId
+              ? { ...u, friendship_status: null, request_initiator_id: null }
+              : u,
+          ),
+        };
+      });
+      return { prev, key };
+    },
+    onError: (err, _friendId, ctx) => {
+      if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev);
+      Alert.alert("Error", err?.message || "Could not cancel request.");
     },
     onSuccess: () => invalidateAfter("friendship"),
   });
@@ -234,7 +282,10 @@ export default function DiscoverGolfersScreen() {
               {outbound ? (
                 <TouchableOpacity
                   onPress={() => cancelRequestMutation.mutate(u.id)}
-                  disabled={cancelRequestMutation.isPending}
+                  disabled={
+                    cancelRequestMutation.isPending &&
+                    cancelRequestMutation.variables === u.id
+                  }
                   style={{
                     flex: 1,
                     borderWidth: 1,
@@ -287,7 +338,10 @@ export default function DiscoverGolfersScreen() {
               ) : (
                 <TouchableOpacity
                   onPress={() => friendRequestMutation.mutate(u.id)}
-                  disabled={friendRequestMutation.isPending}
+                  disabled={
+                    friendRequestMutation.isPending &&
+                    friendRequestMutation.variables === u.id
+                  }
                   style={{
                     flex: 1,
                     backgroundColor: Colors.green,

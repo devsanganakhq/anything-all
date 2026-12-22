@@ -1083,16 +1083,18 @@ export default function CommunityDetailScreen() {
                       padding: 10,
                     }}
                   >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: "700",
-                        color: Colors.textPrimary,
-                        marginBottom: 2,
-                      }}
-                    >
-                      {c.author_name}
-                    </Text>
+                    <PressableUser userId={c.user_id}>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "700",
+                          color: Colors.textPrimary,
+                          marginBottom: 2,
+                        }}
+                      >
+                        {c.author_name}
+                      </Text>
+                    </PressableUser>
                     <Text
                       style={{
                         fontSize: 13,
@@ -1304,15 +1306,17 @@ export default function CommunityDetailScreen() {
                           marginLeft: 4,
                         }}
                       >
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            fontWeight: "700",
-                            color: Colors.textSecondary,
-                          }}
-                        >
-                          {msg.sender_name}
-                        </Text>
+                        <PressableUser userId={msg.user_id}>
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: "700",
+                              color: Colors.textSecondary,
+                            }}
+                          >
+                            {msg.sender_name}
+                          </Text>
+                        </PressableUser>
                         {isLeader && (
                           <View
                             style={{
@@ -2910,7 +2914,7 @@ export default function CommunityDetailScreen() {
                         color: Colors.textPrimary,
                         borderWidth: 1,
                         borderColor: Colors.border,
-                        height: 90,
+                        minHeight: 90,
                         textAlignVertical: "top",
                       }}
                       placeholder="What's on your mind?"

@@ -42,6 +42,8 @@ export function ReportsPage({ onCountsChanged }) {
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [resolutionNote, setResolutionNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [previewImg, setPreviewImg] = useState(null);
+  const [retryingId, setRetryingId] = useState(null);
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -101,14 +103,33 @@ export function ReportsPage({ onCountsChanged }) {
     }
     setSubmitting(true);
     try {
-      await apiRequest(`/api/reports/${resolving.id}/resolve`, {
+      const res = await apiRequest(`/api/reports/${resolving.id}/resolve`, {
         method: "POST",
         body: {
           resolvedCourseId: selectedCourse?.id || null,
           resolutionNote,
         },
       });
-      toast.push("Report marked as Done and automated user notification sent.");
+      const d = res?.delivery;
+      if (d && !d.inAppCreated) {
+        toast.push(
+          d.skippedReason === "no_reporter_account"
+            ? "Report marked as Done. No user account linked to this report."
+            : "Report marked as Done.",
+          "info",
+        );
+      } else if (d && d.pushSent > 0) {
+        toast.push(
+          `Report marked as Done. In-app notification & push sent (${d.pushSent} device${d.pushSent > 1 ? "s" : ""}).`,
+        );
+      } else if (d && d.tokenCount === 0) {
+        toast.push(
+          "Report marked as Done. In-app notification sent (reporter has no registered push device).",
+          "info",
+        );
+      } else {
+        toast.push("Report marked as Done and in-app notification sent.");
+      }
       setResolving(null);
       loadReports();
       onCountsChanged?.();
@@ -116,6 +137,30 @@ export function ReportsPage({ onCountsChanged }) {
       toast.push(err.message || "Could not resolve report", "error");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleRetryNotify = async (report) => {
+    setRetryingId(report.id);
+    try {
+      const res = await apiRequest(`/api/reports/${report.id}/notify`, {
+        method: "POST",
+        body: { resolvedCourseId: report.resolved_course_id || null },
+      });
+      const d = res?.delivery;
+      if (d?.pushSent > 0) {
+        toast.push(`Notification sent (in-app + ${d.pushSent} push device${d.pushSent > 1 ? "s" : ""}).`);
+      } else if (d?.tokenCount === 0) {
+        toast.push("In-app notification verified (reporter has no push token registered).", "info");
+      } else if (d?.pushErrors?.length) {
+        toast.push(`In-app notification verified; push failed (${d.pushErrors[0]}).`, "error");
+      } else {
+        toast.push("In-app notification verified.");
+      }
+    } catch (err) {
+      toast.push(err.message || "Could not send notification", "error");
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -301,6 +346,32 @@ export function ReportsPage({ onCountsChanged }) {
                         </p>
                       )}
 
+                      {Array.isArray(report.screenshots) && report.screenshots.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          {report.screenshots.filter(Boolean).map((url, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => setPreviewImg({ url, title: headline })}
+                              className="overflow-hidden rounded-lg border border-hl-border hover:opacity-90"
+                              title="Click to enlarge screenshot"
+                            >
+                              <img src={url} alt={`Screenshot ${idx + 1}`} className="h-16 w-20 object-cover" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {report.device_info && typeof report.device_info === "object" && Object.keys(report.device_info).length > 0 && (
+                        <div className="mt-1.5 text-[11px] font-mono text-hl-muted">
+                          Device:{" "}
+                          {Object.entries(report.device_info)
+                            .filter(([, v]) => v != null && v !== "")
+                            .map(([k, v]) => `${k}=${v}`)
+                            .join(" · ")}
+                        </div>
+                      )}
+
                       <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-hl-muted">
                         <span>
                           Reporter:{" "}
@@ -335,7 +406,7 @@ export function ReportsPage({ onCountsChanged }) {
                     </div>
                   </div>
 
-                  {isOpen && (
+                  {isOpen ? (
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
@@ -353,7 +424,20 @@ export function ReportsPage({ onCountsChanged }) {
                         <XCircle className="h-3.5 w-3.5" /> Dismiss
                       </button>
                     </div>
-                  )}
+                  ) : report.status === "resolved" && report.reporter_user_id ? (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={retryingId === report.id}
+                        onClick={() => handleRetryNotify(report)}
+                        className="hl-btn-secondary text-xs px-3 py-1.5"
+                        title="Resend in-app & push notification to the reporter"
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                        {retryingId === report.id ? "Sending..." : "Notify Reporter"}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -490,6 +574,21 @@ export function ReportsPage({ onCountsChanged }) {
               )}
             </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(previewImg)}
+        onClose={() => setPreviewImg(null)}
+        title={previewImg?.title || "Report Screenshot"}
+        maxWidth="max-w-3xl"
+      >
+        {previewImg && (
+          <img
+            src={previewImg.url}
+            alt="Report screenshot"
+            className="max-h-[70vh] w-full rounded-lg border border-hl-border object-contain bg-black/5"
+          />
         )}
       </Modal>
     </div>

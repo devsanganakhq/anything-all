@@ -41,14 +41,16 @@ export function CommunityBlock({ post, md }) {
   }
 
   return (
-    <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+    <TouchableOpacity
+      disabled={!canOpen}
+      onPress={openCommunity}
+      activeOpacity={0.75}
+      accessibilityRole={canOpen ? "link" : undefined}
+      accessibilityLabel={communityName ? `Open community ${communityName}` : undefined}
+      style={{ paddingHorizontal: 16, paddingBottom: 14 }}
+    >
       {communityName ? (
-        <TouchableOpacity
-          disabled={!canOpen}
-          onPress={openCommunity}
-          accessibilityRole="link"
-          accessibilityLabel={`Open community ${communityName}`}
-          hitSlop={{ top: 8, bottom: 8 }}
+        <View
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -74,7 +76,7 @@ export function CommunityBlock({ post, md }) {
           {canOpen ? (
             <ChevronRight color={Colors.purple} size={12} strokeWidth={2} />
           ) : null}
-        </TouchableOpacity>
+        </View>
       ) : null}
       {md.title ? (
         <Text
@@ -95,6 +97,6 @@ export function CommunityBlock({ post, md }) {
           {captionNode}
         </Text>
       ) : null}
-    </View>
+    </TouchableOpacity>
   );
 }

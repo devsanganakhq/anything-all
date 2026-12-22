@@ -10,15 +10,10 @@ import { getSessionUserId } from "@/app/api/utils/getUserId";
 
 const LIMIT = 50;
 
-// Golfers the viewer ($1) may see: themselves, public profiles and accepted
-// friends, never anyone on either side of a block.
-const VISIBLE = `(u.id = $1 OR (
-  (COALESCE((u.privacy_settings->>'profile_visible')::boolean, true)
-    OR EXISTS (SELECT 1 FROM friendships f WHERE f.status = 'accepted'
-      AND ((f.user_id = $1 AND f.friend_id = u.id) OR (f.friend_id = $1 AND f.user_id = u.id))))
-  AND NOT EXISTS (SELECT 1 FROM friendships b WHERE b.status = 'blocked'
-    AND ((b.user_id = $1 AND b.friend_id = u.id) OR (b.friend_id = $1 AND b.user_id = u.id)))
-))`;
+// Golfers the viewer ($1) may see on leaderboards: all non-suspended golfers
+// (including private accounts), never anyone on either side of a block.
+const VISIBLE = `(u.id = $1 OR NOT EXISTS (SELECT 1 FROM friendships b WHERE b.status = 'blocked'
+  AND ((b.user_id = $1 AND b.friend_id = u.id) OR (b.friend_id = $1 AND b.user_id = u.id))))`;
 
 export async function GET(request) {
   const USER_ID = await getSessionUserId(request);

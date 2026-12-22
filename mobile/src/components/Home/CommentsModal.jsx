@@ -119,6 +119,7 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
         >
           <PressableUser
             userId={post.author_id}
+            onBeforeNavigate={onClose}
             style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}
           >
             <UserAvatar
@@ -192,21 +193,26 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
             >
               <PressableUser
                 userId={item.user_id}
-                style={{ flexDirection: "row", flex: 1, gap: 10 }}
+                onBeforeNavigate={onClose}
               >
                 <UserAvatar
                   uri={item.author_avatar}
                   name={item.author_name}
                   size={36}
                 />
-                <View style={{ flex: 1 }}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                      marginBottom: 3,
-                    }}
+              </PressableUser>
+              <View style={{ flex: 1 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    marginBottom: 3,
+                  }}
+                >
+                  <PressableUser
+                    userId={item.user_id}
+                    onBeforeNavigate={onClose}
                   >
                     <Text
                       style={{
@@ -217,6 +223,7 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
                     >
                       {item.author_name}
                     </Text>
+                  </PressableUser>
                   <Text style={{ fontSize: 10, color: Colors.textMuted }}>
                     {item.time_ago}
                   </Text>
@@ -240,7 +247,6 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
                   </Text>
                 </View>
               </View>
-              </PressableUser>
             </View>
           )}
         />

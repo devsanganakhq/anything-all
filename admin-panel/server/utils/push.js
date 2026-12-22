@@ -43,9 +43,11 @@ export async function queuePush(tx, { notificationId, userId }) {
 }
 
 /** Send queued rows after the transaction has committed. Never throws. */
-export async function deliverPush(sql, send, jobs, { notificationId, message, targetPath }) {
-  if (!jobs?.length) return 0;
+export async function deliverPushDetailed(sql, send, jobs, { notificationId, message, targetPath }) {
+  if (!jobs?.length) return { sent: 0, failed: 0, errors: [] };
   let sent = 0;
+  let failed = 0;
+  const errors = [];
   try {
     const tickets = await send(
       jobs.map((job) => ({
@@ -53,6 +55,8 @@ export async function deliverPush(sql, send, jobs, { notificationId, message, ta
         title: "Heathland Links",
         body: message,
         sound: "default",
+        channelId: "default",
+        priority: "high",
         data: { path: targetPath, notificationId },
       })),
     );
@@ -65,16 +69,23 @@ export async function deliverPush(sql, send, jobs, { notificationId, message, ta
         );
         sent++;
       } else if (ticket?.details?.error === "DeviceNotRegistered") {
+        failed++;
+        errors.push("DeviceNotRegistered");
         await sql(`DELETE FROM device_push_tokens WHERE token = $1`, [jobs[i].token]);
         await sql(`UPDATE push_outbox SET attempts = 6, last_error = 'DeviceNotRegistered' WHERE id = $1`, [jobs[i].id]);
       } else {
+        failed++;
+        const code = ticket?.details?.error || ticket?.message || "PushRejected";
+        errors.push(code);
         await sql(`UPDATE push_outbox SET available_at = NOW(), last_error = $2 WHERE id = $1`, [
           jobs[i].id,
-          ticket?.details?.error || "PushRejected",
+          code,
         ]);
       }
     }
   } catch (err) {
+    failed = jobs.length;
+    errors.push(err?.message || "ProviderUnavailable");
     console.error("[admin-push-error]", err?.message || err);
     await sql(
       `UPDATE push_outbox SET available_at = NOW(), last_error = 'ProviderUnavailable'
@@ -82,5 +93,10 @@ export async function deliverPush(sql, send, jobs, { notificationId, message, ta
       [notificationId],
     ).catch(() => {});
   }
+  return { sent, failed, errors };
+}
+
+export async function deliverPush(sql, send, jobs, payload) {
+  const { sent } = await deliverPushDetailed(sql, send, jobs, payload);
   return sent;
 }

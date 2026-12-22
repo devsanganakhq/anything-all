@@ -107,6 +107,11 @@ export default function CourseDetailScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
+  const goBackSafe = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/home");
+  }, [router]);
+
   // ?tab=REVIEWS&reviewId=12 opens that review directly (#27).
   const [activeTab, setActiveTab] = useState(
     ["REVIEWS", "ROUNDS", "PHOTOS", "INFO"].includes(String(initialTab))
@@ -415,7 +420,7 @@ export default function CourseDetailScreen() {
           Check your connection and try again.
         </Text>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={goBackSafe}
           style={{ marginTop: 24 }}
         >
           <Text
@@ -459,7 +464,7 @@ export default function CourseDetailScreen() {
         insets={insets}
         floatingCtrlOpacity={floatingCtrlOpacity}
         pointerEvents={stickyActive ? "none" : "box-none"}
-        onBack={() => router.back()}
+        onBack={goBackSafe}
         onShare={handleShare}
         onWishlist={() => wishlistMutation.mutate()}
         wishlisted={wishlisted}
@@ -472,7 +477,7 @@ export default function CourseDetailScreen() {
         stickyHeaderOpacity={stickyHeaderOpacity}
         pointerEvents={stickyActive ? "box-none" : "none"}
         courseName={displayTitle}
-        onBack={() => router.back()}
+        onBack={goBackSafe}
         onShare={handleShare}
       />
 

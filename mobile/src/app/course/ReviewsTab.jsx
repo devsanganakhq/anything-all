@@ -5,8 +5,9 @@ import {
   View,
   Text,
   TouchableOpacity,
+  Alert,
 } from "react-native";
-import { Star, PenLine, CalendarDays } from "lucide-react-native";
+import { Star, PenLine, CalendarDays, Flag } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { Colors, Radius, Shadow } from "@/constants/theme";
 import { SectionLabel, EmptySection } from "./SharedComponents";
@@ -48,6 +49,43 @@ export function ReviewsTab({
 }) {
   const router = useRouter();
   const currentUserId = useMyProfileId();
+
+  const submitReviewReport = async (reviewId, reason) => {
+    try {
+      const res = await fetch(`/api/activity/reviews/${reviewId}/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Could not submit report");
+      }
+      Alert.alert("Reported", "Thank you. Our team will review this.");
+    } catch (err) {
+      Alert.alert("Report Failed", err?.message || "Please try again.");
+    }
+  };
+
+  const handleReportReview = (reviewId) => {
+    Alert.alert("Report Review", "Why are you reporting this review?", [
+      { text: "Spam", onPress: () => submitReviewReport(reviewId, "spam") },
+      {
+        text: "Inappropriate Content",
+        onPress: () => submitReviewReport(reviewId, "inappropriate"),
+      },
+      {
+        text: "Misinformation",
+        onPress: () => submitReviewReport(reviewId, "misinformation"),
+      },
+      {
+        text: "Harassment",
+        onPress: () => submitReviewReport(reviewId, "harassment"),
+      },
+      { text: "Other", onPress: () => submitReviewReport(reviewId, "other") },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
   return (
     <>
       {/* Rating summary (#25/#26): score, fractional stars, review count. */}
@@ -309,6 +347,30 @@ export function ReviewsTab({
                       }}
                     >
                       Edit review
+                    </Text>
+                  </TouchableOpacity>
+                ) : currentUserId ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Report review"
+                    onPress={() => handleReportReview(rev.id)}
+                    style={{
+                      alignSelf: "flex-start",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Flag size={12} color={Colors.textMuted} strokeWidth={1.8} />
+                    <Text
+                      style={{
+                        color: Colors.textMuted,
+                        fontSize: 11.5,
+                        fontWeight: "600",
+                      }}
+                    >
+                      Report
                     </Text>
                   </TouchableOpacity>
                 ) : null}

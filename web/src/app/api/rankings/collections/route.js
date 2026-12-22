@@ -220,6 +220,10 @@ export async function GET(request) {
     });
 
     // ── 2. Community-computed lists ───────────────────────────────────────────
+    // Most played, trending (7 days), and highest rated are capped at Top 25
+    // to keep the map responsive and scannable.
+    const communityTopLimit = Math.min(preview, 25);
+
     const topRated = await sql(
       `SELECT
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
@@ -232,7 +236,7 @@ export async function GET(request) {
           AND COALESCE(c.is_hidden, false) = false
         ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST
         LIMIT $1`,
-      [preview],
+      [communityTopLimit],
     );
 
     const mostPlayed = await sql(
@@ -247,7 +251,7 @@ export async function GET(request) {
           AND COALESCE(c.is_hidden, false) = false
         ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST
         LIMIT $1`,
-      [preview],
+      [communityTopLimit],
     );
 
     const trending = await sql(
@@ -267,7 +271,7 @@ export async function GET(request) {
         GROUP BY c.id
         ORDER BY COUNT(r.id) DESC, c.community_rating DESC NULLS LAST, c.id
         LIMIT $1`,
-      [preview],
+      [communityTopLimit],
     );
 
     const hiddenGems = await sql(

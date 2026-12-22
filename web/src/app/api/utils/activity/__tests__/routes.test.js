@@ -686,8 +686,11 @@ test("home club visibility, leaderboard privacy, repeat follows and re-sent frie
     (await (await leaderboard(req("user/leaderboard"))).json()).leaderboard.map((r) => r.id);
   state.viewer = 7101;
   expect(await ids()).toContain(7103);
+  // Private accounts remain visible on leaderboards (client bug #3a); blocked users are still hidden.
+  expect(await ids()).toContain(7102);
+  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES (7101,7102,'blocked')");
   expect(await ids()).not.toContain(7102);
-  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES (7101,7102,'accepted')");
+  await sql("UPDATE friendships SET status='accepted' WHERE user_id=7101 AND friend_id=7102");
   const board = (await (await leaderboard(req("user/leaderboard"))).json()).leaderboard;
   expect(board.find((r) => r.id === 7102).name).toBe("Golfer");
   await sql("DELETE FROM friendships WHERE user_id=7101 AND friend_id=7102");

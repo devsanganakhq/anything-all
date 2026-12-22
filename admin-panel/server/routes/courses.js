@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
+import { normalizeCourseType, resolveCourseAndClubIds } from "../utils/courseIds.js";
 import {
   buildCsvTemplate,
   buildXlsxTemplateBuffer,
@@ -140,6 +141,12 @@ export function createCoursesRoutes({ sql }) {
       const ids = [];
       for (const row of report.rows) {
         const d = row.normalized;
+        const { hlCourseId, hlClubId } = await resolveCourseAndClubIds(tx, {
+          clubName: d.club_name,
+          country: d.country,
+          existingHlCourseId: d.hl_course_id,
+          existingHlClubId: d.hl_club_id,
+        });
         const [ins] = await tx(
           `INSERT INTO courses (
              club_name, name, display_name, city, county, country, region,
@@ -159,15 +166,15 @@ export function createCoursesRoutes({ sql }) {
             d.region,
             d.latitude,
             d.longitude,
-            d.course_type,
+            normalizeCourseType(d.course_type),
             d.holes,
             d.par,
             d.description,
             d.website,
             d.course_image_url,
             d.official_logo_url,
-            d.hl_course_id,
-            d.hl_club_id,
+            hlCourseId,
+            hlClubId,
             d.course_status,
           ],
         );
@@ -327,46 +334,61 @@ export function createCoursesRoutes({ sql }) {
       country,
     });
 
-    const [created] = await sql(
-      `INSERT INTO courses (
-         club_name, name, display_name, city, county, country, region,
-         latitude, longitude, course_type, holes, par, description,
-         website, course_image_url, official_logo_url, is_hidden
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,false)
-       RETURNING *`,
-      [
+    const created = await sql.transaction(async (tx) => {
+      const { hlCourseId, hlClubId } = await resolveCourseAndClubIds(tx, {
         clubName,
-        name,
-        displayName,
-        String(body.city || "").trim() || null,
-        String(body.county || "").trim() || null,
         country,
-        String(body.region || "").trim() || null,
-        lat,
-        lng,
-        String(body.course_type || "").trim() || null,
-        body.holes ? Number(body.holes) : null,
-        body.par ? Number(body.par) : null,
-        String(body.description || "").trim() || null,
-        website,
-        imageUrl,
-        logoUrl,
-      ],
-    );
+        existingHlCourseId: body.hl_course_id,
+        existingHlClubId: body.hl_club_id,
+      });
 
-    await writeAuditLog(sql, {
-      admin,
-      action: "course_created",
-      targetType: "course",
-      targetId: created.id,
-      newValue: {
-        formatted_label: formatAdminCourseLabel(created),
-        club_name: created.club_name,
-        name: created.name,
-        country: created.country,
-      },
-      ipAddress: getClientIp(c),
-      userAgent: getUserAgent(c),
+      const [row] = await tx(
+        `INSERT INTO courses (
+           club_name, name, display_name, city, county, country, region,
+           latitude, longitude, course_type, holes, par, description,
+           website, course_image_url, official_logo_url, hl_course_id, hl_club_id, is_hidden
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,false)
+         RETURNING *`,
+        [
+          clubName,
+          name,
+          displayName,
+          String(body.city || "").trim() || null,
+          String(body.county || "").trim() || null,
+          country,
+          String(body.region || "").trim() || null,
+          lat,
+          lng,
+          normalizeCourseType(body.course_type),
+          body.holes ? Number(body.holes) : null,
+          body.par ? Number(body.par) : null,
+          String(body.description || "").trim() || null,
+          website,
+          imageUrl,
+          logoUrl,
+          hlCourseId,
+          hlClubId,
+        ],
+      );
+
+      await writeAuditLog(tx, {
+        admin,
+        action: "course_created",
+        targetType: "course",
+        targetId: row.id,
+        newValue: {
+          formatted_label: formatAdminCourseLabel(row),
+          club_name: row.club_name,
+          name: row.name,
+          country: row.country,
+          hl_course_id: row.hl_course_id,
+          hl_club_id: row.hl_club_id,
+        },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+
+      return row;
     });
 
     return c.json({ course: { ...created, formatted_label: formatAdminCourseLabel(created) } }, 201);

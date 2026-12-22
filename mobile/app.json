@@ -69,6 +69,11 @@
               "scheme": "https",
               "host": "anything-all.vercel.app",
               "pathPrefix": "/lists/"
+            },
+            {
+              "scheme": "https",
+              "host": "anything-all.vercel.app",
+              "pathPrefix": "/passport/"
             }
           ],
           "category": [

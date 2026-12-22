@@ -4,7 +4,10 @@ import { feedVisibility } from "@/app/api/utils/feedVisibility";
  * DELETE /api/feed/:postId  — delete the current user's own feed post
  */
 import sql from "@/app/api/utils/sql";
-import { getSessionUserId } from "@/app/api/utils/getUserId";
+import {
+  getSessionUserId,
+  getSessionUserIdOrNull,
+} from "@/app/api/utils/getUserId";
 import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 function mapFeedPost(p) {
@@ -45,7 +48,7 @@ function mapFeedPost(p) {
 }
 
 export async function GET(request, { params }) {
-  const userId = await getSessionUserId(request);
+  const userId = (await getSessionUserIdOrNull(request)) ?? 0;
   const postId = parseInt(params.postId, 10);
 
   if (!postId)

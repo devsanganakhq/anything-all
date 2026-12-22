@@ -133,20 +133,51 @@ export async function POST(request, { params }) {
         courseId || null,
       ],
     );
+    const communityPostId = result[0].id;
 
     // Update post count
     await sql(`UPDATE communities SET post_count=post_count+1 WHERE id=$1`, [
       communityId,
     ]);
 
+    // Mirror into feed_posts so community posts appear in the All & Communities feeds
+    // (visibility is enforced dynamically by feedVisibility based on author privacy & membership).
+    const feedCaption = body?.trim() || (title ? String(title).trim() : "");
+    const feedRes = await sql(
+      `INSERT INTO feed_posts (author_id, post_type, community_id, course_id, caption, metadata, is_private)
+       VALUES ($1, 'community_discussion', $2, $3, $4, $5::jsonb, false)
+       RETURNING id`,
+      [
+        userId,
+        communityId,
+        courseId || null,
+        feedCaption,
+        JSON.stringify({
+          community_post_id: communityPostId,
+          title: title ? String(title).trim() : null,
+          post_type: postType,
+        }),
+      ],
+    );
+    const feedPostId = feedRes[0]?.id;
+    if (feedPostId && Array.isArray(photoUrls) && photoUrls.length > 0) {
+      for (let i = 0; i < photoUrls.length; i++) {
+        await sql(
+          `INSERT INTO feed_post_media (post_id, media_url, media_type, display_order)
+           VALUES ($1, $2, 'photo', $3)`,
+          [feedPostId, photoUrls[i], i],
+        );
+      }
+    }
+
     await notifyCommunity({
       communityId,
       fromUserId: userId,
       message: "New community post",
-      eventKey: `community-post:${result[0].id}`,
+      eventKey: `community-post:${communityPostId}`,
       type: "community_post",
     });
-    return Response.json({ success: true, postId: result[0].id });
+    return Response.json({ success: true, postId: communityPostId, feedPostId });
   } catch (error) {
     console.error("Posts POST error:", error);
     return Response.json({ error: error.message }, { status: 500 });
@@ -197,6 +228,11 @@ export async function DELETE(request, { params }) {
         `UPDATE community_posts SET is_deleted=true, title=NULL, body='', photo_urls='{}', updated_at=NOW()
          WHERE id=$1 AND community_id=$2`,
         [postId, communityId],
+      ),
+      sql(
+        `UPDATE feed_posts SET deleted_at=NOW()
+         WHERE community_id=$1 AND metadata->>'community_post_id'=$2 AND deleted_at IS NULL`,
+        [communityId, String(postId)],
       ),
       sql(`UPDATE community_post_comments SET image_urls='[]'::jsonb WHERE post_id=$1`, [postId]),
       sql(`DELETE FROM notifications WHERE community_post_id=$1`, [postId]),

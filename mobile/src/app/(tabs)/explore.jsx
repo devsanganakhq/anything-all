@@ -65,6 +65,7 @@ import {
   MapPin,
   Crosshair,
   Star,
+  ChevronLeft,
   ChevronRight,
   List,
   Map as MapIcon,
@@ -1238,6 +1239,32 @@ export default function ExploreScreen() {
               ...Shadow.float,
             }}
           >
+            {mapOwner ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Back to ${mapOwner.name}'s passport`}
+                onPress={() => {
+                  const ownerId = mapOwner.id;
+                  setMapOwner(null);
+                  setActiveRegionKey(null);
+                  closePreview();
+                  router.push(`/social/${ownerId}`);
+                }}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 17,
+                  backgroundColor: "rgba(245, 241, 235, 0.14)",
+                  borderWidth: 1,
+                  borderColor: "rgba(245, 241, 235, 0.22)",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginRight: 10,
+                }}
+              >
+                <ChevronLeft color={Colors.ivory} size={19} strokeWidth={2} />
+              </TouchableOpacity>
+            ) : null}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 numberOfLines={2}

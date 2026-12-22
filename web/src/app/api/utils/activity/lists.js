@@ -28,14 +28,11 @@ export function listService(sql) {
    (SELECT COUNT(*)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS total,
    (SELECT COUNT(*)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id JOIN played_courses pc ON pc.course_id=lc.course_id AND pc.user_id=$1 WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS played,
    -- Same rule as the list's own page, so both show the same score (S30).
+   -- Reviews are always visible regardless of account privacy (blocked/suspended excluded).
    (SELECT AVG(r.rating) FROM list_reviews r JOIN users ru ON ru.id=r.user_id WHERE r.list_id=l.id AND r.hidden_at IS NULL AND NOT COALESCE(ru.is_suspended,false)
-     AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=$1 AND friend_id=r.user_id) OR (friend_id=$1 AND user_id=r.user_id)))
-     AND (r.user_id=$1 OR COALESCE((ru.privacy_settings->>'profile_visible')::boolean,true)
-       OR EXISTS(SELECT 1 FROM friendships WHERE status='accepted' AND ((user_id=$1 AND friend_id=r.user_id) OR (friend_id=$1 AND user_id=r.user_id))))) AS rating,
+     AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=$1 AND friend_id=r.user_id) OR (friend_id=$1 AND user_id=r.user_id)))) AS rating,
    (SELECT COUNT(*)::int FROM list_reviews r JOIN users ru ON ru.id=r.user_id WHERE r.list_id=l.id AND r.hidden_at IS NULL AND NOT COALESCE(ru.is_suspended,false)
-     AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=$1 AND friend_id=r.user_id) OR (friend_id=$1 AND user_id=r.user_id)))
-     AND (r.user_id=$1 OR COALESCE((ru.privacy_settings->>'profile_visible')::boolean,true)
-       OR EXISTS(SELECT 1 FROM friendships WHERE status='accepted' AND ((user_id=$1 AND friend_id=r.user_id) OR (friend_id=$1 AND user_id=r.user_id))))) AS review_count,
+     AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=$1 AND friend_id=r.user_id) OR (friend_id=$1 AND user_id=r.user_id)))) AS review_count,
    (SELECT COUNT(DISTINCT pc.user_id)::int FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id JOIN played_courses pc ON pc.course_id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false)) AS started,
    (SELECT COUNT(*)::int FROM (SELECT pc.user_id FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id JOIN played_courses pc ON pc.course_id=lc.course_id
      WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false) GROUP BY pc.user_id
@@ -64,17 +61,13 @@ export function listService(sql) {
       `SELECT r.*,COALESCE(NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),''),'Golfer') AS name,
    u.profile_photo_url AS avatar FROM list_reviews r JOIN users u ON u.id=r.user_id WHERE r.list_id=$1 AND r.hidden_at IS NULL AND NOT COALESCE(u.is_suspended,false)
    AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=$2 AND friend_id=r.user_id) OR (friend_id=$2 AND user_id=r.user_id)))
-   AND (r.user_id=$2 OR COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-     OR EXISTS(SELECT 1 FROM friendships WHERE status='accepted' AND ((user_id=$2 AND friend_id=r.user_id) OR (friend_id=$2 AND user_id=r.user_id))))
    ORDER BY r.created_at DESC,r.id DESC LIMIT 100`,
       [id, userId],
     );
     const [aggregate] = await sql(
       `SELECT AVG(r.rating) AS rating,COUNT(*)::int AS count FROM list_reviews r JOIN users u ON u.id=r.user_id
        WHERE r.list_id=$1 AND r.hidden_at IS NULL AND NOT COALESCE(u.is_suspended,false)
-       AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=$2 AND friend_id=r.user_id) OR (friend_id=$2 AND user_id=r.user_id)))
-       AND (r.user_id=$2 OR COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-         OR EXISTS(SELECT 1 FROM friendships WHERE status='accepted' AND ((user_id=$2 AND friend_id=r.user_id) OR (friend_id=$2 AND user_id=r.user_id))))`,
+       AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=$2 AND friend_id=r.user_id) OR (friend_id=$2 AND user_id=r.user_id)))`,
       [id, userId],
     );
     const eligible = courses.filter((c) => c.counts_for_completion),

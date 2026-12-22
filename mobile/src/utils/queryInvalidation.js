@@ -35,7 +35,7 @@ const DEPENDENTS = {
     "community-posts", "community-chat", "notifications", "user-memberships",
     "passport-stats",
   ],
-  memberships: ["user-memberships", "user-profile", "social", "feed"],
+  memberships: ["user-memberships", "user-profile", "passport-stats", "social", "feed"],
   community: [
     "communities", "community-detail", "community-members", "community-posts",
     "community-chat", "community-comments", "community-join-requests",

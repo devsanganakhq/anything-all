@@ -285,44 +285,91 @@ export function createPeopleRoutes({ sql, mailer = null }) {
         )
       ).map((r) => r.course_id);
 
-      // Clean up dependent user rows in safe FK order WITHOUT touching admin_audit_log!
+      // Helper using a savepoint so optional/drifted tables or columns never
+      // abort permanent deletion on either preview or production schemas.
+      let spIdx = 0;
+      const safeExec = async (stmt, params) => {
+        const sp = `del_user_sp_${++spIdx}`;
+        await tx(`SAVEPOINT ${sp}`);
+        try {
+          await tx(stmt, params);
+          await tx(`RELEASE SAVEPOINT ${sp}`);
+        } catch (err) {
+          // 42P01 = undefined_table, 42703 = undefined_column
+          if (err?.code === "42P01" || err?.code === "42703") {
+            await tx(`ROLLBACK TO SAVEPOINT ${sp}`);
+            await tx(`RELEASE SAVEPOINT ${sp}`);
+          } else {
+            throw err;
+          }
+        }
+      };
+
+      // Clean up dependent user rows in safe FK order WITHOUT touching courses,
+      // clubs, or admin_audit_log!
       const cleanups = [
+        // 1. Notifications & push delivery (including cross-user refs to user's content/communities)
+        `DELETE FROM push_outbox WHERE user_id = $1`,
+        `DELETE FROM device_push_tokens WHERE user_id = $1`,
         `DELETE FROM notifications WHERE user_id = $1 OR from_user_id = $1`,
-        `DELETE FROM feed_post_reports WHERE reporter_id = $1`,
-        `DELETE FROM feed_hidden_posts WHERE user_id = $1`,
-        `DELETE FROM feed_reactions WHERE user_id = $1`,
-        `DELETE FROM feed_comments WHERE user_id = $1`,
-        `DELETE FROM feed_posts WHERE author_id = $1`,
-        `DELETE FROM course_review_reports WHERE reporter_id = $1`,
+        `DELETE FROM notifications WHERE activity_id IN (SELECT id FROM activity_feed WHERE user_id = $1)`,
+        `DELETE FROM notifications WHERE feed_post_id IN (SELECT id FROM feed_posts WHERE author_id = $1)`,
+        `DELETE FROM notifications WHERE community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+        `DELETE FROM notifications WHERE community_post_id IN (SELECT id FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+
+        // 2. Comments reports (if present) & Feed content
+        `DELETE FROM comment_reports WHERE reporter_id = $1`,
+        `DELETE FROM feed_post_reports WHERE reporter_id = $1 OR post_id IN (SELECT id FROM feed_posts WHERE author_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `DELETE FROM feed_hidden_posts WHERE user_id = $1 OR post_id IN (SELECT id FROM feed_posts WHERE author_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `DELETE FROM feed_reactions WHERE user_id = $1 OR post_id IN (SELECT id FROM feed_posts WHERE author_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `UPDATE feed_comments SET parent_comment_id = NULL WHERE parent_comment_id IN (SELECT id FROM feed_comments WHERE user_id = $1)`,
+        `DELETE FROM feed_comments WHERE user_id = $1 OR post_id IN (SELECT id FROM feed_posts WHERE author_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `DELETE FROM feed_posts WHERE author_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+
+        // 3. Round tags, rounds, reviews, lists, favourites
+        `DELETE FROM course_round_tags WHERE tagged_user_id = $1 OR tagged_by_user_id = $1 OR round_id IN (SELECT id FROM course_rounds WHERE user_id = $1)`,
+        `DELETE FROM course_review_reports WHERE reporter_id = $1 OR review_id IN (SELECT id FROM course_reviews WHERE user_id = $1)`,
+        `DELETE FROM course_rounds WHERE user_id = $1`,
         `DELETE FROM course_reviews WHERE user_id = $1`,
-        `DELETE FROM course_photo_reports WHERE reported_by_user_id = $1`,
-        `DELETE FROM course_photo_likes WHERE user_id = $1`,
-        // The `approved_by` / `rejected_by` columns don't exist on
-        // `course_photos` in this schema; the admin who moderated a photo
-        // lives in `moderated_by_admin_id` and references `admin_accounts`,
-        // not the users table, so there is nothing to clear here. Leaving
-        // the old UPDATEs in used to abort the whole delete transaction
-        // with "column does not exist".
+        `DELETE FROM list_reviews WHERE user_id = $1`,
+        `DELETE FROM list_completion_awards WHERE user_id = $1`,
+        `DELETE FROM passport_favourites WHERE user_id = $1`,
+        `UPDATE curated_lists SET created_by = NULL WHERE created_by = $1`,
+
+        // 4. Photos
+        `DELETE FROM course_photo_reports WHERE reported_by_user_id = $1 OR photo_id IN (SELECT id FROM course_photos WHERE user_id = $1)`,
+        `DELETE FROM course_photo_likes WHERE user_id = $1 OR photo_id IN (SELECT id FROM course_photos WHERE user_id = $1)`,
         `DELETE FROM course_photos WHERE user_id = $1`,
-        `DELETE FROM community_reports WHERE reporter_id = $1 OR reported_user_id = $1`,
-        `DELETE FROM community_chat_messages WHERE user_id = $1`,
-        `UPDATE community_chat_messages SET deleted_by = NULL WHERE deleted_by = $1`,
-        `DELETE FROM community_reactions WHERE user_id = $1`,
-        `DELETE FROM community_post_comments WHERE user_id = $1`,
-        `DELETE FROM community_posts WHERE user_id = $1`,
-        `DELETE FROM community_invites WHERE inviter_id = $1 OR invitee_id = $1`,
-        `DELETE FROM community_join_requests WHERE user_id = $1 OR reviewed_by = $1`,
-        `DELETE FROM community_members WHERE user_id = $1`,
-        `DELETE FROM activity_likes WHERE user_id = $1`,
-        `DELETE FROM activity_comments WHERE user_id = $1`,
-        `DELETE FROM activity_feed WHERE user_id = $1`,
         `DELETE FROM member_photos WHERE user_id = $1`,
+
+        // 5. Communities (including content in communities owned by this user)
+        `DELETE FROM community_reports WHERE reporter_id = $1 OR reported_user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1) OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1)`,
+        `DELETE FROM community_chat_messages WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+        `UPDATE community_chat_messages SET deleted_by = NULL WHERE deleted_by = $1`,
+        `DELETE FROM community_reactions WHERE user_id = $1 OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `DELETE FROM community_post_comments WHERE user_id = $1 OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `DELETE FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+        `DELETE FROM community_invites WHERE inviter_id = $1 OR invitee_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+        `DELETE FROM community_join_requests WHERE user_id = $1 OR reviewed_by = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+        `DELETE FROM community_members WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+
+        // 6. Activity feed
+        `DELETE FROM activity_likes WHERE user_id = $1 OR activity_id IN (SELECT id FROM activity_feed WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `DELETE FROM activity_comments WHERE user_id = $1 OR activity_id IN (SELECT id FROM activity_feed WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
+        `DELETE FROM activity_feed WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
+
+        // 7. Communities owned by user (now completely unreferenced)
+        `DELETE FROM communities WHERE created_by = $1`,
+
+        // 8. Memberships, achievements, social graph, played/wishlist
         `DELETE FROM user_club_memberships WHERE user_id = $1`,
         `DELETE FROM user_achievements WHERE user_id = $1`,
         `DELETE FROM friendships WHERE user_id = $1 OR friend_id = $1`,
-        `DELETE FROM follows WHERE follower_id = $1`,
+        `DELETE FROM follows WHERE follower_id = $1 OR (followee_type = 'user' AND followee_id = $1)`,
         `DELETE FROM wishlist WHERE user_id = $1`,
         `DELETE FROM played_courses WHERE user_id = $1`,
+
+        // 9. Optional/admin references
         `DELETE FROM moderation_notes WHERE target_user_id = $1 OR admin_user_id = $1`,
         `UPDATE users SET suspended_by = NULL WHERE suspended_by = $1`,
         `UPDATE user_reports SET reporter_user_id = NULL WHERE reporter_user_id = $1`,
@@ -330,18 +377,15 @@ export function createPeopleRoutes({ sql, mailer = null }) {
       ];
 
       for (const stmt of cleanups) {
-        await tx(stmt, [id]);
+        await safeExec(stmt, [id]);
       }
 
-      // Delete communities created by user only if any remain
-      await tx(`DELETE FROM communities WHERE created_by = $1`, [id]);
-
       // Remove auth tables by email
-      await tx(`DELETE FROM auth_verification_token WHERE LOWER(identifier) = LOWER($1)`, [
+      await safeExec(`DELETE FROM auth_verification_token WHERE LOWER(identifier) = LOWER($1)`, [
         target.email,
       ]);
-      await tx(`DELETE FROM password_reset_tokens WHERE LOWER(email) = LOWER($1)`, [target.email]);
-      await tx(`DELETE FROM auth_users WHERE LOWER(email) = LOWER($1)`, [target.email]);
+      await safeExec(`DELETE FROM password_reset_tokens WHERE LOWER(email) = LOWER($1)`, [target.email]);
+      await safeExec(`DELETE FROM auth_users WHERE LOWER(email) = LOWER($1)`, [target.email]);
 
       // Delete primary user record
       await tx(`DELETE FROM users WHERE id = $1`, [id]);

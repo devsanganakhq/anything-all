@@ -1,5 +1,6 @@
+const PRODUCTION_SHARE_ORIGIN = "https://anything-all.vercel.app";
 const configured =
-  process.env.EXPO_PUBLIC_BASE_URL || "https://anything-all.vercel.app";
+  process.env.EXPO_PUBLIC_SHARE_BASE_URL || PRODUCTION_SHARE_ORIGIN;
 
 // Each kind has a web fallback page (web/src/app/<kind>/[id]) and an in-app
 // route of the same path, claimed by app.config.js for App/Universal Links.

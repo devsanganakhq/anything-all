@@ -270,6 +270,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   community_id INTEGER REFERENCES communities(id),
   feed_post_id INTEGER,
   community_post_id INTEGER,
+  course_id INTEGER,
   message TEXT,
   cta_label TEXT,
   read_at TIMESTAMPTZ,
