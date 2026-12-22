@@ -113,8 +113,9 @@ export default function ExploreCourseListScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const mapRef = useRef(null);
-  const { kind, id, title, country } = useLocalSearchParams();
-  const heading = title || country || "Courses";
+  const { kind, id, title, country, filterKey, filterValue } =
+    useLocalSearchParams();
+  const heading = title || country || filterValue || "Courses";
   const [viewMode, setViewMode] = useState("list");
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState("");
@@ -147,11 +148,18 @@ export default function ExploreCourseListScreen() {
   });
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["explore-list", kind, id, country, query],
+    queryKey: ["explore-list", kind, id, country, filterKey, filterValue, query],
     queryFn: async ({ signal }) => {
       if (kind === "country") {
         const result = await fetchCoursePages(
           `/api/courses/list?country=${encodeURIComponent(country || "")}&q=${encodeURIComponent(query)}&limit=200&sort=name&paginated=true`,
+          signal,
+        );
+        return sortCoursesByName(result.courses);
+      }
+      if (kind === "browse" && filterKey && filterValue) {
+        const result = await fetchCoursePages(
+          `/api/courses/list?${encodeURIComponent(String(filterKey))}=${encodeURIComponent(String(filterValue))}&q=${encodeURIComponent(query)}&limit=200&sort=name&paginated=true`,
           signal,
         );
         return sortCoursesByName(result.courses);

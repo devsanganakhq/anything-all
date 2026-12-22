@@ -14,6 +14,7 @@ import {
   LogOut,
   ShieldCheck,
   Image as ImageIcon,
+  LayoutGrid,
 } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 
@@ -70,6 +71,7 @@ export function Shell({ admin, onLogout, children, countsVersion = 0 }) {
         { to: "/courses", label: "Courses & Clubs", icon: Flag },
         { to: "/bulk-upload", label: "Bulk Upload", icon: Upload },
         { to: "/lists", label: "Lists & Rankings", icon: ListOrdered },
+        { to: "/explore-grids", label: "Explore Grids", icon: LayoutGrid },
         { to: "/communities", label: "Communities", icon: MessagesSquare },
         ...(isOwner ? [{ to: "/branding", label: "Branding", icon: ImageIcon }] : []),
       ],

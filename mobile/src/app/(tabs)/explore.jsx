@@ -301,7 +301,12 @@ function StatusBadge({ played, wishlisted }) {
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function ExploreScreen() {
-  useRefreshKeysOnFocus(["courses-map", "ranking-collections", "courses"]);
+  useRefreshKeysOnFocus([
+    "courses-map",
+    "ranking-collections",
+    "courses",
+    "explore-browse-grids",
+  ]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -481,6 +486,20 @@ export default function ExploreScreen() {
       return res.json();
     },
     enabled: viewMode === "LIST",
+  });
+
+  const {
+    data: browseGridsData,
+    isLoading: browseGridsLoading,
+    isError: browseGridsError,
+  } = useQuery({
+    queryKey: ["explore-browse-grids"],
+    queryFn: async () => {
+      const res = await fetch("/api/explore/browse-grids");
+      if (!res.ok) throw new Error("Failed to load browse grids");
+      return res.json();
+    },
+    staleTime: 30_000,
   });
 
   const discoverLoading = collectionsLoading || coursesLoading;
@@ -1897,35 +1916,88 @@ export default function ExploreScreen() {
           <ChevronRight color={Colors.ivory} size={20} style={{ marginLeft: 10 }} />
         </TouchableOpacity>
 
-        {/* ── GOLF DESTINATIONS ── */}
-        <View style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}>
-          <SectionLabel
-            label="GOLF DESTINATIONS"
-            subtitle="Explore by country"
-          />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-            {discoverLoading
-              ? Array.from({ length: 4 }).map((_, i) => (
-                  <DestinationCardSkeleton key={`dest-skel-${i}`} />
-                ))
-              : destinationList.map((dest) => (
-                  <DestinationCard
-                    key={dest.country}
-                    dest={dest}
+        {/* ── ADMIN-CONTROLLED BROWSE GRIDS (Country, Course Type, Region, Green Fee, Format, Continent) ── */}
+        {browseGridsLoading && !browseGridsData ? (
+          <View style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}>
+            <SectionLabel
+              label="GOLF DESTINATIONS"
+              subtitle="Explore by country"
+            />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              {Array.from({ length: 4 }).map((_, i) => (
+                <DestinationCardSkeleton key={`dest-skel-${i}`} />
+              ))}
+            </View>
+          </View>
+        ) : !browseGridsError && Array.isArray(browseGridsData?.grids) ? (
+          browseGridsData.grids.map((grid) => (
+            <View
+              key={grid.key}
+              style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}
+            >
+              <SectionLabel label={grid.label} subtitle={grid.subtitle} />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                {(grid.items || []).map((item) => (
+                  <BrowseGridCard
+                    key={item.id}
+                    item={item}
                     onPress={() => {
-                      router.push({
-                        pathname: "/explore/list",
-                        params: {
-                          kind: "country",
-                          country: dest.country,
-                          title: dest.country,
-                        },
-                      });
+                      if (item.filterKey === "country") {
+                        router.push({
+                          pathname: "/explore/list",
+                          params: {
+                            kind: "country",
+                            country: item.filterValue,
+                            title: item.title,
+                          },
+                        });
+                      } else {
+                        router.push({
+                          pathname: "/explore/list",
+                          params: {
+                            kind: "browse",
+                            filterKey: item.filterKey,
+                            filterValue: item.filterValue,
+                            title: item.title,
+                          },
+                        });
+                      }
                     }}
                   />
                 ))}
+              </View>
+            </View>
+          ))
+        ) : (
+          <View style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}>
+            <SectionLabel
+              label="GOLF DESTINATIONS"
+              subtitle="Explore by country"
+            />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              {discoverLoading
+                ? Array.from({ length: 4 }).map((_, i) => (
+                    <DestinationCardSkeleton key={`dest-skel-${i}`} />
+                  ))
+                : destinationList.map((dest) => (
+                    <DestinationCard
+                      key={dest.country}
+                      dest={dest}
+                      onPress={() => {
+                        router.push({
+                          pathname: "/explore/list",
+                          params: {
+                            kind: "country",
+                            country: dest.country,
+                            title: dest.country,
+                          },
+                        });
+                      }}
+                    />
+                  ))}
+            </View>
           </View>
-        </View>
+        )}
 
         {/* ── Community note ── */}
         <View
@@ -2374,6 +2446,61 @@ function CourseCard({ item, imgIndex, onPress }) {
             {formatCourseHolesPar(item, { compact: true })}
           </Text>
         </View>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+function BrowseGridCard({ item, onPress }) {
+  const badge =
+    item.icon ||
+    (item.country ? countryFlagEmoji(item.country) : null) ||
+    (item.title || "")
+      .split(" ")
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      style={{
+        width: "47%",
+        minHeight: 90,
+        borderRadius: Radius.lg,
+        overflow: "hidden",
+        backgroundColor: Colors.green,
+        justifyContent: "flex-end",
+        padding: 12,
+      }}
+      activeOpacity={0.8}
+    >
+      <View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text style={{ fontSize: 16 }}>{badge}</Text>
+          <Text
+            numberOfLines={2}
+            style={{
+              flex: 1,
+              fontSize: 14,
+              fontWeight: "700",
+              color: Colors.ivory,
+            }}
+          >
+            {item.title}
+          </Text>
+        </View>
+        <Text
+          style={{
+            fontSize: 10,
+            color: "rgba(245,241,235,0.75)",
+            fontWeight: "600",
+            marginTop: 3,
+          }}
+        >
+          {item.course_count?.toLocaleString()}{" "}
+          {item.course_count === 1 ? "course" : "courses"}
+        </Text>
       </View>
     </TouchableOpacity>
   );

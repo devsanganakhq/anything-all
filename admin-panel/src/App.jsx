@@ -18,6 +18,7 @@ import { CommunitiesPage } from "./pages/CommunitiesPage.jsx";
 import { TeamPage } from "./pages/TeamPage.jsx";
 import { AuditLogPage } from "./pages/AuditLogPage.jsx";
 import { BrandingPage } from "./pages/BrandingPage.jsx";
+import { ExploreGridsPage } from "./pages/ExploreGridsPage.jsx";
 
 export default function App() {
   const [auth, setAuth] = useState({ loading: true, authenticated: false });
@@ -163,6 +164,15 @@ export default function App() {
           element={
             <Protected>
               <CommunitiesPage admin={auth.admin} />
+            </Protected>
+          }
+        />
+
+        <Route
+          path="/explore-grids"
+          element={
+            <Protected>
+              <ExploreGridsPage />
             </Protected>
           }
         />
