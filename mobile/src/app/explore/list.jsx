@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Explore — full course list for a ranking collection, community list, or country.
  * Map mode reuses the Explore map pins + map style.
@@ -33,9 +34,12 @@ import {
 } from "@/components/ExploreMapShared";
 import {
   getClusterZoomRegion,
+  inseparableClusterCourseIds,
   quantizeMapRegion,
   regionsEqual,
 } from "@/utils/mapClustering";
+import { ClusterCoursePicker } from "@/components/ClusterCoursePicker";
+import { MapErrorBoundary } from "@/components/MapErrorBoundary";
 import { useMapClusters } from "@/utils/useMapClusters";
 import {
   MapCoursePreviewCard,
@@ -109,8 +113,9 @@ export default function ExploreCourseListScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const mapRef = useRef(null);
-  const { kind, id, title, country } = useLocalSearchParams();
-  const heading = title || country || "Courses";
+  const { kind, id, title, country, filterKey, filterValue } =
+    useLocalSearchParams();
+  const heading = title || country || filterValue || "Courses";
   const [viewMode, setViewMode] = useState("list");
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState("");
@@ -138,19 +143,23 @@ export default function ExploreCourseListScreen() {
           prev ? { ...prev, user_wishlisted: result.wishlisted } : prev,
         );
       }
-      qc.invalidateQueries({ queryKey: ["courses-map"] });
-      qc.invalidateQueries({ queryKey: ["passport-stats"] });
-      qc.invalidateQueries({ queryKey: ["passport-wishlist"] });
-      qc.invalidateQueries({ queryKey: ["explore-list", kind, id, country] });
+      invalidateAfter("wishlist");
     },
   });
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["explore-list", kind, id, country, query],
+    queryKey: ["explore-list", kind, id, country, filterKey, filterValue, query],
     queryFn: async ({ signal }) => {
       if (kind === "country") {
         const result = await fetchCoursePages(
           `/api/courses/list?country=${encodeURIComponent(country || "")}&q=${encodeURIComponent(query)}&limit=200&sort=name&paginated=true`,
+          signal,
+        );
+        return sortCoursesByName(result.courses);
+      }
+      if (kind === "browse" && filterKey && filterValue) {
+        const result = await fetchCoursePages(
+          `/api/courses/list?${encodeURIComponent(String(filterKey))}=${encodeURIComponent(String(filterValue))}&q=${encodeURIComponent(query)}&limit=200&sort=name&paginated=true`,
           signal,
         );
         return sortCoursesByName(result.courses);
@@ -231,15 +240,24 @@ export default function ExploreCourseListScreen() {
     });
   }, []);
 
+  const [pickerCourses, setPickerCourses] = useState(null);
   const handleClusterPress = useCallback(
     (feature) => {
       lastMarkerPressAt.current = Date.now();
       setSelected(null);
+      // Several courses at one place never split by zooming: choose one (#29).
+      const ids = inseparableClusterCourseIds(clusterIndex, feature);
+      if (ids) {
+        setPickerCourses(
+          ids.map((id) => courseById.get(id) ?? courseById.get(String(id))).filter(Boolean),
+        );
+        return;
+      }
       const region = getClusterZoomRegion(clusterIndex, feature);
       mapRef.current?.animateToRegion(region, 400);
       setMapViewport(quantizeMapRegion(region));
     },
-    [clusterIndex],
+    [clusterIndex, courseById],
   );
 
   const handleCourseMarkerPress = useCallback(
@@ -408,6 +426,7 @@ export default function ExploreCourseListScreen() {
         </TouchableOpacity>
       ) : viewMode === "map" ? (
         <View style={{ flex: 1 }}>
+          <MapErrorBoundary>
           <MapView
             ref={mapRef}
             provider={MAP_PROVIDER}
@@ -446,6 +465,15 @@ export default function ExploreCourseListScreen() {
               );
             })}
           </MapView>
+          </MapErrorBoundary>
+          <ClusterCoursePicker
+            courses={pickerCourses}
+            onClose={() => setPickerCourses(null)}
+            onSelect={(course) => {
+              setPickerCourses(null);
+              handleCourseMarkerPress(course);
+            }}
+          />
 
           {/* Legend — same colours as Explore map */}
           <View

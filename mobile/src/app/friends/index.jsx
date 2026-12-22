@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Friends screen
  * Tabs: My Friends · Requests (inbound + outbound) · Following
@@ -14,6 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  ChevronLeft,
   UserPlus,
   Users,
   CheckCircle,
@@ -37,10 +39,11 @@ import { useOpenUserProfile } from "@/utils/openUserProfile";
 const TABS = [
   { key: "friends", label: "FRIENDS" },
   { key: "requests", label: "REQUESTS" },
-  { key: "following", label: "FOLLOWING" },
+  { key: "following", label: "FOLLOWS" }, // followers + following (#28)
 ];
 
 export default function FriendsScreen() {
+  useRefreshKeysOnFocus(["friends", "social"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -130,8 +133,7 @@ export default function FriendsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["friends"] });
-      qc.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -144,21 +146,22 @@ export default function FriendsScreen() {
       });
       if (!r.ok) throw new Error("Failed");
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["friends"] }),
+    onSuccess: () => invalidateAfter("friendship"),
   });
 
   const followMutation = useMutation({
-    mutationFn: async (followeeId) => {
+    // Send the state we want, so a double tap cannot undo itself.
+    mutationFn: async ({ followeeId, following }) => {
       const r = await fetch("/api/social/follow", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ followeeId, followeeType: "user" }),
+        body: JSON.stringify({ followeeId, followeeType: "user", following }),
       });
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["social", "connections"] }),
+      invalidateAfter("follow"),
   });
 
   const cancelRequestMutation = useMutation({
@@ -169,7 +172,7 @@ export default function FriendsScreen() {
         body: JSON.stringify({ friendId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["friends", "pending"] }),
+    onSuccess: () => invalidateAfter("friendship"),
   });
 
   // ── Actions ──────────────────────────────────────────────────────────────────
@@ -210,7 +213,11 @@ export default function FriendsScreen() {
         {
           text: u.is_following ? "Unfollow" : "Follow",
           style: u.is_following ? "destructive" : "default",
-          onPress: () => followMutation.mutate(u.id),
+          onPress: () =>
+            followMutation.mutate({
+              followeeId: u.id,
+              following: !u.is_following,
+            }),
         },
         { text: "Cancel", style: "cancel" },
       ]);
@@ -496,16 +503,37 @@ export default function FriendsScreen() {
             marginBottom: 14,
           }}
         >
-          <Text
-            style={{
-              fontSize: 24,
-              fontWeight: "300",
-              fontStyle: "italic",
-              color: Colors.textPrimary,
-            }}
-          >
-            Connections
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 1 }}>
+            <TouchableOpacity
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/(tabs)/passport")
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: Colors.greenLight,
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <ChevronLeft color={Colors.green} size={20} strokeWidth={1.8} />
+            </TouchableOpacity>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 24,
+                fontWeight: "300",
+                fontStyle: "italic",
+                color: Colors.textPrimary,
+                flexShrink: 1,
+              }}
+            >
+              Connections
+            </Text>
+          </View>
           <TouchableOpacity
             onPress={() => router.push("/friends/discover")}
             style={{

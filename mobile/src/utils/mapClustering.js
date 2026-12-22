@@ -122,6 +122,14 @@ export function regionToZoom(
   return Math.max(0, Math.min(20, zoom));
 }
 
+// A hard cap on the number of markers (clusters + leaves) we hand to the
+// native map at once. Both react-native-maps on iOS and the Google Maps SDK
+// on Android start dropping frames — and, past ~800 annotations, outright
+// crashing the view — when an ultra-dense viewport returns every leaf. Because
+// supercluster already aggregates dense areas, this ceiling only ever trims
+// pathologically zoomed-in regions.
+export const MAX_RENDERED_MARKERS = 400;
+
 export function getMapClusters(index, region) {
   if (!index) return [];
   try {
@@ -129,8 +137,17 @@ export function getMapClusters(index, region) {
     const zoom = regionToZoom(region);
     if (!Number.isFinite(zoom)) return [];
     // Supercluster already reduces dense areas to aggregate markers. Slicing
-    // the remaining leaves here made valid courses disappear at wide zooms.
-    return index.getClusters(bbox, zoom);
+    // the remaining leaves here made valid courses disappear at wide zooms,
+    // so we only trim when the result exceeds the native-map safety ceiling
+    // (ultra-dense zoom-ins) — otherwise we return everything.
+    const features = index.getClusters(bbox, zoom);
+    if (features.length <= MAX_RENDERED_MARKERS) return features;
+    // Prefer clusters (which represent multiple courses) over bare leaves so
+    // information loss on trim is minimal.
+    const clusters = features.filter((f) => f?.properties?.cluster);
+    const leaves = features.filter((f) => !f?.properties?.cluster);
+    const remaining = Math.max(0, MAX_RENDERED_MARKERS - clusters.length);
+    return clusters.concat(leaves.slice(0, remaining));
   } catch {
     return [];
   }
@@ -177,5 +194,36 @@ export function getClusterZoomRegion(index, clusterFeature) {
       latitudeDelta: 2,
       longitudeDelta: 2,
     });
+  }
+}
+
+// Courses this close together (≈150 m) are one place on screen at any zoom:
+// multi-course clubs share their coordinates (817 such groups in the data).
+const SAME_PLACE_DEGREES = 0.0015;
+
+/**
+ * A cluster that zooming can never split (#29) — e.g. a club's several
+ * courses at identical coordinates. Tapping it used to zoom to the maximum
+ * and stop there, so the gold/green pin never opened a course. Returns the
+ * course ids to choose from, or null when zooming in will separate them.
+ */
+export function inseparableClusterCourseIds(index, clusterFeature) {
+  const clusterId = clusterFeature?.properties?.cluster_id;
+  if (!index || clusterId == null) return null;
+  try {
+    const leaves = index.getLeaves(clusterId, 50);
+    if (!leaves.length) return null;
+    const [lng0, lat0] = leaves[0].geometry.coordinates;
+    const samePlace = leaves.every(
+      (leaf) =>
+        Math.abs(leaf.geometry.coordinates[0] - lng0) < SAME_PLACE_DEGREES &&
+        Math.abs(leaf.geometry.coordinates[1] - lat0) < SAME_PLACE_DEGREES,
+    );
+    const expansionZoom = index.getClusterExpansionZoom(clusterId);
+    if (samePlace || expansionZoom > CLUSTER_OPTIONS.maxZoom)
+      return leaves.map((leaf) => leaf.properties.courseId);
+    return null;
+  } catch {
+    return null;
   }
 }

@@ -38,13 +38,17 @@ export async function GET(request) {
   try {
     const userRows = await sql(
       `SELECT
-          id, email,
-          first_name, last_name,
-          TRIM(COALESCE(first_name,'') || ' ' || COALESCE(last_name,'')) AS name,
-          profile_photo_url, location, bio,
-          home_club_id, home_club_name, member_since,
-          handicap, privacy_settings, notification_settings, created_at
-        FROM users WHERE id = $1`,
+          u.id, u.email,
+          u.first_name, u.last_name,
+          TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) AS name,
+          u.profile_photo_url, u.location, u.bio,
+          u.home_club_id, u.home_hl_club_id, u.home_club_name, u.member_since,
+          u.handicap, u.privacy_settings, u.notification_settings, u.created_at,
+          au."emailVerified" AS email_verified_at,
+          (au.id IS NULL OR au."emailVerified" IS NOT NULL) AS email_verified
+        FROM users u
+        LEFT JOIN auth_users au ON LOWER(TRIM(au.email)) = LOWER(TRIM(u.email))
+        WHERE u.id = $1`,
       [userId],
     );
 
@@ -66,7 +70,7 @@ export async function GET(request) {
 
     const memberships = await sql(
       `SELECT
-          ucm.id, ucm.club_id, ucm.club_name, ucm.membership_type,
+          ucm.id, ucm.club_id, ucm.hl_club_id, ucm.club_name, ucm.membership_type,
           ucm.display_order, ucm.visibility, ucm.verified_status, ucm.joined_year,
           c.id AS course_id, c.city AS club_city, c.country AS club_country
         FROM user_club_memberships ucm
@@ -141,6 +145,7 @@ export async function POST(request) {
     location,
     bio,
     homeClubId,
+    homeHlClubId,
     homeClubName,
     memberSince,
     handicap,
@@ -228,14 +233,47 @@ export async function POST(request) {
     setClauses.push(`handicap = ${push(handicapValue)}`);
   }
 
-  // Club / membership fields (written by other screens but accepted here too)
-  if ("homeClubId" in body) {
-    setClauses.push(`home_club_id = ${push(homeClubId ?? null)}`);
+  // Club / membership fields (keyed by hl_club_id — Addition E)
+  let resolvedHomeHlClubId =
+    typeof homeHlClubId === "string" ? homeHlClubId.trim() || null : undefined;
+  let resolvedHomeClubId = "homeClubId" in body ? (homeClubId ?? null) : undefined;
+  let resolvedHomeClubName =
+    "homeClubName" in body
+      ? typeof homeClubName === "string"
+        ? homeClubName.trim() || null
+        : null
+      : undefined;
+
+  if (resolvedHomeHlClubId) {
+    const [match] = await sql(
+      `SELECT id, hl_club_id, COALESCE(NULLIF(TRIM(club_name), ''), TRIM(name)) AS club_name
+         FROM courses WHERE LOWER(TRIM(hl_club_id)) = LOWER($1) ORDER BY id ASC LIMIT 1`,
+      [resolvedHomeHlClubId],
+    );
+    if (match) {
+      resolvedHomeHlClubId = match.hl_club_id;
+      if (resolvedHomeClubId == null) resolvedHomeClubId = match.id;
+      if (!resolvedHomeClubName && match.club_name) resolvedHomeClubName = match.club_name;
+    }
+  } else if (resolvedHomeClubId) {
+    const [match] = await sql(
+      `SELECT NULLIF(TRIM(COALESCE(hl_club_id, '')), '') AS hl_club_id,
+              COALESCE(NULLIF(TRIM(club_name), ''), TRIM(name)) AS club_name
+         FROM courses WHERE id = $1 LIMIT 1`,
+      [resolvedHomeClubId],
+    );
+    if (match?.hl_club_id) resolvedHomeHlClubId = match.hl_club_id;
+    if (match?.club_name && !resolvedHomeClubName) resolvedHomeClubName = match.club_name;
   }
-  if ("homeClubName" in body) {
-    const v =
-      typeof homeClubName === "string" ? homeClubName.trim() || null : null;
-    setClauses.push(`home_club_name = ${push(v)}`);
+
+  if (resolvedHomeClubId !== undefined) {
+    setClauses.push(`home_club_id = ${push(resolvedHomeClubId)}`);
+  }
+  if ("homeHlClubId" in body || resolvedHomeHlClubId !== undefined) {
+    setClauses.push(`home_hl_club_id = ${push(resolvedHomeHlClubId ?? null)}`);
+  }
+  if (resolvedHomeClubName !== undefined) {
+    setClauses.push(`home_club_name = ${push(resolvedHomeClubName)}`);
   }
   if ("memberSince" in body) {
     setClauses.push(`member_since = ${push(memberSince ?? null)}`);
@@ -274,7 +312,7 @@ export async function POST(request) {
         RETURNING
           id, email, first_name, last_name,
           profile_photo_url, location, bio,
-          home_club_id, home_club_name, member_since,
+          home_club_id, home_hl_club_id, home_club_name, member_since,
           handicap, privacy_settings, notification_settings, created_at`,
       params,
     );

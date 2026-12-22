@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { safeNotificationPath } from "@/utils/usePushNotifications";
 /**
  * Notifications screen
@@ -94,6 +95,26 @@ const TYPE_CONFIG = {
     label: "Comment",
   },
   message: { icon: MessageCircle, color: Colors.green, label: "Message" },
+  report_missing_course_resolved: {
+    icon: CheckCircle,
+    color: Colors.green,
+    label: "Course Added",
+  },
+  report_missing_club_resolved: {
+    icon: CheckCircle,
+    color: Colors.green,
+    label: "Club Added",
+  },
+  report_app_issue_resolved: {
+    icon: CheckCircle,
+    color: Colors.green,
+    label: "Issue Resolved",
+  },
+  round_tag: {
+    icon: Users,
+    color: Colors.green,
+    label: "Round Tag",
+  },
 };
 
 function notificationMessage(n) {
@@ -128,6 +149,7 @@ function notificationMessage(n) {
 }
 
 export default function NotificationsScreen() {
+  useRefreshKeysOnFocus(["notifications"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const openUserProfile = useOpenUserProfile();
@@ -151,7 +173,7 @@ export default function NotificationsScreen() {
         body: JSON.stringify({ notificationId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+    onSuccess: () => invalidateAfter("notifications"),
   });
 
   const respondMutation = useMutation({
@@ -173,8 +195,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["friends"] });
+      invalidateAfter("friendship");
     },
   });
 
@@ -196,8 +217,7 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
     },
   });
 
@@ -219,11 +239,32 @@ export default function NotificationsScreen() {
       return r.json();
     },
     onSuccess: (_data, variables) => {
-      qc.invalidateQueries({ queryKey: ["notifications"] });
-      qc.invalidateQueries({ queryKey: ["communities"] });
+      invalidateAfter("community");
       if (variables.action === "accept" && variables.communityId) {
         router.push(`/communities/${variables.communityId}`);
       }
+    },
+  });
+
+  const respondRoundTagMutation = useMutation({
+    mutationFn: async ({ roundId, action, notificationId }) => {
+      const r = await fetch(`/api/activity/rounds/${roundId}/tags`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!r.ok) throw new Error("Failed");
+      if (notificationId) {
+        await fetch("/api/user/notifications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notificationId }),
+        });
+      }
+      return r.json();
+    },
+    onSuccess: () => {
+      invalidateAfter("activity", "notifications", "feed");
     },
   });
 
@@ -248,12 +289,12 @@ export default function NotificationsScreen() {
             n.notification_type === "feed_comment" ? "?openComments=1" : "";
           router.push(`/feed/${n.feed_post_id}${openComments}`);
         } else {
-          router.push("/(tabs)");
+          router.push("/(tabs)/home");
         }
       } else if (
         ["activity_like", "activity_comment"].includes(n.notification_type)
       ) {
-        router.push("/(tabs)");
+        router.push("/(tabs)/home");
       } else if (
         [
           "community_message",
@@ -373,7 +414,12 @@ export default function NotificationsScreen() {
               }}
             >
               <Text style={{ fontWeight: "700" }}>
-                {n.from_user_name || "Heathland Links"}
+                {/* #4 — never show the app name as the triggering user; only
+                    true system/admin notifications (no from_user_id) fall
+                    back to the app name. Any missing name on a user-driven
+                    notification shows "Golfer" (matches the API fallback). */}
+                {n.from_user_name ||
+                  (n.from_user_id ? "Golfer" : "Heathland Links")}
               </Text>{" "}
               {notificationMessage(n)}
             </Text>
@@ -382,6 +428,32 @@ export default function NotificationsScreen() {
             >
               {n.time_ago}
             </Text>
+
+            {/* Admin CTA button — e.g. "View course" after a missing_course
+                report resolves, or "Add this club" after missing_club. */}
+            {n.cta_label && safeNotificationPath(n.target_path) ? (
+              <View style={{ flexDirection: "row", marginTop: 10 }}>
+                <View
+                  style={{
+                    backgroundColor: Colors.green,
+                    borderRadius: Radius.sm,
+                    paddingVertical: 8,
+                    paddingHorizontal: 14,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: Colors.ivory,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    {String(n.cta_label).toUpperCase()}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
 
             {/* Inline accept / decline for friend requests */}
             {n.notification_type === "friend_request" &&
@@ -631,6 +703,80 @@ export default function NotificationsScreen() {
                   </TouchableOpacity>
                 </View>
               )}
+            {/* Inline accept / decline for round tags (Addition A) */}
+            {n.notification_type === "round_tag" && n.round_tag_round_id && (
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    respondRoundTagMutation.mutate({
+                      roundId: n.round_tag_round_id,
+                      action: "accept",
+                      notificationId: n.id,
+                    });
+                  }}
+                  style={{
+                    flex: 1,
+                    backgroundColor: Colors.green,
+                    borderRadius: Radius.sm,
+                    paddingVertical: 9,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                  }}
+                >
+                  <CheckCircle color={Colors.ivory} size={13} strokeWidth={2} />
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: Colors.ivory,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    ACCEPT
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    respondRoundTagMutation.mutate({
+                      roundId: n.round_tag_round_id,
+                      action: "decline",
+                      notificationId: n.id,
+                    });
+                  }}
+                  style={{
+                    flex: 1,
+                    borderWidth: 1,
+                    borderColor: Colors.border,
+                    borderRadius: Radius.sm,
+                    paddingVertical: 9,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                  }}
+                >
+                  <XCircle
+                    color={Colors.textSecondary}
+                    size={13}
+                    strokeWidth={2}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: Colors.textSecondary,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    DECLINE
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {/* Unread dot */}
@@ -654,6 +800,7 @@ export default function NotificationsScreen() {
       respondMutation,
       respondJoinRequestMutation,
       respondInviteMutation,
+      respondRoundTagMutation,
     ],
   );
 

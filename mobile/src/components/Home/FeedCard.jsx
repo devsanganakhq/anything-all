@@ -1,12 +1,13 @@
 import React from "react";
-import { View, Text } from "react-native";
+import { View, Text, TouchableOpacity } from "react-native";
+import { useRouter } from "expo-router";
 import { Shadow, Colors } from "@/constants/theme";
 import { POST_TYPE_META } from "./constants";
 import { CardHeader } from "./CardHeader";
 import { ActivityHeadline } from "./ActivityHeadline";
 import { ReactionBar } from "./ReactionBar";
 import { CardPhoto } from "./CardPhoto";
-import { ReviewPhotos } from "./ReviewPhotos";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 import { CourseBlock } from "./PostBlocks/CourseBlock";
 import { WishlistBlock } from "./PostBlocks/WishlistBlock";
 import { PhotosBlock } from "./PostBlocks/PhotosBlock";
@@ -28,9 +29,20 @@ export function FeedCard({
   onMenu,
   onCoursePress,
 }) {
+  const router = useRouter();
   const meta = POST_TYPE_META[post.post_type] || POST_TYPE_META.played_course;
   const md = post.metadata || {};
   const isClub = post.post_type === "club_update";
+  const isActivity = post.post_type === "review" || post.post_type === "played_course";
+  // The golfer's own photos. Posts that have them run edge to edge.
+  const userPhotos = (
+    isActivity || post.post_type === "photos"
+      ? post.photo_urls?.length
+        ? post.photo_urls
+        : [post.primary_photo]
+      : []
+  ).filter(Boolean);
+  const fullBleed = userPhotos.length > 0;
 
   if (
     !SHOW_RANKINGS &&
@@ -44,13 +56,19 @@ export function FeedCard({
     <View
       style={{
         backgroundColor: Colors.white,
-        marginBottom: 10,
+        marginHorizontal: fullBleed ? 0 : 14,
+        marginBottom: 14,
+        borderRadius: fullBleed ? 0 : 20,
+        borderWidth: 1,
+        borderLeftWidth: fullBleed ? 0 : 1,
+        borderRightWidth: fullBleed ? 0 : 1,
+        borderColor: Colors.border,
         ...Shadow.card,
         overflow: "hidden",
       }}
     >
       {/* Club accent stripe */}
-      {isClub && <View style={{ height: 3, backgroundColor: Colors.green }} />}
+      {isClub && <View style={{ height: 3, backgroundColor: Colors.gold }} />}
 
       {/* Header */}
       <CardHeader post={post} meta={meta} onMenu={onMenu} />
@@ -59,8 +77,11 @@ export function FeedCard({
       <ActivityHeadline post={post} meta={meta} md={md} />
 
       {/* ── Type-specific bodies ── */}
-      {(post.post_type === "played_course" || post.post_type === "review") && (
-        <CourseBlock post={post} onCoursePress={onCoursePress} />
+      {isActivity && fullBleed && (
+        <PhotoCarousel urls={userPhotos} style={{ marginBottom: 8 }} />
+      )}
+      {isActivity && (
+        <CourseBlock post={post} onCoursePress={onCoursePress} hasPhotos={fullBleed} />
       )}
       {post.post_type === "wishlist" && (
         <WishlistBlock post={post} onCoursePress={onCoursePress} />
@@ -76,8 +97,12 @@ export function FeedCard({
         <RankingProgressBlock post={post} md={md} />
       )}
       {((SHOW_RANKINGS && post.post_type === "ranking_complete") ||
-        post.post_type === "passport_complete") && (
-        <CompletionBlock post={post} md={md} />
+        post.post_type === "passport_complete" || post.post_type === "list_complete") && (
+        post.post_type === "list_complete" && Number.isSafeInteger(Number(md.list_id)) ?
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View ${md.list_name || "completed list"}`}
+            onPress={() => router.push(`/lists/${Number(md.list_id)}`)}>
+            <CompletionBlock post={post} md={md} />
+          </TouchableOpacity> : <CompletionBlock post={post} md={md} />
       )}
       {post.post_type === "club_update" && (
         <ClubUpdateBlock post={post} md={md} />
@@ -111,18 +136,6 @@ export function FeedCard({
               {post.caption}
             </Text>
           </View>
-        )}
-
-      {/* Review / played-course user photos (attached with the round) */}
-      {(post.post_type === "review" || post.post_type === "played_course") &&
-        (post.photo_urls?.length > 0 || post.primary_photo) && (
-          <ReviewPhotos
-            urls={
-              post.photo_urls?.length
-                ? post.photo_urls
-                : [post.primary_photo]
-            }
-          />
         )}
 
       {/* Primary photo (for other non-photo types that have one) */}

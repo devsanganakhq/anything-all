@@ -4,8 +4,10 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Colors, Radius } from "@/constants/theme";
 import { UserAvatar } from "@/components/UserAvatar";
-export function RoundsTab({ rounds = [], courseId, courseName }) {
+import { useMyProfileId } from "@/utils/useMyProfileId";
+export function RoundsTab({ rounds = [], courseId, courseName, onOpenReview }) {
   const router = useRouter();
+  const currentUserId = useMyProfileId();
   return (
     <View>
       {rounds.map((r) => (
@@ -36,17 +38,58 @@ export function RoundsTab({ rounds = [], courseId, courseName }) {
               </Text>
             </View>
           </View>
-          <Text
-            style={{
-              color: Colors.textSecondary,
-              marginTop: 10,
-              lineHeight: 20,
-            }}
-          >
-            {r.comments}
-          </Text>
+          {r.comments ? (
+            <Text
+              style={{
+                color: Colors.textSecondary,
+                marginTop: 10,
+                lineHeight: 20,
+              }}
+            >
+              {r.comments}
+            </Text>
+          ) : null}
+          {/* A review is also a round (#13): link the round to its review. */}
+          {r.review_id ? (
+            <TouchableOpacity
+              accessibilityRole="link"
+              onPress={() => onOpenReview?.(r.review_id)}
+              hitSlop={8}
+              style={{ marginTop: 10, alignSelf: "flex-start" }}
+            >
+              <Text style={{ color: Colors.green, fontSize: 12, fontWeight: "700" }}>
+                ★ Reviewed — see review
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          {/* Own rounds can be edited or deleted, like reviews (N18). A review's
+              round is managed through its review. */}
+          {String(r.user_id) === String(currentUserId) && !r.review_id ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Edit or delete your round"
+              onPress={() =>
+                router.push({
+                  pathname: "/activity/mark-played",
+                  params: {
+                    courseId: String(courseId),
+                    courseName,
+                    mode: "round",
+                    activityId: String(r.id),
+                  },
+                })
+              }
+              style={{ alignSelf: "flex-start", paddingVertical: 10 }}
+            >
+              <Text
+                style={{ color: Colors.green, fontSize: 12, fontWeight: "700" }}
+              >
+                Edit / delete round
+              </Text>
+            </TouchableOpacity>
+          ) : null}
           <View style={{ flexDirection: "row", gap: 6, marginTop: 8 }}>
-            {r.photos.map((uri) => (
+            {(r.photos || []).map((uri) => (
               <Image
                 key={uri}
                 source={{ uri }}

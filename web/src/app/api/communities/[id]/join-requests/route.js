@@ -4,14 +4,17 @@
  *   body: { requestId, action: "accept" | "decline" }
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 import { addCommunityMember } from "@/app/api/utils/addCommunityMember";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 async function requireAdmin(communityId, userId) {
   const rows = await sql(
-    `SELECT role FROM community_members WHERE community_id=$1 AND user_id=$2`,
+    `SELECT m.role FROM community_members m JOIN communities c ON c.id=m.community_id
+     WHERE m.community_id=$1 AND m.user_id=$2 AND ${communityVisible("c")}`,
     [communityId, userId],
   );
   if (!rows.length || rows[0].role !== "admin") {
@@ -21,7 +24,7 @@ async function requireAdmin(communityId, userId) {
 }
 
 export async function GET(request, { params }) {
-  const userId = await getSessionUserId();
+  const userId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
 
   try {
@@ -38,7 +41,7 @@ export async function GET(request, { params }) {
           cjr.created_at AS requested_at,
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS name,
           u.profile_photo_url AS avatar,
-          u.home_club_name AS home_club,
+          ${visibleHomeClub("u", userId)} AS home_club,
           u.location
         FROM community_join_requests cjr
         JOIN users u ON cjr.user_id = u.id
@@ -55,7 +58,7 @@ export async function GET(request, { params }) {
 }
 
 export async function POST(request, { params }) {
-  const userId = await getSessionUserId();
+  const userId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
   const { requestId, action } = await request.json();
 
@@ -77,7 +80,8 @@ export async function POST(request, { params }) {
       `SELECT cjr.*, c.name AS community_name
        FROM community_join_requests cjr
        JOIN communities c ON c.id = cjr.community_id
-       WHERE cjr.id = $1 AND cjr.community_id = $2 AND cjr.status = 'pending'`,
+       WHERE cjr.id = $1 AND cjr.community_id = $2 AND cjr.status = 'pending'
+         AND ${communityVisible("c")}`,
       [requestId, communityId],
     );
     if (!reqRows.length) {
@@ -100,6 +104,7 @@ export async function POST(request, { params }) {
         fromUserId: userId,
         communityId,
         message: `declined your request to join ${joinRequest.community_name}`,
+        eventKey: `join-response:${joinRequest.id}`,
       });
 
       return Response.json({ success: true, action: "declined" });
@@ -130,6 +135,7 @@ export async function POST(request, { params }) {
       fromUserId: userId,
       communityId,
       message: `accepted your request to join ${joinRequest.community_name}`,
+      eventKey: `join-response:${joinRequest.id}`,
     });
 
     return Response.json({ success: true, action: "accepted" });

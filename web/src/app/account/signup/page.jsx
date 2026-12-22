@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useAuth from "@/utils/useAuth";
 import PasswordField from "../PasswordField";
+import { signUpErrorMessage, validateSignUp } from "./messages";
 
 export default function SignUpPage() {
   const [email, setEmail] = useState("");
@@ -8,31 +9,45 @@ export default function SignUpPage() {
   const [name, setName] = useState("");
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  // Read the URL's query string after mount so the Log in link matches on both
+  // server and client renders (used to log a hydration warning when a query
+  // string was present, e.g. ?callbackUrl=...).
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    if (typeof window !== "undefined") setSearch(window.location.search);
+  }, []);
 
   const { signUpWithCredentials } = useAuth();
 
   const onSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    if (!email || !password) {
-      setError("Please enter your email and password.");
+    const invalid = validateSignUp(email, password);
+    if (invalid) {
+      setError(invalid);
       return;
     }
     setLoading(true);
     try {
-      await signUpWithCredentials({
-        email,
+      // redirect: false keeps the golfer on this page when sign-up is refused;
+      // otherwise the auth system sends them to the sign-in screen.
+      const result = await signUpWithCredentials({
+        email: email.trim().toLowerCase(),
         password,
         name,
         callbackUrl: "/api/auth/token",
-        redirect: true,
+        redirect: false,
       });
+      if (result?.url && !result.error) {
+        window.location.assign(result.url);
+        return;
+      }
+      setError(signUpErrorMessage(result?.error));
     } catch (err) {
-      setError("Something went wrong. Please try again.");
-      setLoading(false);
+      setError(signUpErrorMessage());
     }
+    setLoading(false);
   };
-
   return (
     <div
       style={{
@@ -168,7 +183,7 @@ export default function SignUpPage() {
         <p style={{ textAlign: "center", fontSize: 13, color: "#5a6e61" }}>
           Already have an account?{" "}
           <a
-            href={`/account/signin${typeof window !== "undefined" ? window.location.search : ""}`}
+            href={`/account/signin${search}`}
             style={{
               color: "#1B3828",
               fontWeight: 600,

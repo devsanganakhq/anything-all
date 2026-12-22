@@ -1,0 +1,11 @@
+name: Build iOS client-simulator
+
+# Paused on push after simulator build succeeded so backend/admin pushes don't burn iOS build quota.
+jobs:
+  build_ios_simulator:
+    name: Build iOS client-simulator
+    type: build
+    environment: preview
+    params:
+      platform: ios
+      profile: client-simulator

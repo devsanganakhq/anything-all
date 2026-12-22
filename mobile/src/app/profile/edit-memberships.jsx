@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Edit Club Memberships
  * - Search & select Home Club
@@ -41,6 +42,7 @@ import {
   VISIBILITY_LABELS,
 } from "@/components/ClubIcons";
 import { courseDisplayName } from "@/utils/courseDisplayName";
+import { ReportModal } from "@/components/ReportModal";
 
 // ── Visibility cycle order ────────────────────────────────────────────────────
 const VISIBILITY_ORDER = ["private", "friends", "public"];
@@ -51,18 +53,18 @@ const VIS_COLOR = {
   private: Colors.textMuted,
 };
 
-// ── Course search (uses existing courses API) ─────────────────────────────────
-function useCourseSearch(query) {
+// ── Deduplicated club search (1 result per club by hl_club_id — Addition E) ──
+function useClubSearch(query) {
   const q = (query || "").trim();
   return useQuery({
-    queryKey: ["course-search", "memberships", q],
+    queryKey: ["club-search", "memberships", q],
     queryFn: async () => {
       const r = await fetch(
-        `/api/courses/list?q=${encodeURIComponent(q)}&limit=20`,
+        `/api/clubs/search?q=${encodeURIComponent(q)}&limit=25`,
       );
       if (!r.ok) throw new Error("Search failed");
       const json = await r.json();
-      return Array.isArray(json) ? json : json.courses ?? [];
+      return Array.isArray(json?.clubs) ? json.clubs : [];
     },
     enabled: q.length >= 2,
   });
@@ -78,6 +80,7 @@ export default function EditMembershipsScreen() {
   const [searchVisible, setSearchVisible] = useState(false);
   const debounceRef = useRef(null);
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [reportMissingClubOpen, setReportMissingClubOpen] = useState(false);
 
   const handleQueryChange = (text) => {
     setSearchQuery(text);
@@ -96,31 +99,41 @@ export default function EditMembershipsScreen() {
   });
 
   const { data: searchHits = [], isFetching: searching } =
-    useCourseSearch(debouncedQ);
+    useClubSearch(debouncedQ);
 
   const memberships = membershipData?.memberships ?? [];
   const homeClub = memberships.find((m) => m.membership_type === "home");
   const additionals = memberships
     .filter((m) => m.membership_type === "additional")
     .sort((a, b) => a.display_order - b.display_order);
-  const takenNames = memberships.map((m) =>
-    (m.club_name || "").toLowerCase(),
+  const takenHlClubIds = new Set(
+    memberships
+      .map((m) => (m.hl_club_id || "").trim().toLowerCase())
+      .filter(Boolean),
   );
-  const searchResults = searchHits.filter((c) => {
-    const names = [c.name, c.club_name, c.display_name]
-      .map((n) => (n || "").toLowerCase())
-      .filter(Boolean);
-    return !names.some((n) => takenNames.includes(n));
+  const takenNames = new Set(
+    memberships
+      .filter((m) => !m.hl_club_id)
+      .map((m) => (m.club_name || "").trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const searchResults = searchHits.filter((club) => {
+    const clubKey = (club.hl_club_id || "").trim().toLowerCase();
+    if (clubKey && takenHlClubIds.has(clubKey)) return false;
+    const nameKey = (club.club_name || "").trim().toLowerCase();
+    if (nameKey && takenNames.has(nameKey)) return false;
+    return true;
   });
 
   // ── Mutations ───────────────────────────────────────────────────────────────
   const addMutation = useMutation({
-    mutationFn: async ({ clubId, clubName, membershipType }) =>
+    mutationFn: async ({ clubId, hlClubId, clubName, membershipType }) =>
       fetch("/api/user/memberships", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clubId,
+          hlClubId: hlClubId || null,
           clubName,
           membershipType,
           visibility: "private",
@@ -134,8 +147,7 @@ export default function EditMembershipsScreen() {
       setSearchVisible(false);
       setSearchQuery("");
       setDebouncedQ("");
-      qc.invalidateQueries({ queryKey: ["user-memberships"] });
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("memberships");
     },
   });
 
@@ -147,8 +159,7 @@ export default function EditMembershipsScreen() {
         body: JSON.stringify({ membershipId }),
       }).then((r) => r.json()),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["user-memberships"] });
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("memberships");
     },
   });
 
@@ -159,7 +170,7 @@ export default function EditMembershipsScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ membershipId, visibility }),
       }).then((r) => r.json()),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["user-memberships"] }),
+    onSuccess: () => invalidateAfter("memberships"),
   });
 
   const reorderMutation = useMutation({
@@ -169,7 +180,7 @@ export default function EditMembershipsScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reorder }),
       }).then((r) => r.json()),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["user-memberships"] }),
+    onSuccess: () => invalidateAfter("memberships"),
   });
 
   // ── Handlers ────────────────────────────────────────────────────────────────
@@ -219,10 +230,11 @@ export default function EditMembershipsScreen() {
     setSearchVisible(true);
   };
 
-  const selectClub = (course) => {
+  const selectClub = (club) => {
     addMutation.mutate({
-      clubId: course.id,
-      clubName: courseDisplayName(course).title,
+      clubId: club.club_id || club.id || null,
+      hlClubId: club.hl_club_id || null,
+      clubName: club.club_name || courseDisplayName(club).title,
       membershipType: searchTarget,
     });
   };
@@ -282,7 +294,7 @@ export default function EditMembershipsScreen() {
                 fontWeight: "700",
                 color: Colors.textPrimary,
               }}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {m.club_name}
             </Text>
@@ -563,17 +575,34 @@ export default function EditMembershipsScreen() {
                     ADD "{debouncedQ.toUpperCase()}"
                   </Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => setReportMissingClubOpen(true)}
+                  style={{ marginTop: 14 }}
+                >
+                  <Text
+                    style={{
+                      color: Colors.green,
+                      fontSize: 13,
+                      fontWeight: "600",
+                      textDecorationLine: "underline",
+                    }}
+                  >
+                    Report a missing club?
+                  </Text>
+                </TouchableOpacity>
               </View>
             )}
-          {searchResults.map((course) => {
-            const { title, subtitle } = courseDisplayName(course);
-            const location = [course.city, course.county, course.country]
+          {searchResults.map((club) => {
+            const location = [club.city, club.county, club.country]
               .filter(Boolean)
               .join(", ");
+            const courseNote =
+              club.course_count > 1 ? `${club.course_count} courses` : null;
             return (
               <TouchableOpacity
-                key={course.id}
-                onPress={() => selectClub(course)}
+                key={club.hl_club_id || `club-${club.club_id}`}
+                onPress={() => selectClub(club)}
                 style={{
                   backgroundColor: Colors.white,
                   borderRadius: Radius.md,
@@ -610,20 +639,20 @@ export default function EditMembershipsScreen() {
                       fontWeight: "700",
                       color: Colors.textPrimary,
                     }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
-                    {title}
+                    {club.club_name}
                   </Text>
-                  {(subtitle || location) && (
+                  {(location || courseNote) && (
                     <Text
                       style={{
                         fontSize: 11,
                         color: Colors.textSecondary,
                         marginTop: 1,
                       }}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
-                      {[subtitle, location].filter(Boolean).join(" · ")}
+                      {[location, courseNote].filter(Boolean).join(" · ")}
                     </Text>
                   )}
                 </View>
@@ -632,6 +661,12 @@ export default function EditMembershipsScreen() {
             );
           })}
         </ScrollView>
+        <ReportModal
+          visible={reportMissingClubOpen}
+          onClose={() => setReportMissingClubOpen(false)}
+          reportType="missing_club"
+          defaults={{ clubName: debouncedQ || "" }}
+        />
       </View>
     );
   }

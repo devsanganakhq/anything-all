@@ -1,4 +1,8 @@
+import { todayDateString } from "@/utils/calendarDate";
+import { DateField } from "@/components/DateField";
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useCallback, useEffect, useRef } from "react";
+import { ACTIVITY_ACTIONS } from "@/constants/courseConstants";
 import {
   View,
   Text,
@@ -12,7 +16,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { X, Star, Camera, ImageIcon, CheckCircle } from "lucide-react-native";
+import { X, Star, Camera, ImageIcon, CheckCircle, Users } from "lucide-react-native";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import * as ImagePickerLib from "expo-image-picker";
 import { Image } from "expo-image";
@@ -40,13 +44,34 @@ export default function MarkPlayedScreen() {
     mode: initialMode,
     activityId,
     listId,
+    editList,
   } = useLocalSearchParams();
   const [mode, setMode] = useState(
     initialMode === "review" || listId ? "review" : "round",
   );
   const isList = !!listId;
   const isEdit = !!activityId;
+  // A completed list's review stays editable (#9); saving upserts it.
+  const isListEdit = isList && editList === "1";
   const categories = isList ? LIST_CATEGORIES : COURSE_CATEGORIES;
+  const { data: courseStatus, isLoading: checkingEligibility, isError: eligibilityError } = useQuery({
+    queryKey: ["course", courseId],
+    enabled: !isList && !isEdit && !!courseId,
+    queryFn: async () => {
+      const response = await fetch(`/api/courses/${courseId}`);
+      if (!response.ok) throw Error("Unable to check review eligibility");
+      return response.json();
+    },
+    staleTime: 0,
+  });
+  const hasReviewed = courseStatus?.userStatus?.hasReviewed === true;
+  const canReview = courseStatus?.userStatus?.canReview === true;
+  // Client rule: the first review OR the first round creates the played course,
+  // and rounds stay available during the 30-day review cooldown. Only a new
+  // review is gated (the server enforces the same rule).
+  useEffect(() => {
+    if (!isEdit && !isList && courseStatus && !canReview) setMode("round");
+  }, [courseStatus, canReview, isEdit, isList]);
   const [scores, setScores] = useState(
     Object.fromEntries(categories.map((c) => [c.key, 5])),
   );
@@ -62,12 +87,16 @@ export default function MarkPlayedScreen() {
     isLoading: loadingExisting,
     isError: existingError,
   } = useQuery({
-    queryKey: ["activity-edit", mode, activityId],
-    enabled: isEdit,
+    queryKey: ["activity-edit", mode, activityId, isListEdit ? listId : null],
+    enabled: isEdit || isListEdit,
     queryFn: async () => {
-      const r = await fetch(endpoint);
+      const r = await fetch(isListEdit ? `/api/lists/${listId}` : endpoint);
       const data = await r.json();
       if (!r.ok) throw Error(data.error || "Unable to load activity");
+      if (isListEdit) {
+        if (!data.myReview) throw Error("Your list review was not found");
+        return data.myReview;
+      }
       return data.review || data.round || data;
     },
   });
@@ -77,9 +106,7 @@ export default function MarkPlayedScreen() {
 
   const [rating, setRating] = useState(0);
   const [reviewText, setReviewText] = useState("");
-  const [datePlayed, setDatePlayed] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [datePlayed, setDatePlayed] = useState(() => todayDateString());
 
   // Photo upload state
   const [selectedPhotos, setSelectedPhotos] = useState([]); // [{uri, caption}]
@@ -87,11 +114,42 @@ export default function MarkPlayedScreen() {
   const [photoError, setPhotoError] = useState(null);
   const [upload, { loading: uploading }] = useUpload();
 
+  // Addition A — Tag friends played with on a new round
+  const [taggedFriendIds, setTaggedFriendIds] = useState([]);
+  const [friendFilter, setFriendFilter] = useState("");
+  const { data: friendsData } = useQuery({
+    queryKey: ["friends", "accepted"],
+    enabled: !isList && !isEdit && mode === "round",
+    queryFn: async () => {
+      const r = await fetch("/api/friends/list?status=accepted");
+      if (!r.ok) return { friends: [] };
+      return r.json();
+    },
+  });
+  const acceptedFriends = friendsData?.friends ?? [];
+  const filteredFriends = friendFilter.trim()
+    ? acceptedFriends.filter((f) =>
+        (f.friend_name || "")
+          .toLowerCase()
+          .includes(friendFilter.trim().toLowerCase()),
+      )
+    : acceptedFriends;
+  const toggleTaggedFriend = useCallback((friendId) => {
+    setTaggedFriendIds((prev) =>
+      prev.includes(friendId)
+        ? prev.filter((id) => id !== friendId)
+        : prev.length >= 10
+          ? prev
+          : [...prev, friendId],
+    );
+  }, []);
+
   useEffect(() => {
     if (!existing) return;
     setRating(Number(existing.rating) || 0);
     setReviewText(existing.review_text ?? existing.comments ?? "");
-    setDatePlayed(String(existing.date_played).slice(0, 10));
+    if (existing.date_played)
+      setDatePlayed(String(existing.date_played).slice(0, 10));
     if (existing.scores) setScores(existing.scores);
     setFeeBand(existing.fee_band || "");
     setSelectedPhotos(
@@ -167,6 +225,10 @@ export default function MarkPlayedScreen() {
               : undefined,
           rating,
           feeBand,
+          taggedFriendIds:
+            mode === "round" && !isList && !isEdit && taggedFriendIds.length > 0
+              ? taggedFriendIds
+              : undefined,
           requestId: requestId.current,
         }),
       });
@@ -174,20 +236,47 @@ export default function MarkPlayedScreen() {
       if (!response.ok) throw Error(result.error || "Unable to save activity");
       return result;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["course", courseId] });
-      queryClient.invalidateQueries({ queryKey: ["course-photos", courseId] });
-      queryClient.invalidateQueries({ queryKey: ["passport-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["passport-played"] });
-      queryClient.invalidateQueries({ queryKey: ["courses-map"] });
-      queryClient.invalidateQueries({ queryKey: ["feed"] });
-      queryClient.invalidateQueries({ queryKey: ["user-profile"] });
-
-      queryClient.invalidateQueries({ queryKey: ["activity-history"] });
-      queryClient.invalidateQueries({ queryKey: ["curated-lists"] });
-      queryClient.invalidateQueries({ queryKey: ["curated-list"] });
+    onSuccess: (result) => {
+      invalidateAfter("activity", "notifications", ...(isList ? ["listReview"] : []));
+      // #9 (Part 2) — if this save completed the final unplayed course of a
+      // curated list, prompt the golfer to write the list-level review right
+      // away ("Do it now") or dismiss ("Do it later").
+      const completed = Array.isArray(result?.round?.completedLists)
+        ? result.round.completedLists
+        : Array.isArray(result?.review?.completedLists)
+          ? result.review.completedLists
+          : Array.isArray(result?.completedLists)
+            ? result.completedLists
+            : [];
+      const [firstList] = completed;
+      if (firstList?.id) {
+        Alert.alert(
+          "List completed!",
+          `You've finished every course in "${firstList.title}". Would you like to write your review of the list now?`,
+          [
+            {
+              text: "Do it later",
+              style: "cancel",
+              onPress: () => router.back(),
+            },
+            {
+              text: "Do it now",
+              onPress: () =>
+                router.replace({
+                  pathname: "/activity/mark-played",
+                  params: {
+                    listId: String(firstList.id),
+                    courseName: firstList.title,
+                    mode: "review",
+                  },
+                }),
+            },
+          ],
+        );
+        return;
+      }
       Alert.alert(
-        isEdit
+        isEdit || isListEdit
           ? "Changes saved"
           : mode === "review"
             ? "Review saved"
@@ -230,7 +319,9 @@ export default function MarkPlayedScreen() {
           >
             {isEdit
               ? "EDIT ACTIVITY"
-              : isList
+              : isListEdit
+                ? "EDIT LIST REVIEW"
+                : isList
                 ? "REVIEW LIST"
                 : "RECORD ACTIVITY"}
           </Text>
@@ -270,9 +361,19 @@ export default function MarkPlayedScreen() {
               : "Record a round or share a course review in your Passport."}
           </Text>
 
-          {!isEdit && !isList && (
+          {!isEdit && !isList && (checkingEligibility || eligibilityError) && (
+            <Text style={{ color: Colors.textSecondary, marginBottom: 16 }}>
+              {eligibilityError ? "Unable to check eligibility. Reopen this course and try again." : "Checking review eligibility…"}
+            </Text>
+          )}
+          {!isEdit && !isList && courseStatus && !canReview && hasReviewed && (
+            <Text style={{ color: Colors.textSecondary, marginBottom: 16 }}>
+              You reviewed this course in the last 30 days. You can record another round now and review it again after the 30 days.
+            </Text>
+          )}
+          {!isEdit && !isList && courseStatus && canReview && (
             <View style={{ flexDirection: "row", gap: 10, marginBottom: 24 }}>
-              {["round", "review"].map((value) => (
+              {ACTIVITY_ACTIONS.map(({ mode: value, label }) => (
                 <TouchableOpacity
                   key={value}
                   onPress={() => setMode(value)}
@@ -290,13 +391,13 @@ export default function MarkPlayedScreen() {
                       color: mode === value ? Colors.ivory : Colors.green,
                     }}
                   >
-                    {value === "round" ? "Record a round" : "Leave a review"}
+                    {label}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
           )}
-          {isEdit && loadingExisting && (
+          {(isEdit || isListEdit) && loadingExisting && (
             <ActivityIndicator color={Colors.green} />
           )}
           {existingError && (
@@ -354,7 +455,7 @@ export default function MarkPlayedScreen() {
                         now: scores[category.key],
                       }}
                     />
-                    <Text style={{ color: Colors.green, width: 38 }}>
+                    <Text style={{ color: Colors.green, minWidth: 38 }}>
                       {scores[category.key]}/10
                     </Text>
                   </View>
@@ -422,20 +523,7 @@ export default function MarkPlayedScreen() {
               >
                 DATE PLAYED
               </Text>
-              <TextInput
-                style={{
-                  borderBottomWidth: 1,
-                  borderBottomColor: Colors.border,
-                  paddingVertical: 12,
-                  fontSize: 15,
-                  color: Colors.textPrimary,
-                  marginBottom: 28,
-                }}
-                value={datePlayed}
-                onChangeText={setDatePlayed}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={Colors.textMuted}
-              />
+              <DateField value={datePlayed} onChange={setDatePlayed} />
             </>
           )}
           {/* Review */}
@@ -458,7 +546,7 @@ export default function MarkPlayedScreen() {
               borderWidth: 1,
               borderColor: Colors.border,
               color: Colors.textPrimary,
-              height: 110,
+              minHeight: 110,
               textAlignVertical: "top",
               fontSize: 14,
               marginBottom: 28,
@@ -471,6 +559,127 @@ export default function MarkPlayedScreen() {
             value={reviewText}
             onChangeText={setReviewText}
           />
+
+          {/* Tag friends played with (Addition A — new rounds only) */}
+          {mode === "round" && !isList && !isEdit && (
+            <View style={{ marginBottom: 26 }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 8,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 9,
+                    fontWeight: "700",
+                    letterSpacing: 1.5,
+                    color: Colors.textSecondary,
+                  }}
+                >
+                  PLAYED WITH (OPTIONAL)
+                </Text>
+                {taggedFriendIds.length > 0 && (
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "600",
+                      color: Colors.green,
+                    }}
+                  >
+                    {taggedFriendIds.length} tagged
+                  </Text>
+                )}
+              </View>
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: Colors.textSecondary,
+                  marginBottom: 12,
+                  lineHeight: 18,
+                }}
+              >
+                Tag friends you played this round with. They will get a notification and can accept to show it on their passport and feed.
+              </Text>
+              {acceptedFriends.length === 0 ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: 12,
+                    borderRadius: Radius.sm,
+                    backgroundColor: Colors.white,
+                    borderWidth: 1,
+                    borderColor: Colors.border,
+                  }}
+                >
+                  <Users size={15} color={Colors.textMuted} strokeWidth={1.8} />
+                  <Text style={{ fontSize: 12, color: Colors.textMuted, flex: 1 }}>
+                    Add friends first to tag playing partners in your rounds.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  {acceptedFriends.length > 6 && (
+                    <TextInput
+                      style={{
+                        backgroundColor: Colors.white,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        borderRadius: Radius.sm,
+                        borderWidth: 1,
+                        borderColor: Colors.border,
+                        color: Colors.textPrimary,
+                        fontSize: 13,
+                        marginBottom: 10,
+                      }}
+                      placeholder="Filter friends…"
+                      placeholderTextColor={Colors.textMuted}
+                      value={friendFilter}
+                      onChangeText={setFriendFilter}
+                    />
+                  )}
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    {filteredFriends.map((f) => {
+                      const selected = taggedFriendIds.includes(f.friend_id);
+                      return (
+                        <TouchableOpacity
+                          key={f.friend_id}
+                          onPress={() => toggleTaggedFriend(f.friend_id)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selected }}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: Radius.pill,
+                            backgroundColor: selected ? Colors.green : Colors.white,
+                            borderWidth: 1,
+                            borderColor: selected ? Colors.green : Colors.border,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: selected ? Colors.ivory : Colors.textPrimary,
+                            }}
+                          >
+                            {selected ? `✓ ${f.friend_name}` : f.friend_name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
+            </View>
+          )}
 
           {/* Photos section */}
           <Text
@@ -669,12 +878,12 @@ export default function MarkPlayedScreen() {
             </View>
           )}
 
-          {isEdit && mode === "review" && (
+          {isEdit && !isList && (
             <TouchableOpacity
               onPress={() =>
                 Alert.alert(
-                  "Delete review?",
-                  "This removes the review from rankings. Your recorded rounds remain.",
+                  mode === "review" ? "Delete this review?" : "Delete this round?",
+                  "This can't be undone. It may change your Passport totals, played courses and list progress.",
                   [
                     { text: "Cancel", style: "cancel" },
                     {
@@ -683,9 +892,15 @@ export default function MarkPlayedScreen() {
                       onPress: async () => {
                         try {
                           const r = await fetch(endpoint, { method: "DELETE" });
-                          if (!r.ok) throw Error("Unable to delete review");
-                          await queryClient.invalidateQueries();
+                          if (!r.ok) {
+                            const result = await r.json();
+                            throw Error(result.error || "Unable to delete activity");
+                          }
+                          // Leave first: refetching the deleted activity while
+                          // this screen is still mounted showed "Unable to load".
+                          queryClient.removeQueries({ queryKey: ["activity-edit", mode, activityId] });
                           router.back();
+                          invalidateAfter("activity");
                         } catch (e) {
                           Alert.alert("Unable to delete", e.message);
                         }
@@ -697,7 +912,7 @@ export default function MarkPlayedScreen() {
               style={{ padding: 14, marginBottom: 15 }}
             >
               <Text style={{ color: Colors.error, textAlign: "center" }}>
-                Delete review
+                Delete {mode === "review" ? "review" : "round"}
               </Text>
             </TouchableOpacity>
           )}
@@ -713,7 +928,7 @@ export default function MarkPlayedScreen() {
               gap: 8,
               opacity: mutation.isPending || uploading ? 0.6 : 1,
             }}
-            disabled={mutation.isPending || uploading || (isEdit && !existing)}
+            disabled={mutation.isPending || uploading || ((isEdit || isListEdit) && !existing) || (!isEdit && !isList && (!courseStatus || (mode === "review" && !canReview)))}
             onPress={() => {
               if (selectedPhotos.length > 0 && !termsAccepted) {
                 Alert.alert(
@@ -738,7 +953,7 @@ export default function MarkPlayedScreen() {
             >
               {mutation.isPending || uploading
                 ? "SAVING…"
-                : isEdit
+                : isEdit || isListEdit
                   ? "SAVE CHANGES"
                   : mode === "review"
                     ? "SAVE REVIEW"

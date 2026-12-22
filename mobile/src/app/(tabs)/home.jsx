@@ -1,3 +1,5 @@
+import { shareContent } from "@/utils/shareContent";
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 import { shareLink } from "@/utils/shareLinks";
 /**
  * Home — Heathland Links Activity Feed
@@ -33,6 +35,7 @@ import { FeedHeader } from "@/components/Home/FeedHeader";
 import { FeedCard } from "@/components/Home/FeedCard";
 import { ReactionPicker } from "@/components/Home/ReactionPicker";
 import { CommentsModal } from "@/components/Home/CommentsModal";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import {
   EmptyState,
   LoadingState,
@@ -41,6 +44,7 @@ import {
 } from "@/components/Home/FeedStates";
 
 export default function HomeScreen() {
+  useRefreshKeysOnFocus(["feed", "user-profile", "notifications"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -59,9 +63,11 @@ export default function HomeScreen() {
       if (!r.ok) throw new Error("Profile failed");
       return r.json();
     },
-    staleTime: 300_000,
   });
-  const firstName = profileData?.profile?.first_name || "Golfer";
+  // Blank while loading, so the greeting never flashes a stand-in name.
+  const firstName = profileData
+    ? profileData.profile?.first_name || "Golfer"
+    : "";
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -92,13 +98,11 @@ export default function HomeScreen() {
     queryFn: ({ pageParam }) => fetchFeedPage({ pageParam, filter }),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
-    enabled: filter !== "clubs",
   });
 
   const posts = useMemo(
-    () =>
-      filter === "clubs" ? [] : (data?.pages.flatMap((p) => p.posts) ?? []),
-    [data, filter],
+    () => data?.pages.flatMap((p) => p.posts) ?? [],
+    [data],
   );
 
   // ── Reaction picker animation ────────────────────────────────────────────
@@ -185,7 +189,7 @@ export default function HomeScreen() {
         body: JSON.stringify({ postId }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed", filter] }),
+    onSuccess: () => invalidateAfter("feed"),
   });
 
   // ── Delete ───────────────────────────────────────────────────────────────
@@ -193,7 +197,7 @@ export default function HomeScreen() {
     mutationFn: async (postId) => {
       await fetch(`/api/feed/${postId}`, { method: "DELETE" });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed", filter] }),
+    onSuccess: () => invalidateAfter("feed"),
   });
 
   // ── Actions ──────────────────────────────────────────────────────────────
@@ -266,10 +270,12 @@ export default function HomeScreen() {
   const handleShare = useCallback(async (post) => {
     try {
       const coursePart = post.course_name ? ` at ${post.course_name}` : "";
-      await Share.share({
-        message: `${post.author_name} on Heathland Links${coursePart}\n${shareLink("feed", post.id)}`,
-        url: shareLink("feed", post.id),
-      });
+      await Share.share(
+        shareContent(
+          `${post.author_name} on Heathland Links${coursePart}`,
+          shareLink("feed", post.id),
+        ),
+      );
     } catch {}
   }, []);
 
@@ -307,16 +313,13 @@ export default function HomeScreen() {
     );
 
   const ListEmpty = () => {
-    if (filter === "clubs") {
-      return <EmptyState filter={filter} router={router} />;
-    }
     if (isLoading) return <LoadingState />;
     if (isError) return <ErrorState onRetry={refetch} />;
     return <EmptyState filter={filter} router={router} />;
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#F0EDE7" }}>
+    <View style={{ flex: 1, backgroundColor: Colors.ivory }}>
       {/* ── Header ──────────────────────────────────────────────────────── */}
       <FeedHeader
         insets={insets}
@@ -328,13 +331,21 @@ export default function HomeScreen() {
         hasUnread={hasUnread}
       />
 
+      {profileData?.profile?.email_verified === false ? (
+        <EmailVerificationBanner email={profileData?.profile?.email} />
+      ) : null}
+
       {/* ── Feed ────────────────────────────────────────────────────────── */}
       <FlatList
         ref={listRef}
         data={posts}
         renderItem={renderPost}
         keyExtractor={keyExtractor}
-        contentContainerStyle={{ paddingTop: 10 }}
+        // Render a few screens ahead, so off-screen photos are not all loaded.
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={7}
+        contentContainerStyle={{ paddingTop: 12 }}
         showsVerticalScrollIndicator={false}
         onEndReached={onEndReached}
         onEndReachedThreshold={0.5}

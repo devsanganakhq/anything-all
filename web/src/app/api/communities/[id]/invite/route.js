@@ -3,13 +3,15 @@
  * Body: { userId } — admin sends invite to join a private community
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 import { ensureCommunityInvitesTable } from "@/app/api/utils/ensureCommunityInvitesTable";
 
 async function requireAdmin(communityId, userId) {
   const rows = await sql(
-    `SELECT role FROM community_members WHERE community_id=$1 AND user_id=$2`,
+    `SELECT m.role FROM community_members m JOIN communities c ON c.id=m.community_id
+     WHERE m.community_id=$1 AND m.user_id=$2 AND ${communityVisible("c")}`,
     [communityId, userId],
   );
   if (!rows.length || rows[0].role !== "admin") return null;
@@ -17,7 +19,7 @@ async function requireAdmin(communityId, userId) {
 }
 
 export async function POST(request, { params }) {
-  const adminId = await getSessionUserId();
+  const adminId = await getSessionUserId(request);
   const communityId = parseInt(params.id, 10);
   const { userId: inviteeId } = await request.json();
   const inviteeUserId = parseInt(inviteeId, 10);
@@ -94,7 +96,7 @@ export async function POST(request, { params }) {
            WHEN community_invites.status = 'declined' THEN NOW()
            ELSE community_invites.created_at
          END
-       RETURNING id`,
+       RETURNING id, created_at`,
       [communityId, adminId, inviteeUserId],
     );
 
@@ -105,6 +107,8 @@ export async function POST(request, { params }) {
         fromUserId: adminId,
         communityId,
         message: `invited you to join ${comm[0].name}`,
+        // created_at resets when a declined invite is re-sent, giving a new key
+        eventKey: `community-invite:${rows[0].id}:${new Date(rows[0].created_at).getTime()}`,
       });
     }
 

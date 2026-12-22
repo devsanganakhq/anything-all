@@ -4,6 +4,7 @@
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request) {
   let userId;
@@ -22,14 +23,21 @@ export async function GET(request) {
   );
   const offset = (page - 1) * limit;
 
+  // Private golfers can be found by name so a friend request can be sent, but
+  // nothing beyond name and photo is matched or returned unless already friends.
+  const visible = `(COALESCE((u.privacy_settings->>'profile_visible')::boolean, true)
+    OR EXISTS(SELECT 1 FROM friendships WHERE status='accepted'
+      AND ((user_id=$1 AND friend_id=u.id) OR (user_id=u.id AND friend_id=$1))))`;
+
   try {
-    const users = await sql(
+    const rows = await sql(
       `SELECT
+          ${visible} AS visible,
           u.id,
           NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS name,
           u.profile_photo_url                  AS avatar,
           u.location,
-          u.home_club_name                     AS home_club,
+          ${visibleHomeClub("u", userId)}                     AS home_club,
           u.bio,
 
           CASE WHEN COALESCE((u.privacy_settings->>'stats_visible')::boolean, true)
@@ -64,7 +72,7 @@ export async function GET(request) {
         FROM users u
         WHERE u.id != $1
           AND COALESCE(u.is_suspended, false) = false
-          AND COALESCE((u.privacy_settings->>'profile_visible')::boolean, true) = true
+          AND ($2 <> '' OR ${visible})
           AND u.id NOT IN (
             SELECT friend_id FROM friendships WHERE user_id=$1 AND status='blocked'
             UNION SELECT user_id FROM friendships WHERE friend_id=$1 AND status='blocked'
@@ -73,8 +81,10 @@ export async function GET(request) {
             CONCAT_WS(' ', u.first_name, u.last_name) ILIKE $3 OR
             COALESCE(u.first_name, '') ILIKE $3 OR
             COALESCE(u.last_name, '') ILIKE $3 OR
-            COALESCE(u.home_club_name, '') ILIKE $3 OR
-            COALESCE(u.location, '') ILIKE $3
+            (${visible} AND (
+              COALESCE(${visibleHomeClub("u", userId)}, '') ILIKE $3 OR
+              COALESCE(u.location, '') ILIKE $3
+            ))
           )
         ORDER BY
           CASE
@@ -88,6 +98,20 @@ export async function GET(request) {
           u.first_name
         LIMIT $4 OFFSET $5`,
       [userId, q, `%${q}%`, limit, offset],
+    );
+
+    const users = rows.map(({ visible: canSee, ...user }) =>
+      canSee
+        ? user
+        : {
+            id: user.id,
+            name: user.name,
+            avatar: user.avatar,
+            friendship_status: user.friendship_status,
+            request_initiator_id: user.request_initiator_id,
+            is_following: user.is_following,
+            private: true,
+          },
     );
 
     return Response.json({ users, page, hasMore: users.length === limit });

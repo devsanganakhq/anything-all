@@ -181,6 +181,15 @@ export async function getCurrentProfileUser(request = null) {
   return rows[0] ?? null;
 }
 
+/** True while the sign-in record behind this email still exists. */
+export async function authAccountExists(email) {
+  const rows = await sql(
+    `SELECT 1 FROM auth_users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
+    [email],
+  );
+  return rows.length > 0;
+}
+
 /**
  * Creates a users profile row for a newly registered account.
  *
@@ -269,7 +278,16 @@ async function _resolveUser(email) {
     return anyRow[0];
   }
 
-  // No row found — first login for a new account
+  // A signed token (cookie or Bearer) outlives a permanently deleted account.
+  // Only bootstrap a profile while the sign-in record still exists, otherwise
+  // reject the token (401) instead of resurrecting the account.
+  if (!(await authAccountExists(normalised))) {
+    const err = new Error("Not authenticated");
+    err.code = "UNAUTHENTICATED";
+    throw err;
+  }
+
+  // First login: the user has signed in but has no users row yet.
   const session = await auth().catch(() => null);
   const displayName = session?.user?.name ?? "";
   const parts = displayName.trim().split(/\s+/);

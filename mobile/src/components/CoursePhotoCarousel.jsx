@@ -81,6 +81,12 @@ export function CoursePhotoCarousel({
   }, [galleryRequest]);
   const [reportModal, setReportModal] = useState(false);
   const [reportPhotoId, setReportPhotoId] = useState(null);
+  // Pending hand-off from the full-screen gallery to the report sheet. Kept
+  // in a ref so if the user leaves the screen before it fires, we cancel it.
+  const reportOpenTimer = useRef(null);
+  useEffect(() => () => {
+    if (reportOpenTimer.current) clearTimeout(reportOpenTimer.current);
+  }, []);
 
   // Optimistic like state per photo (keys are numeric photo ids as strings)
   const [likeState, setLikeState] = useState({}); // { [photoId]: { liked, count } }
@@ -247,6 +253,7 @@ export function CoursePhotoCarousel({
     return (
       <View style={{ height }}>
         <CourseImagePlaceholder
+          slot="club_header"
           courseName={course.name}
           county={course.county}
           country={course.country}
@@ -407,7 +414,17 @@ export function CoursePhotoCarousel({
         getLiked={getLiked}
         getLikeCount={getLikeCount}
         onLike={handleLike}
-        onReport={openReport}
+        onReport={(photoId) => {
+          // The report sheet is its own Modal. A second Modal cannot open on
+          // top of the full-screen gallery (iOS ignores it, Android hides it
+          // behind), so close the gallery first, then show the sheet.
+          setGalleryOpen(false);
+          if (reportOpenTimer.current) clearTimeout(reportOpenTimer.current);
+          reportOpenTimer.current = setTimeout(() => {
+            reportOpenTimer.current = null;
+            openReport(photoId);
+          }, 400);
+        }}
       />
 
       {/* ── Report reason picker ──────────────────────────────────────────── */}

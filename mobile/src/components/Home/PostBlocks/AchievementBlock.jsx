@@ -1,42 +1,44 @@
 import React from "react";
 import { View, Text } from "react-native";
 import { Award } from "lucide-react-native";
-import { Radius } from "@/constants/theme";
+import { Colors } from "@/constants/theme";
 
 export function AchievementBlock({ post, md }) {
   return (
     <View
       style={{
-        marginHorizontal: 16,
-        marginBottom: 14,
-        borderRadius: Radius.xl,
+        marginHorizontal: 12,
+        marginBottom: 12,
+        borderRadius: 18,
         overflow: "hidden",
-        backgroundColor: "#2D1B4E",
-        padding: 20,
+        backgroundColor: Colors.green,
+        borderWidth: 1,
+        borderColor: "rgba(201, 168, 76, 0.45)",
+        padding: 18,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 15 }}>
         <View
           style={{
-            width: 64,
-            height: 64,
-            borderRadius: 32,
-            backgroundColor: "rgba(201,168,76,0.2)",
-            borderWidth: 2.5,
-            borderColor: "#C9952A",
+            width: 58,
+            height: 58,
+            borderRadius: 29,
+            backgroundColor: "rgba(201, 168, 76, 0.16)",
+            borderWidth: 2,
+            borderColor: Colors.gold,
             justifyContent: "center",
             alignItems: "center",
           }}
         >
-          <Award color="#C9952A" size={30} strokeWidth={1.5} />
+          <Award color={Colors.gold} size={27} strokeWidth={1.7} />
         </View>
         <View style={{ flex: 1 }}>
           <Text
             style={{
-              fontSize: 9,
+              fontSize: 9.5,
               fontWeight: "800",
-              letterSpacing: 2,
-              color: "rgba(201,168,76,0.8)",
+              letterSpacing: 1.9,
+              color: Colors.gold,
               marginBottom: 4,
             }}
           >
@@ -44,10 +46,11 @@ export function AchievementBlock({ post, md }) {
           </Text>
           <Text
             style={{
-              fontSize: 20,
-              fontWeight: "800",
-              color: "#fff",
-              lineHeight: 25,
+              fontSize: 19,
+              fontWeight: "400",
+              fontStyle: "italic",
+              color: Colors.ivory,
+              lineHeight: 24,
             }}
           >
             {md.achievement_name || "New Achievement"}
@@ -55,8 +58,8 @@ export function AchievementBlock({ post, md }) {
           {md.achievement_desc && (
             <Text
               style={{
-                fontSize: 12,
-                color: "rgba(255,255,255,0.65)",
+                fontSize: 12.5,
+                color: "rgba(245, 241, 235, 0.72)",
                 marginTop: 4,
                 lineHeight: 18,
               }}

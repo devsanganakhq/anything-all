@@ -10,8 +10,22 @@ export function ActivityHeadline({ post, meta, md }) {
   let headline = null;
   const name = post.course_name || md.course_name;
 
-  if (post.post_type === "played_course")
-    headline = `${first} played ${name || "a new course"}.`;
+  if (post.post_type === "played_course") {
+    const tagged = Array.isArray(post.tagged_friends)
+      ? post.tagged_friends
+          .map((f) => f?.first_name || (f?.name || "").split(" ")[0])
+          .filter(Boolean)
+      : [];
+    const withPartners =
+      tagged.length === 1
+        ? ` with ${tagged[0]}`
+        : tagged.length === 2
+          ? ` with ${tagged[0]} & ${tagged[1]}`
+          : tagged.length > 2
+            ? ` with ${tagged[0]}, ${tagged[1]} +${tagged.length - 2}`
+            : "";
+    headline = `${first} played ${name || "a new course"}${withPartners}.`;
+  }
   else if (post.post_type === "wishlist")
     headline = `${first} added ${name || "a course"} to their wish list.`;
   else if (post.post_type === "review")
@@ -26,6 +40,8 @@ export function ActivityHeadline({ post, meta, md }) {
     headline = `${first} is making progress through ${md.list_name || "a ranking list"}.`;
   else if (SHOW_RANKINGS && post.post_type === "ranking_complete")
     headline = `${first} completed ${md.list_name || "a ranking list"}!`;
+  else if (post.post_type === "list_complete")
+    headline = `${first} completed ${md.list_name || "a Heathland Links list"}!`;
   else if (post.post_type === "passport_complete")
     headline = `${first} completed the ${md.passport_name || "Passport Challenge"}!`;
   else if (post.post_type === "club_update")
@@ -36,13 +52,13 @@ export function ActivityHeadline({ post, meta, md }) {
 
   if (!headline) return null;
   return (
-    <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+    <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
       <Text
         style={{
-          fontSize: 16,
-          fontWeight: "700",
-          color: Colors.textPrimary,
-          lineHeight: 23,
+          fontSize: 14,
+          fontWeight: "500",
+          color: Colors.textSecondary,
+          lineHeight: 20,
         }}
       >
         {headline}

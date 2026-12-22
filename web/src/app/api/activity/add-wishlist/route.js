@@ -24,6 +24,13 @@ export async function POST(request) {
         `UPDATE courses SET wishlist_count = GREATEST(0, wishlist_count - 1) WHERE id = $1`,
         [courseId],
       );
+      // Remove the matching "saved" feed post(s); otherwise friends keep seeing
+      // the saved-course entry in Home even after the user un-saves it.
+      await sql(
+        `DELETE FROM feed_posts
+          WHERE author_id = $1 AND course_id = $2 AND post_type = 'wishlist'`,
+        [userId, courseId],
+      );
       return Response.json({ success: true, wishlisted: false });
     }
 

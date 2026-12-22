@@ -4,7 +4,9 @@
  * Never exposes email addresses.
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
   const userId = (await getSessionUserIdOrNull(request)) ?? 0;
@@ -12,6 +14,13 @@ export async function GET(request, { params }) {
   const communityId = parseInt(id, 10);
 
   try {
+    const visible = await sql(
+      `SELECT 1 FROM communities c WHERE c.id=$1 AND ${communityVisible("c")}`,
+      [communityId],
+    );
+    if (!visible.length)
+      return Response.json({ error: "Community not found" }, { status: 404 });
+
     // Must be a member to see member list
     const membership = await sql(
       `SELECT role FROM community_members WHERE community_id=$1 AND user_id=$2`,
@@ -37,7 +46,7 @@ export async function GET(request, { params }) {
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS name,
           u.profile_photo_url            AS avatar,
           u.location,
-          u.home_club_name               AS home_club,
+          ${visibleHomeClub("u", userId)}               AS home_club,
           u.handicap,
           cm.role,
           cm.joined_at,

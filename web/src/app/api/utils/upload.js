@@ -2,7 +2,11 @@
  * Shared upload helper — stores files in Amazon S3 and returns a public URL.
  * Accepts: { url }, { base64 }, { buffer }, or a File/Blob-like object.
  */
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { randomUUID } from "crypto";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 
@@ -239,6 +243,33 @@ async function upload(opts) {
   return uploadToS3(opts);
 }
 
+/**
+ * Best-effort removal of files this app uploaded (`<S3_PUBLIC_BASE_URL>/uploads/…`).
+ * Foreign URLs are ignored. Never throws: the database row is the source of
+ * truth and has already been cleared by the caller.
+ */
+async function deleteUploadedObjects(urls = []) {
+  try {
+    const { bucket, publicBase } = getS3Config();
+    const prefix = `${publicBase}/`;
+    const keys = [...new Set(urls)]
+      .filter((u) => typeof u === "string" && u.startsWith(prefix))
+      .map((u) => u.slice(prefix.length))
+      .filter((key) => /^uploads\/[A-Za-z0-9-]+\.[a-z]+$/.test(key));
+    if (!keys.length) return 0;
+    await getS3Client().send(
+      new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
+      }),
+    );
+    return keys.length;
+  } catch (error) {
+    console.error("Upload cleanup failed", { name: error?.name });
+    return 0;
+  }
+}
+
 function uploadErrorStatus(error) {
   const status = error?.status;
   if ([400, 401, 403, 413, 429].includes(status)) return status;
@@ -251,5 +282,6 @@ export {
   uploadToAnything,
   handleUploadRequest,
   uploadErrorStatus,
+  deleteUploadedObjects,
 };
 export default upload;

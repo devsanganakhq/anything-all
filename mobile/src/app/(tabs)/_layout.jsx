@@ -1,8 +1,8 @@
 import { Tabs } from "expo-router";
-import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Home, Compass, BookOpen, Users, User } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Colors, TabBar } from "@/constants/theme";
+import { Colors, TabBar, TIGHT_FONT_SCALE } from "@/constants/theme";
 
 const {
   height: BAR_HEIGHT,
@@ -22,7 +22,7 @@ function TabIcon({ Icon, color, focused }) {
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
-  const barHeight = BAR_HEIGHT + Math.max(0, fontScale - 1) * 24;
+  const barHeight = BAR_HEIGHT + Math.max(0, Math.min(fontScale, TIGHT_FONT_SCALE) - 1) * 24;
 
   return (
     <Tabs
@@ -53,14 +53,17 @@ export default function TabLayout() {
           paddingHorizontal: 0,
         },
         tabBarLabelPosition: "below-icon",
-        tabBarAllowFontScaling: true,
-        tabBarLabelStyle: {
-          fontSize: 9.5,
-          fontWeight: "600",
-          letterSpacing: 0,
-          marginTop: 3,
-          marginBottom: 0,
-        },
+        tabBarLabel: ({ children, color }) => (
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={TIGHT_FONT_SCALE}
+            style={{ color, fontSize: 9.5, fontWeight: "600", marginTop: 3 }}
+          >
+            {children}
+          </Text>
+        ),
       }}
     >
       {/* ── Visible tabs ── */}

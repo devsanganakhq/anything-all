@@ -21,6 +21,7 @@ import NeonAdapter from "./adapter";
 import { getHTMLForErrorPage } from "./get-html-for-error-page";
 import { isAuthAction } from "./is-auth-action";
 import { API_BASENAME, api } from "./route-builder";
+import { issueVerificationEmail } from "../src/app/api/utils/emailVerification";
 
 neonConfig.webSocketConstructor = ws;
 
@@ -88,7 +89,7 @@ export function createApp() {
         details: [
           {
             appID: `${team}.com.heathlandlinks.app`,
-            paths: ["/course/*", "/feed/*", "/lists/*"],
+            paths: ["/course/*", "/feed/*", "/lists/*", "/passport/*"],
           },
         ],
       },
@@ -96,6 +97,15 @@ export function createApp() {
   });
 
   app.onError((err, c) => {
+    // API callers (the mobile app) need a real status code and never a stack
+    // trace. The HTML error page below is a builder-sandbox artefact that
+    // answered 200 and exposed internal paths.
+    if (c.req.path.startsWith("/api/")) {
+      if ((err as { code?: string })?.code === "UNAUTHENTICATED")
+        return c.json({ error: "Sign in required" }, 401);
+      console.error(`Unhandled API error on ${c.req.method} ${c.req.path}:`, err);
+      return c.json({ error: "Something went wrong. Please try again." }, 500);
+    }
     if (c.req.method !== "GET") {
       return c.json(
         {
@@ -242,9 +252,13 @@ export function createApp() {
               },
             },
             authorize: async (credentials) => {
-              const { email, password } = credentials;
+              const { password } = credentials;
+              const email =
+                typeof credentials.email === "string"
+                  ? credentials.email.trim().toLowerCase()
+                  : "";
               if (!email || !password) return null;
-              if (typeof email !== "string" || typeof password !== "string") {
+              if (typeof password !== "string") {
                 return null;
               }
 
@@ -307,6 +321,13 @@ export function createApp() {
                   userId: newUser.id,
                   providerAccountId: newUser.id,
                   provider: "credentials",
+                });
+                // Non-blocking 24h verification email on signup (Addition D)
+                issueVerificationEmail({
+                  email,
+                  firstName: typeof name === "string" ? name : null,
+                }).catch((err) => {
+                  console.error("[verify-email] signup email dispatch failed:", err?.message || err);
                 });
                 return newUser;
               }

@@ -156,6 +156,7 @@ export async function GET(request) {
           AND r.ranking_year = ANY($2)
           AND r.is_active = true
           AND r.verification_status = ANY($3)
+          AND COALESCE(c.is_hidden, false) = false
         GROUP BY r.ranking_name
         ORDER BY ARRAY_POSITION($1, r.ranking_name)`,
       [
@@ -219,16 +220,23 @@ export async function GET(request) {
     });
 
     // ── 2. Community-computed lists ───────────────────────────────────────────
+    // Most played, trending (7 days), and highest rated are capped at Top 25
+    // to keep the map responsive and scannable.
+    const communityTopLimit = Math.min(preview, 25);
+
     const topRated = await sql(
       `SELECT
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+          'rating' AS rank_metric, ROUND(c.community_rating::numeric, 1) AS rank_value,
           ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST) AS position
         FROM public.courses c
+        WHERE c.community_rating > 0
+          AND COALESCE(c.is_hidden, false) = false
         ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST
         LIMIT $1`,
-      [preview],
+      [communityTopLimit],
     );
 
     const mostPlayed = await sql(
@@ -236,11 +244,14 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          ROW_NUMBER() OVER (ORDER BY c.played_count DESC NULLS LAST) AS position
+          'rounds' AS rank_metric, c.played_count AS rank_value,
+          ROW_NUMBER() OVER (ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST) AS position
         FROM public.courses c
-        ORDER BY c.played_count DESC NULLS LAST
+        WHERE c.played_count > 0
+          AND COALESCE(c.is_hidden, false) = false
+        ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST
         LIMIT $1`,
-      [preview],
+      [communityTopLimit],
     );
 
     const trending = await sql(
@@ -248,17 +259,19 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          COUNT(pc.id)::int AS recent_plays,
-          ROW_NUMBER() OVER (ORDER BY COUNT(pc.id) DESC) AS position
+          COUNT(r.id)::int AS recent_plays,
+          'recent_rounds' AS rank_metric, COUNT(r.id)::int AS rank_value,
+          ROW_NUMBER() OVER (ORDER BY COUNT(r.id) DESC, c.community_rating DESC NULLS LAST, c.id) AS position
         FROM public.courses c
-        INNER JOIN public.played_courses pc
-          ON pc.course_id = c.id
-         AND COALESCE(pc.date_played, pc.created_at::date)
-               >= (CURRENT_DATE - INTERVAL '7 days')
+        INNER JOIN public.course_rounds r
+          ON r.course_id = c.id
+         AND r.date_played >= (CURRENT_DATE - INTERVAL '7 days')
+         AND r.date_played <= CURRENT_DATE
+        WHERE COALESCE(c.is_hidden, false) = false
         GROUP BY c.id
-        ORDER BY COUNT(pc.id) DESC
+        ORDER BY COUNT(r.id) DESC, c.community_rating DESC NULLS LAST, c.id
         LIMIT $1`,
-      [preview],
+      [communityTopLimit],
     );
 
     const hiddenGems = await sql(
@@ -268,7 +281,8 @@ export async function GET(request) {
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
           ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST) AS position
         FROM public.courses c
-        WHERE c.played_count < 3 OR c.played_count IS NULL
+        WHERE (c.played_count < 3 OR c.played_count IS NULL)
+          AND COALESCE(c.is_hidden, false) = false
         ORDER BY c.community_rating DESC NULLS LAST
         LIMIT $1`,
       [preview],
@@ -277,9 +291,9 @@ export async function GET(request) {
     const destinations = await sql(`WITH destinations AS (
       SELECT CASE WHEN LOWER(TRIM(country)) IN ('usa','united states','united states of america') THEN 'USA'
         WHEN LOWER(TRIM(country)) IN ('uae','united arab emirates') THEN 'UAE' ELSE TRIM(country) END AS country,
-        community_rating,latitude,longitude FROM courses WHERE country IS NOT NULL AND TRIM(country)<>''
+        community_rating,latitude,longitude FROM courses WHERE country IS NOT NULL AND TRIM(country)<>'' AND COALESCE(is_hidden, false) = false
       UNION ALL SELECT 'Hawaii',community_rating,latitude,longitude FROM courses
-      WHERE LOWER(TRIM(country)) IN ('usa','united states','united states of america') AND LOWER(TRIM(region))='hawaii'
+      WHERE LOWER(TRIM(country)) IN ('usa','united states','united states of america') AND LOWER(TRIM(region))='hawaii' AND COALESCE(is_hidden, false) = false
     ) SELECT country,COUNT(*)::int AS course_count,ROUND(AVG(community_rating)::numeric,2) AS avg_rating,
      MIN(latitude) AS lat,MIN(longitude) AS lng FROM destinations GROUP BY country ORDER BY course_count DESC,country`);
 

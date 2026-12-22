@@ -10,6 +10,11 @@ import { getSessionUserId } from "@/app/api/utils/getUserId";
 
 const LIMIT = 50;
 
+// Golfers the viewer ($1) may see on leaderboards: all non-suspended golfers
+// (including private accounts), never anyone on either side of a block.
+const VISIBLE = `(u.id = $1 OR NOT EXISTS (SELECT 1 FROM friendships b WHERE b.status = 'blocked'
+  AND ((b.user_id = $1 AND b.friend_id = u.id) OR (b.friend_id = $1 AND b.user_id = u.id))))`;
+
 export async function GET(request) {
   const USER_ID = await getSessionUserId(request);
   const { searchParams } = new URL(request.url);
@@ -22,7 +27,7 @@ export async function GET(request) {
         : "";
 
     let scopeJoin = "";
-    let scopeWhere = "WHERE u.is_suspended = false";
+    let scopeWhere = `WHERE u.is_suspended = false AND ${VISIBLE}`;
     const params = [USER_ID];
 
     if (scope === "friends") {
@@ -71,7 +76,6 @@ export async function GET(request) {
           SELECT
             u.id,
             NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), '') AS name,
-            u.email,
             u.profile_photo_url AS avatar,
             COALESCE(
               NULLIF(TRIM(u.location), ''),
@@ -90,13 +94,13 @@ export async function GET(request) {
             ON pc.user_id = u.id
             ${yearFilter}
           ${scopeWhere}
-          GROUP BY u.id, u.first_name, u.last_name, u.email, u.profile_photo_url, u.location
+          GROUP BY u.id, u.first_name, u.last_name, u.profile_photo_url, u.location
           HAVING COUNT(pc.id) > 0 OR u.id = $1
         ),
         ranked AS (
           SELECT
             id,
-            COALESCE(name, SPLIT_PART(email, '@', 1), 'Golfer') AS name,
+            COALESCE(name, 'Golfer') AS name,
             avatar,
             country,
             courses,
@@ -119,7 +123,6 @@ export async function GET(request) {
             SELECT
               u.id,
               NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), '') AS name,
-              u.email,
               u.profile_photo_url AS avatar,
               COALESCE(
                 NULLIF(TRIM(u.location), ''),
@@ -147,7 +150,7 @@ export async function GET(request) {
             LEFT JOIN played_courses pc
               ON pc.user_id = u.id
               ${yearFilter}
-            WHERE u.is_suspended = false
+            WHERE u.is_suspended = false AND ${VISIBLE}
             GROUP BY u.id
           ),
           my_rank AS (
@@ -158,7 +161,7 @@ export async function GET(request) {
           )
           SELECT
             c.id,
-            COALESCE(c.name, SPLIT_PART(c.email, '@', 1), 'Golfer') AS name,
+            COALESCE(c.name, 'Golfer') AS name,
             c.avatar,
             c.country,
             c.courses,

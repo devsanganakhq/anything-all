@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import { useLocalSearchParams } from "expo-router";
 /**
  * Passport — Wish List
@@ -69,8 +70,7 @@ export default function WishlistScreen() {
       return res.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["passport-wishlist", userId] });
-      qc.invalidateQueries({ queryKey: ["passport-stats"] });
+      invalidateAfter("wishlist");
     },
   });
 
@@ -125,7 +125,7 @@ export default function WishlistScreen() {
                     fontWeight: "700",
                     color: Colors.textPrimary,
                   }}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {title}
                 </Text>
@@ -136,7 +136,7 @@ export default function WishlistScreen() {
                       color: Colors.textSecondary,
                       marginTop: 2,
                     }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {subtitle}
                   </Text>
@@ -156,7 +156,7 @@ export default function WishlistScreen() {
                   />
                   <Text
                     style={{ fontSize: 11, color: Colors.textSecondary }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {location}
                   </Text>
