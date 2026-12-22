@@ -14,6 +14,11 @@ import { feedVisibility } from "@/app/api/utils/feedVisibility";
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { visibleHomeClub } from "@/app/api/utils/homeClub";
+import {
+  hasRoundTagsTable,
+  TAGGED_FRIENDS_JSON_SQL,
+  ACCEPTED_TAG_AUDIENCE_SQL,
+} from "@/app/api/utils/roundTags";
 
 // $1 is always the viewer.
 const FRIEND_OF_VIEWER = `EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted'
@@ -114,7 +119,18 @@ export async function GET(request) {
     // feedVisibility (below) already limits every tab to the viewer's own
     // posts, friends' posts, and public posts from public profiles, so each
     // tab only narrows WHO the author is.
-    const audience = feedAudience(filter);
+    const hasTags = await hasRoundTagsTable();
+    const baseAudience = feedAudience(filter);
+    const audience =
+      hasTags && (filter === "all" || filter === "friends")
+        ? `(${baseAudience} OR ${ACCEPTED_TAG_AUDIENCE_SQL})`
+        : baseAudience;
+    const visibility = hasTags
+      ? `(${feedVisibility} OR (fp.deleted_at IS NULL AND COALESCE(u.is_suspended,false)=false AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$1 AND b.friend_id=fp.author_id) OR (b.friend_id=$1 AND b.user_id=fp.author_id))) AND ${ACCEPTED_TAG_AUDIENCE_SQL}))`
+      : feedVisibility;
+    const taggedFriendsCol = hasTags
+      ? `${TAGGED_FRIENDS_JSON_SQL} AS tagged_friends,`
+      : `'[]'::json AS tagged_friends,`;
 
     // ── Main query ─────────────────────────────────────────────────────────
     const rows = await sql(
@@ -160,6 +176,9 @@ export async function GET(request) {
 
           -- Comments
           (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id AND deleted_at IS NULL) AS comment_count,
+
+          -- Accepted tagged playing partners (Addition A)
+          ${taggedFriendsCol}
 
           -- Primary photo: feed_post_media, else approved course photos for this round
           COALESCE(
@@ -242,7 +261,7 @@ export async function GET(request) {
         LEFT JOIN course_rounds rd ON rd.id=(fp.metadata->>'round_id')::int
 
         WHERE ${audience}
-          AND ${feedVisibility}
+          AND ${visibility}
           AND fp.is_sponsored = false
           AND NOT EXISTS (SELECT 1 FROM friendships blocked
             WHERE blocked.status = 'blocked'
@@ -261,7 +280,7 @@ export async function GET(request) {
       `SELECT COUNT(DISTINCT fp.id)::int AS total
         FROM feed_posts fp JOIN users u ON fp.author_id = u.id
         WHERE ${audience}
-          AND ${feedVisibility}
+          AND ${visibility}
           AND fp.is_sponsored = false
           AND NOT EXISTS (SELECT 1 FROM friendships blocked
             WHERE blocked.status = 'blocked'
@@ -296,10 +315,21 @@ export async function GET(request) {
         } catch {}
       }
 
+      let taggedFriends = [];
+      if (p.tagged_friends) {
+        try {
+          taggedFriends =
+            typeof p.tagged_friends === "string"
+              ? JSON.parse(p.tagged_friends)
+              : p.tagged_friends;
+        } catch {}
+      }
+
       return {
         ...p,
         metadata: meta,
         photo_urls: photoUrls.filter(Boolean),
+        tagged_friends: Array.isArray(taggedFriends) ? taggedFriends : [],
         rating: p.rating
           ? Number(p.rating)
           : meta.rating

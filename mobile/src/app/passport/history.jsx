@@ -5,12 +5,14 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Colors, Spacing, Radius } from "@/constants/theme";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
+import { invalidateAfter } from "@/utils/queryInvalidation";
 export default function History() {
   const router = useRouter(),
     insets = useSafeAreaInsets(),
@@ -41,6 +43,20 @@ export default function History() {
   });
   const rows = data?.pages.flatMap((page) => page[kind]) || [];
   const currentUserId = data?.pages[0]?.currentUserId;
+  const removeTagMutation = useMutation({
+    mutationFn: async (roundId) => {
+      const r = await fetch(`/api/activity/rounds/${roundId}/tags`, {
+        method: "DELETE",
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || "Unable to remove tag");
+      }
+      return r.json();
+    },
+    onSuccess: () => invalidateAfter("activity", "feed"),
+    onError: (e) => Alert.alert("Unable to remove tag", e.message),
+  });
   return (
     <View
       style={{ flex: 1, paddingTop: insets.top, backgroundColor: Colors.ivory }}
@@ -137,6 +153,32 @@ export default function History() {
                 {String(item.date_played).slice(0, 10)}
                 {item.rating ? ` · ${Number(item.rating).toFixed(1)}/5` : ""}
               </Text>
+              {kind === "rounds" && item.is_tagged ? (
+                <Text
+                  style={{
+                    color: Colors.green,
+                    fontSize: 12,
+                    fontWeight: "600",
+                    marginTop: 4,
+                  }}
+                >
+                  Tagged by {item.tagged_by_name || "a friend"}
+                </Text>
+              ) : kind === "rounds" &&
+                Array.isArray(item.tagged_friends) &&
+                item.tagged_friends.length > 0 ? (
+                <Text
+                  style={{
+                    color: Colors.green,
+                    fontSize: 12,
+                    fontWeight: "600",
+                    marginTop: 4,
+                  }}
+                >
+                  Played with{" "}
+                  {item.tagged_friends.map((f) => f.name).join(", ")}
+                </Text>
+              ) : null}
               <Text style={{ color: Colors.textSecondary, marginTop: 8 }}>
                 {item.review_text || item.comments}
               </Text>
@@ -144,29 +186,50 @@ export default function History() {
                 urls={item.photos}
                 style={{ marginHorizontal: -16, marginTop: 10 }}
               />
-              {(!userId || Number(userId) === currentUserId) && (
-                <TouchableOpacity
-                  onPress={() =>
-                    router.push({
-                      pathname: "/activity/mark-played",
-                      params: {
-                        courseId: item.course_id,
-                        courseName: item.course_name,
-                        // A review's round is edited through its review.
-                        mode: kind === "reviews" || item.review_id ? "review" : "round",
-                        activityId: String(
-                          kind === "rounds" && item.review_id ? item.review_id : item.id,
-                        ),
-                      },
-                    })
-                  }
-                  style={{ paddingVertical: 12 }}
-                >
-                  <Text style={{ color: Colors.green }}>
-                    Edit {kind === "reviews" || item.review_id ? "review" : "round"}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              {(!userId || Number(userId) === currentUserId) &&
+                (kind === "rounds" && item.is_tagged ? (
+                  <TouchableOpacity
+                    onPress={() =>
+                      Alert.alert(
+                        "Remove tag?",
+                        "This round will no longer appear on your Passport or feed.",
+                        [
+                          { text: "Cancel", style: "cancel" },
+                          {
+                            text: "Remove tag",
+                            style: "destructive",
+                            onPress: () => removeTagMutation.mutate(item.id),
+                          },
+                        ],
+                      )
+                    }
+                    style={{ paddingVertical: 12 }}
+                  >
+                    <Text style={{ color: Colors.error }}>Remove tag</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    onPress={() =>
+                      router.push({
+                        pathname: "/activity/mark-played",
+                        params: {
+                          courseId: item.course_id,
+                          courseName: item.course_name,
+                          // A review's round is edited through its review.
+                          mode: kind === "reviews" || item.review_id ? "review" : "round",
+                          activityId: String(
+                            kind === "rounds" && item.review_id ? item.review_id : item.id,
+                          ),
+                        },
+                      })
+                    }
+                    style={{ paddingVertical: 12 }}
+                  >
+                    <Text style={{ color: Colors.green }}>
+                      Edit {kind === "reviews" || item.review_id ? "review" : "round"}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
             </View>
           )}
         />

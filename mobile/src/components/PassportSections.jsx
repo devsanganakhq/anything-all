@@ -18,10 +18,12 @@ import {
   ScrollView,
   ActivityIndicator,
   useWindowDimensions,
+  Alert,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, PenLine } from "lucide-react-native";
+import { ChevronRight, PenLine, X } from "lucide-react-native";
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import { Colors, Radius, Shadow } from "@/constants/theme";
 import {
   courseDisplayName,
@@ -369,11 +371,48 @@ function PassportRow({ kind, item, isOwn, last }) {
               {isRound && item.review_id ? (
                 <Text style={{ color: Colors.green, fontSize: 11, fontWeight: "700" }}>· Reviewed</Text>
               ) : null}
+              {isRound && item.is_tagged ? (
+                <Text style={{ color: Colors.green, fontSize: 11, fontWeight: "700" }}>
+                  · Tagged by {item.tagged_by_name || "a friend"}
+                </Text>
+              ) : isRound && Array.isArray(item.tagged_friends) && item.tagged_friends.length > 0 ? (
+                <Text style={{ color: Colors.green, fontSize: 11, fontWeight: "600" }}>
+                  · with {item.tagged_friends.map((f) => f.name).join(", ")}
+                </Text>
+              ) : null}
             </View>
           </>
         )}
       </TouchableOpacity>
-      {isOwn && (isReview || isRound) ? (
+      {isOwn && isRound && item.is_tagged ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Remove tag"
+          onPress={() =>
+            Alert.alert(
+              "Remove tag?",
+              "This round will no longer appear on your Passport or feed.",
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Remove tag",
+                  style: "destructive",
+                  onPress: async () => {
+                    const r = await fetch(`/api/activity/rounds/${item.id}/tags`, {
+                      method: "DELETE",
+                    });
+                    if (r.ok) invalidateAfter("activity", "feed");
+                  },
+                },
+              ],
+            )
+          }
+          hitSlop={8}
+          style={{ padding: 12 }}
+        >
+          <X size={15} color={Colors.error} strokeWidth={2} />
+        </TouchableOpacity>
+      ) : isOwn && (isReview || isRound) ? (
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel={`Edit ${isReview || item.review_id ? "review" : "round"}`}

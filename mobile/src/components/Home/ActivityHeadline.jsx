@@ -10,8 +10,22 @@ export function ActivityHeadline({ post, meta, md }) {
   let headline = null;
   const name = post.course_name || md.course_name;
 
-  if (post.post_type === "played_course")
-    headline = `${first} played ${name || "a new course"}.`;
+  if (post.post_type === "played_course") {
+    const tagged = Array.isArray(post.tagged_friends)
+      ? post.tagged_friends
+          .map((f) => f?.first_name || (f?.name || "").split(" ")[0])
+          .filter(Boolean)
+      : [];
+    const withPartners =
+      tagged.length === 1
+        ? ` with ${tagged[0]}`
+        : tagged.length === 2
+          ? ` with ${tagged[0]} & ${tagged[1]}`
+          : tagged.length > 2
+            ? ` with ${tagged[0]}, ${tagged[1]} +${tagged.length - 2}`
+            : "";
+    headline = `${first} played ${name || "a new course"}${withPartners}.`;
+  }
   else if (post.post_type === "wishlist")
     headline = `${first} added ${name || "a course"} to their wish list.`;
   else if (post.post_type === "review")

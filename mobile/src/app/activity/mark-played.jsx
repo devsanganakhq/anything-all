@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { X, Star, Camera, ImageIcon, CheckCircle } from "lucide-react-native";
+import { X, Star, Camera, ImageIcon, CheckCircle, Users } from "lucide-react-native";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import * as ImagePickerLib from "expo-image-picker";
 import { Image } from "expo-image";
@@ -114,6 +114,36 @@ export default function MarkPlayedScreen() {
   const [photoError, setPhotoError] = useState(null);
   const [upload, { loading: uploading }] = useUpload();
 
+  // Addition A — Tag friends played with on a new round
+  const [taggedFriendIds, setTaggedFriendIds] = useState([]);
+  const [friendFilter, setFriendFilter] = useState("");
+  const { data: friendsData } = useQuery({
+    queryKey: ["friends", "accepted"],
+    enabled: !isList && !isEdit && mode === "round",
+    queryFn: async () => {
+      const r = await fetch("/api/friends/list?status=accepted");
+      if (!r.ok) return { friends: [] };
+      return r.json();
+    },
+  });
+  const acceptedFriends = friendsData?.friends ?? [];
+  const filteredFriends = friendFilter.trim()
+    ? acceptedFriends.filter((f) =>
+        (f.friend_name || "")
+          .toLowerCase()
+          .includes(friendFilter.trim().toLowerCase()),
+      )
+    : acceptedFriends;
+  const toggleTaggedFriend = useCallback((friendId) => {
+    setTaggedFriendIds((prev) =>
+      prev.includes(friendId)
+        ? prev.filter((id) => id !== friendId)
+        : prev.length >= 10
+          ? prev
+          : [...prev, friendId],
+    );
+  }, []);
+
   useEffect(() => {
     if (!existing) return;
     setRating(Number(existing.rating) || 0);
@@ -195,6 +225,10 @@ export default function MarkPlayedScreen() {
               : undefined,
           rating,
           feeBand,
+          taggedFriendIds:
+            mode === "round" && !isList && !isEdit && taggedFriendIds.length > 0
+              ? taggedFriendIds
+              : undefined,
           requestId: requestId.current,
         }),
       });
@@ -525,6 +559,127 @@ export default function MarkPlayedScreen() {
             value={reviewText}
             onChangeText={setReviewText}
           />
+
+          {/* Tag friends played with (Addition A — new rounds only) */}
+          {mode === "round" && !isList && !isEdit && (
+            <View style={{ marginBottom: 26 }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 8,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 9,
+                    fontWeight: "700",
+                    letterSpacing: 1.5,
+                    color: Colors.textSecondary,
+                  }}
+                >
+                  PLAYED WITH (OPTIONAL)
+                </Text>
+                {taggedFriendIds.length > 0 && (
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "600",
+                      color: Colors.green,
+                    }}
+                  >
+                    {taggedFriendIds.length} tagged
+                  </Text>
+                )}
+              </View>
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: Colors.textSecondary,
+                  marginBottom: 12,
+                  lineHeight: 18,
+                }}
+              >
+                Tag friends you played this round with. They will get a notification and can accept to show it on their passport and feed.
+              </Text>
+              {acceptedFriends.length === 0 ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: 12,
+                    borderRadius: Radius.sm,
+                    backgroundColor: Colors.white,
+                    borderWidth: 1,
+                    borderColor: Colors.border,
+                  }}
+                >
+                  <Users size={15} color={Colors.textMuted} strokeWidth={1.8} />
+                  <Text style={{ fontSize: 12, color: Colors.textMuted, flex: 1 }}>
+                    Add friends first to tag playing partners in your rounds.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  {acceptedFriends.length > 6 && (
+                    <TextInput
+                      style={{
+                        backgroundColor: Colors.white,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        borderRadius: Radius.sm,
+                        borderWidth: 1,
+                        borderColor: Colors.border,
+                        color: Colors.textPrimary,
+                        fontSize: 13,
+                        marginBottom: 10,
+                      }}
+                      placeholder="Filter friends…"
+                      placeholderTextColor={Colors.textMuted}
+                      value={friendFilter}
+                      onChangeText={setFriendFilter}
+                    />
+                  )}
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    {filteredFriends.map((f) => {
+                      const selected = taggedFriendIds.includes(f.friend_id);
+                      return (
+                        <TouchableOpacity
+                          key={f.friend_id}
+                          onPress={() => toggleTaggedFriend(f.friend_id)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selected }}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: Radius.pill,
+                            backgroundColor: selected ? Colors.green : Colors.white,
+                            borderWidth: 1,
+                            borderColor: selected ? Colors.green : Colors.border,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: selected ? Colors.ivory : Colors.textPrimary,
+                            }}
+                          >
+                            {selected ? `✓ ${f.friend_name}` : f.friend_name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
+            </View>
+          )}
 
           {/* Photos section */}
           <Text

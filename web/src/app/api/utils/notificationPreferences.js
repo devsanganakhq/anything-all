@@ -1,7 +1,7 @@
 // Only phone push is filtered by these categories. The bell is independent.
 export function pushCategorySQL(type) {
   return `CASE
-    WHEN ${type} IN ('friend_request','friend_accepted') THEN 'friend_requests'
+    WHEN ${type} IN ('friend_request','friend_accepted','round_tag') THEN 'friend_requests'
     WHEN ${type} IN ('feed_like','activity_like','photo_like','community_post_like') THEN 'likes'
     WHEN ${type} IN ('feed_comment','activity_comment','community_post_comment') THEN 'comments'
     WHEN ${type} IN ('follow','mention') THEN 'follows'

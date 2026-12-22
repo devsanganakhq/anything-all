@@ -1,0 +1,204 @@
+/**
+ * Round tagging (collabs) API — Addition A.
+ *
+ * GET    /api/activity/rounds/:id/tags — list tags on a round
+ * POST   /api/activity/rounds/:id/tags — author tags additional accepted friends
+ * PATCH  /api/activity/rounds/:id/tags — tagged friend accepts or declines ({ action: 'accept'|'decline' })
+ * DELETE /api/activity/rounds/:id/tags — tagged friend removes their own tag, or author removes a tagged friend
+ *
+ * NOTE: Accepting or removing a tag NEVER modifies course_rounds, played_courses,
+ * courses.played_count, or rankings.
+ */
+import sql from "@/app/api/utils/sql";
+import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { hasRoundTagsTable, tagFriendsOnRound } from "@/app/api/utils/roundTags";
+
+function parseRoundId(params) {
+  const id = Number(params?.id);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+export async function GET(request, { params }) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+  const roundId = parseRoundId(params);
+  if (!roundId)
+    return Response.json({ error: "Invalid round ID" }, { status: 400 });
+  if (!(await hasRoundTagsTable()))
+    return Response.json({ tags: [] });
+
+  try {
+    const [round] = await sql(
+      `SELECT id, user_id FROM course_rounds WHERE id = $1`,
+      [roundId],
+    );
+    if (!round)
+      return Response.json({ error: "Round not found" }, { status: 404 });
+
+    const isAuthor = Number(round.user_id) === Number(userId);
+    const tags = await sql(
+      `SELECT crt.id, crt.round_id, crt.tagged_user_id AS user_id,
+              crt.tagged_by_user_id, crt.status, crt.responded_at, crt.created_at,
+              COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS name,
+              u.profile_photo_url AS avatar
+       FROM course_round_tags crt
+       JOIN users u ON u.id = crt.tagged_user_id
+       WHERE crt.round_id = $1
+         AND COALESCE(u.is_suspended, false) = false
+         AND ($2::boolean OR crt.status = 'accepted' OR crt.tagged_user_id = $3)
+       ORDER BY crt.created_at ASC`,
+      [roundId, isAuthor, userId],
+    );
+    return Response.json({ tags });
+  } catch (error) {
+    console.error("Round tags GET error:", error);
+    return Response.json({ error: "Unable to load tags" }, { status: 500 });
+  }
+}
+
+export async function POST(request, { params }) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+  const roundId = parseRoundId(params);
+  if (!roundId)
+    return Response.json({ error: "Invalid round ID" }, { status: 400 });
+
+  const body = await request.json().catch(() => null);
+  const friendIds = body?.friendIds ?? body?.taggedFriendIds;
+  if (!Array.isArray(friendIds) || !friendIds.length) {
+    return Response.json({ error: "friendIds is required" }, { status: 400 });
+  }
+
+  try {
+    const [round] = await sql(
+      `SELECT id, user_id, course_id FROM course_rounds WHERE id = $1`,
+      [roundId],
+    );
+    if (!round)
+      return Response.json({ error: "Round not found" }, { status: 404 });
+    if (Number(round.user_id) !== Number(userId))
+      return Response.json({ error: "Only the round author can tag friends" }, { status: 403 });
+
+    const tags = await tagFriendsOnRound({
+      roundId: round.id,
+      authorId: userId,
+      courseId: round.course_id,
+      friendIds,
+    });
+    return Response.json({ tags }, { status: 201 });
+  } catch (error) {
+    console.error("Round tags POST error:", error);
+    return Response.json({ error: "Unable to tag friends" }, { status: 500 });
+  }
+}
+
+export async function PATCH(request, { params }) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+  const roundId = parseRoundId(params);
+  if (!roundId)
+    return Response.json({ error: "Invalid round ID" }, { status: 400 });
+
+  const body = await request.json().catch(() => null);
+  const action = String(body?.action || "").toLowerCase();
+  if (action !== "accept" && action !== "decline") {
+    return Response.json(
+      { error: "action must be 'accept' or 'decline'" },
+      { status: 400 },
+    );
+  }
+
+  try {
+    if (!(await hasRoundTagsTable())) {
+      return Response.json({ error: "Round tags not available" }, { status: 404 });
+    }
+    const nextStatus = action === "accept" ? "accepted" : "declined";
+    const rows = await sql(
+      `UPDATE course_round_tags
+       SET status = $3, responded_at = NOW()
+       WHERE round_id = $1 AND tagged_user_id = $2
+       RETURNING *`,
+      [roundId, userId, nextStatus],
+    );
+    if (!rows.length) {
+      return Response.json({ error: "Tag not found" }, { status: 404 });
+    }
+
+    // Mark the corresponding round_tag notification read
+    await sql(
+      `UPDATE notifications
+       SET read_at = COALESCE(read_at, NOW())
+       WHERE user_id = $1
+         AND event_key = $2`,
+      [userId, `round-tag:${roundId}:${userId}`],
+    );
+
+    return Response.json({ tag: rows[0], status: nextStatus });
+  } catch (error) {
+    console.error("Round tags PATCH error:", error);
+    return Response.json({ error: "Unable to update tag" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request, { params }) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+  const roundId = parseRoundId(params);
+  if (!roundId)
+    return Response.json({ error: "Invalid round ID" }, { status: 400 });
+
+  try {
+    if (!(await hasRoundTagsTable())) {
+      return Response.json({ removed: false }, { status: 404 });
+    }
+    const url = new URL(request.url);
+    const body = await request.json().catch(() => ({}));
+    const requestedTarget = Number(url.searchParams.get("userId") || body?.userId || userId);
+    const targetUserId =
+      Number.isSafeInteger(requestedTarget) && requestedTarget > 0
+        ? requestedTarget
+        : userId;
+
+    if (targetUserId !== Number(userId)) {
+      // Only the round author can remove another user's tag.
+      const [round] = await sql(
+        `SELECT user_id FROM course_rounds WHERE id = $1`,
+        [roundId],
+      );
+      if (!round)
+        return Response.json({ error: "Round not found" }, { status: 404 });
+      if (Number(round.user_id) !== Number(userId))
+        return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const deleted = await sql(
+      `DELETE FROM course_round_tags
+       WHERE round_id = $1 AND tagged_user_id = $2
+       RETURNING id`,
+      [roundId, targetUserId],
+    );
+    if (!deleted.length) {
+      return Response.json({ error: "Tag not found" }, { status: 404 });
+    }
+    return Response.json({ removed: true });
+  } catch (error) {
+    console.error("Round tags DELETE error:", error);
+    return Response.json({ error: "Unable to remove tag" }, { status: 500 });
+  }
+}

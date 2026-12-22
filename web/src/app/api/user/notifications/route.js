@@ -10,12 +10,22 @@ import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
 import { ensureCommunityInvitesTable } from "@/app/api/utils/ensureCommunityInvitesTable";
+import { hasRoundTagsTable } from "@/app/api/utils/roundTags";
 
 export async function GET(request) {
   try {
     const userId = await getSessionUserId(request);
     await ensureCommunityJoinRequestsTable();
     await ensureCommunityInvitesTable();
+    const hasRoundTags = await hasRoundTagsTable();
+    const roundTagCol = hasRoundTags
+      ? `(SELECT crt.round_id FROM course_round_tags crt
+            WHERE n.notification_type = 'round_tag'
+              AND crt.tagged_user_id = $1
+              AND crt.status = 'pending'
+              AND n.event_key = 'round-tag:' || crt.round_id || ':' || $1
+            LIMIT 1) AS round_tag_round_id,`
+      : `NULL::int AS round_tag_round_id,`;
     const notifications = await sql(
       `SELECT
           n.id,
@@ -69,6 +79,9 @@ export async function GET(request) {
               AND ci.status = 'pending'
               AND n.notification_type = 'community_invite_received'
             LIMIT 1) AS invite_id,
+
+          -- Pending round tag (for accept/decline from notification)
+          ${roundTagCol}
 
           -- Relative time
           CASE

@@ -110,6 +110,11 @@ const TYPE_CONFIG = {
     color: Colors.green,
     label: "Issue Resolved",
   },
+  round_tag: {
+    icon: Users,
+    color: Colors.green,
+    label: "Round Tag",
+  },
 };
 
 function notificationMessage(n) {
@@ -238,6 +243,28 @@ export default function NotificationsScreen() {
       if (variables.action === "accept" && variables.communityId) {
         router.push(`/communities/${variables.communityId}`);
       }
+    },
+  });
+
+  const respondRoundTagMutation = useMutation({
+    mutationFn: async ({ roundId, action, notificationId }) => {
+      const r = await fetch(`/api/activity/rounds/${roundId}/tags`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!r.ok) throw new Error("Failed");
+      if (notificationId) {
+        await fetch("/api/user/notifications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notificationId }),
+        });
+      }
+      return r.json();
+    },
+    onSuccess: () => {
+      invalidateAfter("activity", "notifications", "feed");
     },
   });
 
@@ -676,6 +703,80 @@ export default function NotificationsScreen() {
                   </TouchableOpacity>
                 </View>
               )}
+            {/* Inline accept / decline for round tags (Addition A) */}
+            {n.notification_type === "round_tag" && n.round_tag_round_id && (
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    respondRoundTagMutation.mutate({
+                      roundId: n.round_tag_round_id,
+                      action: "accept",
+                      notificationId: n.id,
+                    });
+                  }}
+                  style={{
+                    flex: 1,
+                    backgroundColor: Colors.green,
+                    borderRadius: Radius.sm,
+                    paddingVertical: 9,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                  }}
+                >
+                  <CheckCircle color={Colors.ivory} size={13} strokeWidth={2} />
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: Colors.ivory,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    ACCEPT
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    respondRoundTagMutation.mutate({
+                      roundId: n.round_tag_round_id,
+                      action: "decline",
+                      notificationId: n.id,
+                    });
+                  }}
+                  style={{
+                    flex: 1,
+                    borderWidth: 1,
+                    borderColor: Colors.border,
+                    borderRadius: Radius.sm,
+                    paddingVertical: 9,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                  }}
+                >
+                  <XCircle
+                    color={Colors.textSecondary}
+                    size={13}
+                    strokeWidth={2}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: Colors.textSecondary,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    DECLINE
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {/* Unread dot */}
@@ -699,6 +800,7 @@ export default function NotificationsScreen() {
       respondMutation,
       respondJoinRequestMutation,
       respondInviteMutation,
+      respondRoundTagMutation,
     ],
   );
 

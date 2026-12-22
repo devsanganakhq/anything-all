@@ -9,6 +9,11 @@ import {
   getSessionUserIdOrNull,
 } from "@/app/api/utils/getUserId";
 import { visibleHomeClub } from "@/app/api/utils/homeClub";
+import {
+  hasRoundTagsTable,
+  TAGGED_FRIENDS_JSON_SQL,
+  ACCEPTED_TAG_AUDIENCE_SQL,
+} from "@/app/api/utils/roundTags";
 
 function mapFeedPost(p) {
   let meta = p.metadata || {};
@@ -29,10 +34,21 @@ function mapFeedPost(p) {
     } catch {}
   }
 
+  let taggedFriends = [];
+  if (p.tagged_friends) {
+    try {
+      taggedFriends =
+        typeof p.tagged_friends === "string"
+          ? JSON.parse(p.tagged_friends)
+          : p.tagged_friends;
+    } catch {}
+  }
+
   return {
     ...p,
     metadata: meta,
     photo_urls: photoUrls.filter(Boolean),
+    tagged_friends: Array.isArray(taggedFriends) ? taggedFriends : [],
     rating: p.rating
       ? Number(p.rating)
       : meta.rating
@@ -55,6 +71,13 @@ export async function GET(request, { params }) {
     return Response.json({ error: "postId required" }, { status: 400 });
 
   try {
+    const hasTags = await hasRoundTagsTable();
+    const taggedFriendsCol = hasTags
+      ? `${TAGGED_FRIENDS_JSON_SQL} AS tagged_friends,`
+      : `'[]'::json AS tagged_friends,`;
+    const visibility = hasTags
+      ? `(${feedVisibility} OR (fp.deleted_at IS NULL AND COALESCE(u.is_suspended,false)=false AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$1 AND b.friend_id=fp.author_id) OR (b.friend_id=$1 AND b.user_id=fp.author_id))) AND ${ACCEPTED_TAG_AUDIENCE_SQL}))`
+      : feedVisibility;
     const rows = await sql(
       `SELECT
           fp.id, fp.author_id, fp.post_type, fp.course_id, fp.community_id,
@@ -91,6 +114,8 @@ export async function GET(request, { params }) {
           (SELECT reaction_type FROM feed_reactions WHERE post_id = fp.id AND user_id = $1 LIMIT 1)    AS user_reaction,
 
           (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id AND deleted_at IS NULL) AS comment_count,
+
+          ${taggedFriendsCol}
 
           COALESCE(
             (SELECT media_url FROM feed_post_media WHERE post_id = fp.id AND media_type='photo' ORDER BY display_order LIMIT 1),
@@ -170,7 +195,7 @@ export async function GET(request, { params }) {
         LEFT JOIN course_rounds rd ON rd.id=(fp.metadata->>'round_id')::int
 
         WHERE fp.id = $2
-          AND ${feedVisibility}
+          AND ${visibility}
           AND fp.id NOT IN (SELECT post_id FROM feed_hidden_posts WHERE user_id = $1)`,
       [userId, postId],
     );
