@@ -90,7 +90,7 @@ export async function GET(request, { params }) {
           (SELECT COUNT(*)::int FROM feed_reactions WHERE post_id = fp.id AND reaction_type='celebrate') AS celebrate_count,
           (SELECT reaction_type FROM feed_reactions WHERE post_id = fp.id AND user_id = $1 LIMIT 1)    AS user_reaction,
 
-          (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id) AS comment_count,
+          (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id AND deleted_at IS NULL) AS comment_count,
 
           COALESCE(
             (SELECT media_url FROM feed_post_media WHERE post_id = fp.id AND media_type='photo' ORDER BY display_order LIMIT 1),

@@ -30,6 +30,7 @@ export async function GET(request) {
           fc.post_id,
           fc.user_id,
           fc.comment_text,
+          fc.edited_at,
           fc.created_at,
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS author_name,
           u.profile_photo_url                AS author_avatar,
@@ -40,7 +41,7 @@ export async function GET(request) {
           END AS time_ago
         FROM feed_comments fc
         JOIN users u ON fc.user_id = u.id
-        WHERE fc.post_id = $1 AND fc.parent_comment_id IS NULL
+        WHERE fc.post_id = $1 AND fc.parent_comment_id IS NULL AND fc.deleted_at IS NULL
         ORDER BY fc.created_at ASC
         LIMIT 50`,
       [parseInt(postId, 10)],
@@ -98,10 +99,97 @@ export async function POST(request) {
       [userId],
     );
 
-    const comment = { ...result[0], ...author[0], time_ago: "just now" };
+    const comment = { ...result[0], ...author[0], time_ago: "just now", edited_at: null };
     return Response.json({ success: true, comment });
   } catch (error) {
     console.error("Comment POST error:", error);
     return Response.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function PATCH(request) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const commentId = Number(body?.commentId);
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  if (!Number.isSafeInteger(commentId) || commentId <= 0 || !text || text.length > 5000) {
+    return Response.json({ error: "commentId and text required" }, { status: 400 });
+  }
+
+  try {
+    const [existing] = await sql(
+      `SELECT id, user_id FROM feed_comments WHERE id = $1 AND deleted_at IS NULL`,
+      [commentId],
+    );
+    if (!existing) {
+      return Response.json({ error: "Comment not found" }, { status: 404 });
+    }
+    if (Number(existing.user_id) !== Number(userId)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const [updated] = await sql(
+      `UPDATE feed_comments
+          SET comment_text = $1, edited_at = NOW()
+        WHERE id = $2
+        RETURNING id, post_id, user_id, comment_text, created_at, edited_at`,
+      [text, commentId],
+    );
+    return Response.json({ success: true, comment: updated });
+  } catch (error) {
+    console.error("Comment PATCH error:", error);
+    return Response.json({ error: "Failed to edit comment" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const commentId = Number(body?.commentId);
+  if (!Number.isSafeInteger(commentId) || commentId <= 0) {
+    return Response.json({ error: "commentId required" }, { status: 400 });
+  }
+
+  try {
+    const [existing] = await sql(
+      `SELECT id, user_id FROM feed_comments WHERE id = $1 AND deleted_at IS NULL`,
+      [commentId],
+    );
+    if (!existing) {
+      return Response.json({ error: "Comment not found" }, { status: 404 });
+    }
+    if (Number(existing.user_id) !== Number(userId)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    await sql(`UPDATE feed_comments SET deleted_at = NOW() WHERE id = $1`, [commentId]);
+    return Response.json({ success: true });
+  } catch (error) {
+    console.error("Comment DELETE error:", error);
+    return Response.json({ error: "Failed to delete comment" }, { status: 500 });
   }
 }

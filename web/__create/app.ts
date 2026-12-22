@@ -21,6 +21,7 @@ import NeonAdapter from "./adapter";
 import { getHTMLForErrorPage } from "./get-html-for-error-page";
 import { isAuthAction } from "./is-auth-action";
 import { API_BASENAME, api } from "./route-builder";
+import { issueVerificationEmail } from "../src/app/api/utils/emailVerification";
 
 neonConfig.webSocketConstructor = ws;
 
@@ -320,6 +321,13 @@ export function createApp() {
                   userId: newUser.id,
                   providerAccountId: newUser.id,
                   provider: "credentials",
+                });
+                // Non-blocking 24h verification email on signup (Addition D)
+                issueVerificationEmail({
+                  email,
+                  firstName: typeof name === "string" ? name : null,
+                }).catch((err) => {
+                  console.error("[verify-email] signup email dispatch failed:", err?.message || err);
                 });
                 return newUser;
               }

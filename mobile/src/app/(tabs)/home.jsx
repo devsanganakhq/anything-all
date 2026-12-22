@@ -35,6 +35,7 @@ import { FeedHeader } from "@/components/Home/FeedHeader";
 import { FeedCard } from "@/components/Home/FeedCard";
 import { ReactionPicker } from "@/components/Home/ReactionPicker";
 import { CommentsModal } from "@/components/Home/CommentsModal";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import {
   EmptyState,
   LoadingState,
@@ -329,6 +330,10 @@ export default function HomeScreen() {
         onNotificationsPress={() => router.push("/notifications")}
         hasUnread={hasUnread}
       />
+
+      {profileData?.profile?.email_verified === false ? (
+        <EmailVerificationBanner email={profileData?.profile?.email} />
+      ) : null}
 
       {/* ── Feed ────────────────────────────────────────────────────────── */}
       <FlatList

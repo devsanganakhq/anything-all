@@ -147,7 +147,7 @@ export async function GET(request) {
           (SELECT reaction_type FROM feed_reactions WHERE post_id = fp.id AND user_id = $1 LIMIT 1)    AS user_reaction,
 
           -- Comments
-          (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id) AS comment_count,
+          (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id AND deleted_at IS NULL) AS comment_count,
 
           -- Primary photo: feed_post_media, else approved course photos for this round
           COALESCE(

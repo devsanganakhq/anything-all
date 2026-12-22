@@ -237,6 +237,10 @@ CREATE TABLE IF NOT EXISTS activity_comments (
   activity_id INTEGER NOT NULL REFERENCES activity_feed(id) ON DELETE CASCADE,
   user_id INTEGER REFERENCES users(id),
   comment_text TEXT,
+  edited_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -320,6 +324,10 @@ CREATE TABLE IF NOT EXISTS feed_comments (
   user_id INTEGER NOT NULL REFERENCES users(id),
   comment_text TEXT NOT NULL,
   parent_comment_id INTEGER REFERENCES feed_comments(id),
+  edited_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -415,7 +423,26 @@ CREATE TABLE IF NOT EXISTS community_post_comments (
   post_id INTEGER NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id),
   comment_text TEXT NOT NULL,
+  edited_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS comment_reports (
+  id SERIAL PRIMARY KEY,
+  comment_table TEXT NOT NULL CHECK (comment_table IN ('feed_comments', 'community_post_comments', 'activity_comments')),
+  comment_id INTEGER NOT NULL,
+  reporter_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL CHECK (reason IN ('spam', 'inappropriate', 'misinformation', 'harassment', 'other')),
+  details TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved_removed', 'dismissed')),
+  reviewed_by_admin_id UUID,
+  reviewed_at TIMESTAMPTZ,
+  resolution_note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (comment_table, comment_id, reporter_id)
 );
 
 CREATE TABLE IF NOT EXISTS community_reactions (

@@ -288,6 +288,81 @@ export function createModerationRoutes({ sql }) {
       }
     }
 
+    if (type === "all" || type === "comment") {
+      const [hasCommentReports] = await sql(
+        `SELECT to_regclass('public.comment_reports') IS NOT NULL AS exists`,
+      );
+      if (hasCommentReports?.exists) {
+        const commentReports = await sql(
+          `SELECT r.id AS report_id, r.comment_table, r.comment_id, r.reason, r.details, r.status,
+                  r.resolution_note, r.reviewed_at, r.created_at,
+                  COALESCE(fc.comment_text, cpc.comment_text, ac.comment_text) AS comment_text,
+                  COALESCE(fc.deleted_at, cpc.deleted_at, ac.deleted_at) AS deleted_at,
+                  COALESCE(fc.user_id, cpc.user_id, ac.user_id) AS author_id,
+                  author.email AS author_email,
+                  TRIM(COALESCE(author.first_name,'') || ' ' || COALESCE(author.last_name,'')) AS author_name,
+                  rep.email AS reporter_email,
+                  TRIM(COALESCE(rep.first_name,'') || ' ' || COALESCE(rep.last_name,'')) AS reporter_name,
+                  comm.name AS community_name,
+                  c.club_name, c.name AS course_name, c.city, c.county, c.country
+           FROM comment_reports r
+           LEFT JOIN feed_comments fc ON r.comment_table = 'feed_comments' AND fc.id = r.comment_id
+           LEFT JOIN feed_posts fp ON fp.id = fc.post_id
+           LEFT JOIN community_post_comments cpc ON r.comment_table = 'community_post_comments' AND cpc.id = r.comment_id
+           LEFT JOIN community_posts cp ON cp.id = cpc.post_id
+           LEFT JOIN activity_comments ac ON r.comment_table = 'activity_comments' AND ac.id = r.comment_id
+           LEFT JOIN activity_feed af ON af.id = ac.activity_id
+           LEFT JOIN users author ON author.id = COALESCE(fc.user_id, cpc.user_id, ac.user_id)
+           LEFT JOIN users rep ON rep.id = r.reporter_id
+           LEFT JOIN communities comm ON comm.id = COALESCE(cp.community_id, fp.community_id, af.community_id)
+           LEFT JOIN courses c ON c.id = COALESCE(fp.course_id, af.course_id)
+           WHERE ${statusCond("r.status")}
+           ORDER BY r.created_at DESC
+           LIMIT 5000`,
+        );
+        for (const r of commentReports) {
+          const sourceLabel =
+            r.comment_table === "feed_comments"
+              ? "Feed Comment"
+              : r.comment_table === "community_post_comments"
+                ? "Community Comment"
+                : "Activity Comment";
+          items.push({
+            queue_key: `comment:${r.report_id}`,
+            kind: "comment",
+            category: "comment",
+            comment_table: r.comment_table,
+            report_id: r.report_id,
+            target_id: r.comment_id,
+            status: r.status,
+            reason: r.reason,
+            details: r.details,
+            resolution_note: r.resolution_note,
+            reviewed_at: r.reviewed_at,
+            created_at: r.created_at,
+            content_title: sourceLabel,
+            content_text: r.comment_text || "(Deleted comment)",
+            content_removed: Boolean(r.deleted_at),
+            author_id: r.author_id,
+            author_name: r.author_name || r.author_email || "Member",
+            author_email: r.author_email,
+            reporter_name: r.reporter_name || r.reporter_email || "Member",
+            reporter_email: r.reporter_email || null,
+            community_name: r.community_name || null,
+            course_label: r.course_name
+              ? formatAdminCourseLabel({
+                  club_name: r.club_name,
+                  name: r.course_name,
+                  city: r.city,
+                  county: r.county,
+                  country: r.country,
+                })
+              : null,
+          });
+        }
+      }
+    }
+
     items.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
     const filtered = q
@@ -661,6 +736,75 @@ export function createModerationRoutes({ sql }) {
     if (!done) return alreadyHandled(c);
 
     return c.json({ ok: true, action, photoId });
+  });
+
+  // POST /api/moderation/comments/:reportId/action  { action: 'remove'|'dismiss', note }
+  app.post("/comments/:reportId/action", async (c) => {
+    const admin = c.get("admin");
+    const reportId = Number(c.req.param("reportId"));
+    const body = await c.req.json().catch(() => ({}));
+    const action = body.action === "remove" ? "remove" : body.action === "dismiss" ? "dismiss" : null;
+    const note = String(body.note || "").trim() || null;
+
+    if (!Number.isFinite(reportId) || !action) {
+      return c.json({ error: "INVALID_REQUEST", message: "Valid reportId and action required." }, 400);
+    }
+
+    const rows = await sql(`SELECT * FROM comment_reports WHERE id = $1 LIMIT 1`, [reportId]);
+    if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Comment report not found." }, 404);
+    const report = rows[0];
+
+    const allowedTables = new Set(["feed_comments", "community_post_comments", "activity_comments"]);
+    if (!allowedTables.has(report.comment_table)) {
+      return c.json({ error: "INVALID_COMMENT_TABLE" }, 400);
+    }
+
+    const done = await sql.transaction(async (tx) => {
+      const [current] = await tx(`SELECT status FROM comment_reports WHERE id = $1 FOR UPDATE`, [reportId]);
+      if (current?.status !== "open") return false;
+
+      const nextStatus = action === "remove" ? "resolved_removed" : "dismissed";
+      if (action === "remove") {
+        await tx(
+          `UPDATE ${report.comment_table}
+              SET deleted_at = COALESCE(deleted_at, NOW()),
+                  removed_by_admin_id = $1,
+                  removal_reason = $2
+            WHERE id = $3`,
+          [admin.id, note || report.reason, report.comment_id],
+        );
+        await tx(
+          `UPDATE comment_reports
+              SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+            WHERE comment_table = $4 AND comment_id = $5 AND status = 'open'`,
+          [nextStatus, admin.id, note, report.comment_table, report.comment_id],
+        );
+      } else {
+        await tx(
+          `UPDATE comment_reports
+              SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+            WHERE id = $4`,
+          [nextStatus, admin.id, note, reportId],
+        );
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action: action === "remove" ? "moderation_comment_removed" : "moderation_comment_dismissed",
+        targetType: report.comment_table,
+        targetId: report.comment_id,
+        reason: note || report.reason,
+        previousValue: { report_id: reportId, status: report.status },
+        newValue: { report_id: reportId, status: nextStatus, deleted: action === "remove" },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+      return true;
+    });
+
+    if (!done) return alreadyHandled(c);
+
+    return c.json({ ok: true, action, reportId, commentId: report.comment_id });
   });
 
   return app;

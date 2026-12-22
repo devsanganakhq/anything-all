@@ -54,13 +54,23 @@ export function createAdminApp({
     const [photoMod] = await sql(
       `SELECT COUNT(*)::int AS cnt FROM course_photo_reports WHERE status = 'open'`,
     );
+    let commentModCount = 0;
+    const [hasCommentReports] = await sql(
+      `SELECT to_regclass('public.comment_reports') IS NOT NULL AS exists`,
+    );
+    if (hasCommentReports?.exists) {
+      const [commentMod] = await sql(
+        `SELECT COUNT(*)::int AS cnt FROM comment_reports WHERE status = 'open'`,
+      );
+      commentModCount = commentMod?.cnt || 0;
+    }
     const [claimsRow] = await sql(
       `SELECT COUNT(*)::int AS cnt FROM club_claims WHERE status IN ('pending', 'under_review')`,
     );
 
     return c.json({
       reportsOpen: reportsRow.cnt,
-      moderationOpen: feedMod.cnt + commMod.cnt + revMod.cnt + photoMod.cnt,
+      moderationOpen: feedMod.cnt + commMod.cnt + revMod.cnt + photoMod.cnt + commentModCount,
       claimsPending: claimsRow.cnt,
     });
   });

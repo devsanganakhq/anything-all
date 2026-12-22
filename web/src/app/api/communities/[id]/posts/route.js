@@ -42,7 +42,7 @@ export async function GET(request, { params }) {
 
           COALESCE(co.name,'') AS course_name,
 
-          (SELECT COUNT(*)::int FROM community_post_comments WHERE post_id=cp.id) AS comment_count,
+          (SELECT COUNT(*)::int FROM community_post_comments WHERE post_id=cp.id AND deleted_at IS NULL) AS comment_count,
 
           -- Reactions grouped
           (SELECT json_agg(json_build_object('type',reaction_type,'count',cnt))

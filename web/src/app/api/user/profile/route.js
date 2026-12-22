@@ -38,13 +38,17 @@ export async function GET(request) {
   try {
     const userRows = await sql(
       `SELECT
-          id, email,
-          first_name, last_name,
-          TRIM(COALESCE(first_name,'') || ' ' || COALESCE(last_name,'')) AS name,
-          profile_photo_url, location, bio,
-          home_club_id, home_club_name, member_since,
-          handicap, privacy_settings, notification_settings, created_at
-        FROM users WHERE id = $1`,
+          u.id, u.email,
+          u.first_name, u.last_name,
+          TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) AS name,
+          u.profile_photo_url, u.location, u.bio,
+          u.home_club_id, u.home_club_name, u.member_since,
+          u.handicap, u.privacy_settings, u.notification_settings, u.created_at,
+          au."emailVerified" AS email_verified_at,
+          (au.id IS NULL OR au."emailVerified" IS NOT NULL) AS email_verified
+        FROM users u
+        LEFT JOIN auth_users au ON LOWER(TRIM(au.email)) = LOWER(TRIM(u.email))
+        WHERE u.id = $1`,
       [userId],
     );
 

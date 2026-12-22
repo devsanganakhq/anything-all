@@ -381,6 +381,119 @@ export default function CommunityDetailScreen() {
     },
   });
 
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editingCommentText, setEditingCommentText] = useState("");
+
+  const editCommentMutation = useMutation({
+    mutationFn: async ({ commentId, text }) => {
+      const r = await fetch(`/api/communities/${commId}/comments`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commentId, text }),
+      });
+      if (!r.ok) throw new Error("Failed to edit comment");
+      return r.json();
+    },
+    onSuccess: () => {
+      setEditingCommentId(null);
+      setEditingCommentText("");
+      invalidateAfter("community");
+    },
+    onError: (e) => Alert.alert("Error", e?.message || "Could not edit comment."),
+  });
+
+  const deleteCommentMutation = useMutation({
+    mutationFn: async (commentId) => {
+      const r = await fetch(`/api/communities/${commId}/comments`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commentId }),
+      });
+      if (!r.ok) throw new Error("Failed to delete comment");
+      return r.json();
+    },
+    onSuccess: () => invalidateAfter("community"),
+    onError: (e) => Alert.alert("Error", e?.message || "Could not delete comment."),
+  });
+
+  const reportCommunityComment = useCallback(
+    async (commentId, reason) => {
+      try {
+        const r = await fetch(`/api/communities/${commId}/comments/report`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ commentId, reason }),
+        });
+        if (!r.ok) {
+          const d = await r.json().catch(() => ({}));
+          throw new Error(d?.error || "Could not report comment");
+        }
+        Alert.alert("Reported", "Thank you. Our team will review this comment.");
+      } catch (e) {
+        Alert.alert("Report Failed", e?.message || "Please try again.");
+      }
+    },
+    [commId],
+  );
+
+  const openCommunityCommentMenu = useCallback(
+    (c) => {
+      const own = isMine(c.user_id);
+      const buttons = [];
+      if (own) {
+        buttons.push({
+          text: "Edit Comment",
+          onPress: () => {
+            setEditingCommentId(c.id);
+            setEditingCommentText(c.comment_text || "");
+          },
+        });
+      }
+      if (own || isMod) {
+        buttons.push({
+          text: "Delete Comment",
+          style: "destructive",
+          onPress: () =>
+            Alert.alert("Delete Comment", "Remove this comment?", [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete",
+                style: "destructive",
+                onPress: () => deleteCommentMutation.mutate(c.id),
+              },
+            ]),
+        });
+      }
+      if (!own) {
+        buttons.push({
+          text: "Report Comment",
+          style: "destructive",
+          onPress: () =>
+            Alert.alert("Report Comment", "Why are you reporting this comment?", [
+              { text: "Spam", onPress: () => reportCommunityComment(c.id, "spam") },
+              {
+                text: "Inappropriate Content",
+                onPress: () => reportCommunityComment(c.id, "inappropriate"),
+              },
+              {
+                text: "Misinformation",
+                onPress: () => reportCommunityComment(c.id, "misinformation"),
+              },
+              {
+                text: "Harassment",
+                onPress: () => reportCommunityComment(c.id, "harassment"),
+              },
+              { text: "Other", onPress: () => reportCommunityComment(c.id, "other") },
+              { text: "Cancel", style: "cancel" },
+            ]),
+        });
+      }
+      buttons.push({ text: "Cancel", style: "cancel" });
+      Alert.alert("Comment Options", undefined, buttons);
+    },
+    [isMine, isMod, deleteCommentMutation, reportCommunityComment],
+  );
+
   // #9 — mute as a real mutation with optimistic-style invalidation so the
   // "Mute" / "Unmute" label updates the instant the server confirms.
   const muteMutation = useMutation({
@@ -1083,27 +1196,97 @@ export default function CommunityDetailScreen() {
                       padding: 10,
                     }}
                   >
-                    <PressableUser userId={c.user_id}>
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: "700",
-                          color: Colors.textPrimary,
-                          marginBottom: 2,
-                        }}
-                      >
-                        {c.author_name}
-                      </Text>
-                    </PressableUser>
-                    <Text
+                    <View
                       style={{
-                        fontSize: 13,
-                        color: Colors.textPrimary,
-                        lineHeight: 19,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: 2,
                       }}
                     >
-                      {c.comment_text}
-                    </Text>
+                      <PressableUser userId={c.user_id}>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "700",
+                            color: Colors.textPrimary,
+                          }}
+                        >
+                          {c.author_name}
+                        </Text>
+                      </PressableUser>
+                      <TouchableOpacity
+                        onPress={() => openCommunityCommentMenu(c)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Comment options"
+                        style={{ padding: 2 }}
+                      >
+                        <MoreHorizontal size={14} color={Colors.textMuted} strokeWidth={2} />
+                      </TouchableOpacity>
+                    </View>
+                    {editingCommentId === c.id ? (
+                      <View style={{ gap: 6, marginTop: 4 }}>
+                        <TextInput
+                          value={editingCommentText}
+                          onChangeText={setEditingCommentText}
+                          multiline
+                          autoFocus
+                          style={{
+                            backgroundColor: Colors.white,
+                            borderRadius: Radius.sm,
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            fontSize: 13,
+                            color: Colors.textPrimary,
+                            borderWidth: 1,
+                            borderColor: Colors.border,
+                          }}
+                        />
+                        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                          <TouchableOpacity
+                            onPress={() => {
+                              setEditingCommentId(null);
+                              setEditingCommentText("");
+                            }}
+                            style={{ paddingHorizontal: 8, paddingVertical: 5 }}
+                          >
+                            <Text style={{ fontSize: 11.5, color: Colors.textSecondary, fontWeight: "600" }}>
+                              Cancel
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            disabled={!editingCommentText.trim() || editCommentMutation.isPending}
+                            onPress={() =>
+                              editCommentMutation.mutate({
+                                commentId: c.id,
+                                text: editingCommentText.trim(),
+                              })
+                            }
+                            style={{
+                              backgroundColor: Colors.green,
+                              paddingHorizontal: 10,
+                              paddingVertical: 5,
+                              borderRadius: Radius.sm,
+                            }}
+                          >
+                            <Text style={{ fontSize: 11.5, color: Colors.ivory, fontWeight: "700" }}>
+                              {editCommentMutation.isPending ? "Saving…" : "Save"}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : (
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          color: Colors.textPrimary,
+                          lineHeight: 19,
+                        }}
+                      >
+                        {c.comment_text}
+                      </Text>
+                    )}
                     <AttachedPhotos photos={c.image_urls || []} />
                     <Text
                       style={{
@@ -1113,6 +1296,7 @@ export default function CommunityDetailScreen() {
                       }}
                     >
                       {c.time_ago}
+                      {c.edited_at ? " · edited" : ""}
                     </Text>
                   </View>
                 </View>

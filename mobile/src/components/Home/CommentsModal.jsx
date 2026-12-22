@@ -9,25 +9,31 @@ import {
   FlatList,
   ActivityIndicator,
   Platform,
+  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
-import { X, Send } from "lucide-react-native";
+import { X, Send, MoreHorizontal } from "lucide-react-native";
 import KeyboardAvoidingAnimatedView from "@/components/KeyboardAvoidingAnimatedView";
 import { Colors, Radius } from "@/constants/theme";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PressableUser } from "@/components/PressableUser";
 import { useKeyboardOverlap } from "@/utils/useKeyboardOverlap";
+import { useMyProfileId } from "@/utils/useMyProfileId";
 
 export function CommentsModal({ post, onClose, queryClient, filter }) {
   const insets = useSafeAreaInsets();
+  const currentUserId = useMyProfileId();
   const containerRef = useRef(null);
   const keyboardOverlap = useKeyboardOverlap(containerRef);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editingText, setEditingText] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
   const flatRef = useRef(null);
 
-  const { data: commentData, isLoading } = useQuery({
+  const { data: commentData, isLoading, refetch } = useQuery({
     queryKey: ["comments", post.id],
     queryFn: async () => {
       const res = await fetch(`/api/feed/comment?postId=${post.id}`);
@@ -57,6 +63,115 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
     } finally {
       setSending(false);
     }
+  };
+
+  const saveEdit = async () => {
+    if (!editingId || !editingText.trim() || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch("/api/feed/comment", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commentId: editingId, text: editingText.trim() }),
+      });
+      if (!res.ok) throw new Error("Could not update comment");
+      setEditingId(null);
+      setEditingText("");
+      await refetch();
+      invalidateAfter("feed");
+    } catch (e) {
+      Alert.alert("Error", e?.message || "Could not update comment.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const deleteComment = async (commentId) => {
+    try {
+      const res = await fetch("/api/feed/comment", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commentId }),
+      });
+      if (!res.ok) throw new Error("Could not delete comment");
+      await refetch();
+      invalidateAfter("feed");
+    } catch (e) {
+      Alert.alert("Error", e?.message || "Could not delete comment.");
+    }
+  };
+
+  const reportComment = async (commentId, reason) => {
+    try {
+      const res = await fetch("/api/feed/comment/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commentId, reason }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d?.error || "Could not report comment");
+      }
+      Alert.alert("Reported", "Thank you. Our team will review this comment.");
+    } catch (e) {
+      Alert.alert("Report Failed", e?.message || "Please try again.");
+    }
+  };
+
+  const openCommentMenu = (item) => {
+    const isOwn = currentUserId != null && String(item.user_id) === String(currentUserId);
+    if (isOwn) {
+      Alert.alert("Comment Options", undefined, [
+        {
+          text: "Edit Comment",
+          onPress: () => {
+            setEditingId(item.id);
+            setEditingText(item.comment_text || "");
+          },
+        },
+        {
+          text: "Delete Comment",
+          style: "destructive",
+          onPress: () =>
+            Alert.alert("Delete Comment", "Remove this comment?", [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete",
+                style: "destructive",
+                onPress: () => deleteComment(item.id),
+              },
+            ]),
+        },
+        { text: "Cancel", style: "cancel" },
+      ]);
+      return;
+    }
+
+    Alert.alert("Comment Options", undefined, [
+      {
+        text: "Report Comment",
+        style: "destructive",
+        onPress: () =>
+          Alert.alert("Report Comment", "Why are you reporting this comment?", [
+            { text: "Spam", onPress: () => reportComment(item.id, "spam") },
+            {
+              text: "Inappropriate Content",
+              onPress: () => reportComment(item.id, "inappropriate"),
+            },
+            {
+              text: "Misinformation",
+              onPress: () => reportComment(item.id, "misinformation"),
+            },
+            {
+              text: "Harassment",
+              onPress: () => reportComment(item.id, "harassment"),
+            },
+            { text: "Other", onPress: () => reportComment(item.id, "other") },
+            { text: "Cancel", style: "cancel" },
+          ]),
+      },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
 
   return (
@@ -226,26 +341,91 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
                   </PressableUser>
                   <Text style={{ fontSize: 10, color: Colors.textMuted }}>
                     {item.time_ago}
+                    {item.edited_at ? " · edited" : ""}
                   </Text>
+                  <TouchableOpacity
+                    onPress={() => openCommentMenu(item)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Comment options"
+                    style={{ marginLeft: "auto", padding: 2 }}
+                  >
+                    <MoreHorizontal size={15} color={Colors.textMuted} strokeWidth={2} />
+                  </TouchableOpacity>
                 </View>
-                <View
-                  style={{
-                    backgroundColor: Colors.ivoryDeep,
-                    borderRadius: Radius.md,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                  }}
-                >
-                  <Text
+                {editingId === item.id ? (
+                  <View
                     style={{
-                      fontSize: 14,
-                      color: Colors.textPrimary,
-                      lineHeight: 20,
+                      backgroundColor: Colors.ivoryDeep,
+                      borderRadius: Radius.md,
+                      padding: 8,
+                      gap: 8,
                     }}
                   >
-                    {item.comment_text}
-                  </Text>
-                </View>
+                    <TextInput
+                      value={editingText}
+                      onChangeText={setEditingText}
+                      multiline
+                      autoFocus
+                      style={{
+                        backgroundColor: Colors.white,
+                        borderRadius: Radius.sm,
+                        paddingHorizontal: 10,
+                        paddingVertical: 8,
+                        fontSize: 14,
+                        color: Colors.textPrimary,
+                        borderWidth: 1,
+                        borderColor: Colors.border,
+                      }}
+                    />
+                    <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setEditingId(null);
+                          setEditingText("");
+                        }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 6 }}
+                      >
+                        <Text style={{ fontSize: 12, color: Colors.textSecondary, fontWeight: "600" }}>
+                          Cancel
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={saveEdit}
+                        disabled={!editingText.trim() || savingEdit}
+                        style={{
+                          backgroundColor: Colors.green,
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: Radius.sm,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, color: Colors.ivory, fontWeight: "700" }}>
+                          {savingEdit ? "Saving…" : "Save"}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      backgroundColor: Colors.ivoryDeep,
+                      borderRadius: Radius.md,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        color: Colors.textPrimary,
+                        lineHeight: 20,
+                      }}
+                    >
+                      {item.comment_text}
+                    </Text>
+                  </View>
+                )}
               </View>
             </View>
           )}

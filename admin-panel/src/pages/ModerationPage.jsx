@@ -60,6 +60,8 @@ export function ModerationPage({ onCountsChanged }) {
         url = `/api/moderation/reviews/${actionItem.report_id}/action`;
       } else if (actionItem.kind === "photo") {
         url = `/api/moderation/photos/${actionItem.target_id}/action`;
+      } else if (actionItem.kind === "comment") {
+        url = `/api/moderation/comments/${actionItem.report_id}/action`;
       }
       await apiRequest(url, {
         method: "POST",
@@ -122,6 +124,7 @@ export function ModerationPage({ onCountsChanged }) {
           {[
             { id: "all", label: "All Content" },
             { id: "post", label: "Posts" },
+            { id: "comment", label: "Comments" },
             { id: "review", label: "Reviews" },
             { id: "photo", label: "Photos" },
           ].map((t) => (
