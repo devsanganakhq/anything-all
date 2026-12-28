@@ -10,6 +10,8 @@
  * padded with unverified data to reach expected_size.
  */
 import sql from "@/app/api/utils/sql";
+import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
+import { hasRoundTagsTable } from "@/app/api/utils/roundTags";
 
 // ── Central collection configuration ─────────────────────────────────────────
 export const COLLECTION_CONFIG = [
@@ -95,6 +97,8 @@ const VERIFIED_STATUSES = ["verified", "manually_verified"];
 
 export async function GET(request) {
   try {
+    const userId = await getSessionUserIdOrNull(request);
+    const hasRoundTags = await hasRoundTagsTable();
     const { searchParams } = new URL(request.url);
     const collectionId = searchParams.get("id");
     const preview = Math.min(
@@ -136,7 +140,9 @@ export async function GET(request) {
               'par',               c.par,
               'official_logo_url', c.official_logo_url,
               'verification_status', r.verification_status,
-              'research_batch',    r.research_batch
+              'research_batch',    r.research_batch,
+              'user_played',       ($4::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $4 AND pc.course_id = c.id)),
+              'user_wishlisted',   ($4::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $4 AND wl.course_id = c.id))
             )
             ORDER BY r.position NULLS LAST, c.name
           ) AS all_courses,
@@ -163,6 +169,7 @@ export async function GET(request) {
         CANONICAL_NAMES,
         COLLECTION_CONFIG.map((c) => c.ranking_year),
         VERIFIED_STATUSES,
+        userId,
       ],
     );
 
@@ -229,6 +236,8 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
           'rating' AS rank_metric, ROUND(c.community_rating::numeric, 1) AS rank_value,
           ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST) AS position
         FROM public.courses c
@@ -236,7 +245,7 @@ export async function GET(request) {
           AND COALESCE(c.is_hidden, false) = false
         ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST
         LIMIT $1`,
-      [communityTopLimit],
+      [communityTopLimit, userId],
     );
 
     const mostPlayed = await sql(
@@ -244,6 +253,8 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
           'rounds' AS rank_metric, c.played_count AS rank_value,
           ROW_NUMBER() OVER (ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST) AS position
         FROM public.courses c
@@ -251,27 +262,37 @@ export async function GET(request) {
           AND COALESCE(c.is_hidden, false) = false
         ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST
         LIMIT $1`,
-      [communityTopLimit],
+      [communityTopLimit, userId],
     );
+
+    const trendingCountExpr = hasRoundTags
+      ? `(COUNT(DISTINCT r.id) + COUNT(DISTINCT crt.id))::int`
+      : `COUNT(r.id)::int`;
+    const trendingTagsJoin = hasRoundTags
+      ? `LEFT JOIN public.course_round_tags crt ON crt.round_id = r.id AND crt.status = 'accepted'`
+      : ``;
 
     const trending = await sql(
       `SELECT
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          COUNT(r.id)::int AS recent_plays,
-          'recent_rounds' AS rank_metric, COUNT(r.id)::int AS rank_value,
-          ROW_NUMBER() OVER (ORDER BY COUNT(r.id) DESC, c.community_rating DESC NULLS LAST, c.id) AS position
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
+          ${trendingCountExpr} AS recent_plays,
+          'recent_rounds' AS rank_metric, ${trendingCountExpr} AS rank_value,
+          ROW_NUMBER() OVER (ORDER BY ${trendingCountExpr} DESC, c.community_rating DESC NULLS LAST, c.id) AS position
         FROM public.courses c
         INNER JOIN public.course_rounds r
           ON r.course_id = c.id
          AND r.date_played >= (CURRENT_DATE - INTERVAL '7 days')
          AND r.date_played <= CURRENT_DATE
+        ${trendingTagsJoin}
         WHERE COALESCE(c.is_hidden, false) = false
         GROUP BY c.id
-        ORDER BY COUNT(r.id) DESC, c.community_rating DESC NULLS LAST, c.id
+        ORDER BY ${trendingCountExpr} DESC, c.community_rating DESC NULLS LAST, c.id
         LIMIT $1`,
-      [communityTopLimit],
+      [communityTopLimit, userId],
     );
 
     const hiddenGems = await sql(
@@ -279,13 +300,15 @@ export async function GET(request) {
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
           c.latitude, c.longitude, c.official_logo_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+          ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
           ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST) AS position
         FROM public.courses c
         WHERE (c.played_count < 3 OR c.played_count IS NULL)
           AND COALESCE(c.is_hidden, false) = false
         ORDER BY c.community_rating DESC NULLS LAST
         LIMIT $1`,
-      [preview],
+      [preview, userId],
     );
 
     const destinations = await sql(`WITH destinations AS (

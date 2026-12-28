@@ -35,11 +35,22 @@ export function activityService(sql) {
       (viewer === owner || rows[0].public || rows[0].friend)
     );
   }
-  function sync(courseId, userId) {
+  async function hasRoundTagsTable() {
+    try {
+      const rows = await query(`SELECT to_regclass('public.course_round_tags') AS tbl`);
+      return Boolean(rows[0]?.tbl);
+    } catch {
+      return false;
+    }
+  }
+  function sync(courseId, userId, includeRoundTags = false) {
+    const playedCountExpr = includeRoundTags
+      ? `((SELECT COUNT(*) FROM course_rounds WHERE course_id=$1) + (SELECT COUNT(*) FROM course_round_tags crt JOIN course_rounds cr ON cr.id=crt.round_id WHERE cr.course_id=$1 AND crt.status='accepted'))`
+      : `(SELECT COUNT(*) FROM course_rounds WHERE course_id=$1)`;
     return [
       sql(
         `UPDATE courses SET community_rating=(SELECT AVG(rating) FROM course_reviews WHERE course_id=$1 AND deleted_at IS NULL),
-    played_count=(SELECT COUNT(*) FROM course_rounds WHERE course_id=$1) WHERE id=$1`,
+    played_count=${playedCountExpr} WHERE id=$1`,
         [courseId],
       ),
       sql(
@@ -190,6 +201,7 @@ export function activityService(sql) {
         )
       ).map((row) => row.list_id),
     );
+    const includeRoundTags = await hasRoundTagsTable();
     let results;
     try {
       results = await sql.transaction([
@@ -291,7 +303,7 @@ export function activityService(sql) {
     WHERE a.user_id=$1 AND a.request_id=$2 AND NOT EXISTS(SELECT 1 FROM course_photos cp WHERE cp.${metadataKey}=a.id AND cp.image_url=p.url)`,
           [userId, requestId],
         ),
-        ...sync(courseId, userId),
+        ...sync(courseId, userId, includeRoundTags),
         sql(
           `WITH stats AS (
       ${PLAYED_STATS}
@@ -419,6 +431,7 @@ export function activityService(sql) {
       throw invalid(
         "You can remove photos from saved activities. Add new photos when recording a new activity.",
       );
+    const includeRoundTags = await hasRoundTagsTable();
     const key = kind === "review" ? "course_review_id" : "round_id";
     const results = await sql.transaction([
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [courseId]),
@@ -477,7 +490,7 @@ export function activityService(sql) {
             ),
           ]
         : []),
-      ...sync(courseId, userId),
+      ...sync(courseId, userId, includeRoundTags),
     ]);
     return results[1][0];
   }
@@ -490,6 +503,7 @@ export function activityService(sql) {
       )
     )[0];
     if (!row) throw invalid("Review not found", 404);
+    const includeRoundTags = await hasRoundTagsTable();
     await sql.transaction([
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [row.course_id]),
       sql(
@@ -520,7 +534,7 @@ export function activityService(sql) {
         [id, userId],
       ),
       ...reconcilePlayedCourse(row.course_id, userId),
-      ...sync(row.course_id, userId),
+      ...sync(row.course_id, userId, includeRoundTags),
     ]);
   }
   async function deleteRound(userId, id) {
@@ -532,13 +546,14 @@ export function activityService(sql) {
     if (!row) throw invalid("Round not found", 404);
     if (row.review_id)
       throw invalid("This round belongs to your review. Delete the review instead.", 409);
+    const includeRoundTags = await hasRoundTagsTable();
     await sql.transaction([
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [row.course_id]),
       sql("UPDATE course_photos SET deleted_at=NOW() WHERE round_id=$1 AND user_id=$2 AND course_review_id IS NULL", [id, userId]),
       sql("DELETE FROM feed_posts WHERE author_id=$1 AND metadata->>'round_id'=$2::text", [userId, id]),
       sql("DELETE FROM course_rounds WHERE id=$1 AND user_id=$2", [id, userId]),
       ...reconcilePlayedCourse(row.course_id, userId),
-      ...sync(row.course_id, userId),
+      ...sync(row.course_id, userId, includeRoundTags),
     ]);
   }
   async function favourites(viewer, owner) {

@@ -12,6 +12,38 @@ export async function hasRoundTagsTable(db = sql) {
   }
 }
 
+/**
+ * Recompute courses.played_count as the unified total of recorded rounds plus
+ * accepted collaborative round tags so club pages and Most Played stay identical.
+ */
+export async function syncCoursePlayedCount(db, courseId) {
+  const cid = Number(courseId);
+  if (!Number.isSafeInteger(cid) || cid <= 0) return;
+  const hasTags = await hasRoundTagsTable(db);
+  if (hasTags) {
+    await db(
+      `UPDATE courses
+          SET played_count = (
+                (SELECT COUNT(*) FROM course_rounds WHERE course_id = $1)
+                + (SELECT COUNT(*)
+                     FROM course_round_tags crt
+                     JOIN course_rounds cr ON cr.id = crt.round_id
+                    WHERE cr.course_id = $1
+                      AND crt.status = 'accepted')
+              )
+        WHERE id = $1`,
+      [cid],
+    );
+  } else {
+    await db(
+      `UPDATE courses
+          SET played_count = (SELECT COUNT(*) FROM course_rounds WHERE course_id = $1)
+        WHERE id = $1`,
+      [cid],
+    );
+  }
+}
+
 export function parseTaggedFriendIds(raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
@@ -39,7 +71,8 @@ export async function tagFriendsOnRound({
   if (!candidates.length) return [];
   if (!(await hasRoundTagsTable())) return [];
 
-  // Only accepted, non-suspended friends can be tagged in a round.
+  // Accepted friends (public or private) OR any public non-suspended, non-blocked user
+  // can be tagged in a round. Private non-friends cannot be tagged.
   const eligibleRows = await sql(
     `SELECT u.id,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS name,
@@ -47,11 +80,20 @@ export async function tagFriendsOnRound({
      FROM users u
      WHERE u.id = ANY($2::int[])
        AND COALESCE(u.is_suspended, false) = false
-       AND EXISTS (
-         SELECT 1 FROM friendships f
-         WHERE f.status = 'accepted'
-           AND ((f.user_id = $1 AND f.friend_id = u.id)
-             OR (f.friend_id = $1 AND f.user_id = u.id))
+       AND NOT EXISTS (
+         SELECT 1 FROM friendships b
+         WHERE b.status = 'blocked'
+           AND ((b.user_id = $1 AND b.friend_id = u.id)
+             OR (b.friend_id = $1 AND b.user_id = u.id))
+       )
+       AND (
+         COALESCE((u.privacy_settings->>'profile_visible')::boolean, true) = true
+         OR EXISTS (
+           SELECT 1 FROM friendships f
+           WHERE f.status = 'accepted'
+             AND ((f.user_id = $1 AND f.friend_id = u.id)
+               OR (f.friend_id = $1 AND f.user_id = u.id))
+         )
        )`,
     [authorId, candidates],
   );

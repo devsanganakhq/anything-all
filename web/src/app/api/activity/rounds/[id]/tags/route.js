@@ -6,12 +6,16 @@
  * PATCH  /api/activity/rounds/:id/tags — tagged friend accepts or declines ({ action: 'accept'|'decline' })
  * DELETE /api/activity/rounds/:id/tags — tagged friend removes their own tag, or author removes a tagged friend
  *
- * NOTE: Accepting or removing a tag NEVER modifies course_rounds, played_courses,
- * courses.played_count, or rankings.
+ * NOTE: Accepting a tag increments the course's unified played_count (+1) so
+ * club page rounds and Most Played stay identical; declining/removing subtracts (-1).
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
-import { hasRoundTagsTable, tagFriendsOnRound } from "@/app/api/utils/roundTags";
+import {
+  hasRoundTagsTable,
+  tagFriendsOnRound,
+  syncCoursePlayedCount,
+} from "@/app/api/utils/roundTags";
 
 function parseRoundId(params) {
   const id = Number(params?.id);
@@ -136,6 +140,14 @@ export async function PATCH(request, { params }) {
       return Response.json({ error: "Tag not found" }, { status: 404 });
     }
 
+    const [roundRow] = await sql(
+      `SELECT course_id FROM course_rounds WHERE id = $1`,
+      [roundId],
+    );
+    if (roundRow?.course_id) {
+      await syncCoursePlayedCount(sql, roundRow.course_id);
+    }
+
     // Mark the corresponding round_tag notification read
     await sql(
       `UPDATE notifications
@@ -187,6 +199,11 @@ export async function DELETE(request, { params }) {
         return Response.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    const [roundRow] = await sql(
+      `SELECT course_id FROM course_rounds WHERE id = $1`,
+      [roundId],
+    );
+
     const deleted = await sql(
       `DELETE FROM course_round_tags
        WHERE round_id = $1 AND tagged_user_id = $2
@@ -195,6 +212,9 @@ export async function DELETE(request, { params }) {
     );
     if (!deleted.length) {
       return Response.json({ error: "Tag not found" }, { status: 404 });
+    }
+    if (roundRow?.course_id) {
+      await syncCoursePlayedCount(sql, roundRow.course_id);
     }
     return Response.json({ removed: true });
   } catch (error) {

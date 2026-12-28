@@ -114,34 +114,30 @@ export default function MarkPlayedScreen() {
   const [photoError, setPhotoError] = useState(null);
   const [upload, { loading: uploading }] = useUpload();
 
-  // Addition A — Tag friends played with on a new round
-  const [taggedFriendIds, setTaggedFriendIds] = useState([]);
+  // Addition A (Dec 28) — Tag friends OR any public golfer with Friends / All tabs + search
+  const [taggedPartners, setTaggedPartners] = useState([]); // [{ id, name }]
+  const [tagTab, setTagTab] = useState("friends"); // "friends" | "all"
   const [friendFilter, setFriendFilter] = useState("");
-  const { data: friendsData } = useQuery({
-    queryKey: ["friends", "accepted"],
+  const taggedFriendIds = taggedPartners.map((p) => p.id);
+  const { data: taggableData, isFetching: loadingTaggable } = useQuery({
+    queryKey: ["round-taggable", tagTab, friendFilter.trim()],
     enabled: !isList && !isEdit && mode === "round",
     queryFn: async () => {
-      const r = await fetch("/api/friends/list?status=accepted");
-      if (!r.ok) return { friends: [] };
+      const qs = new URLSearchParams({ tab: tagTab });
+      if (friendFilter.trim()) qs.set("q", friendFilter.trim());
+      const r = await fetch(`/api/activity/rounds/taggable?${qs.toString()}`);
+      if (!r.ok) return { users: [] };
       return r.json();
     },
   });
-  const acceptedFriends = friendsData?.friends ?? [];
-  const filteredFriends = friendFilter.trim()
-    ? acceptedFriends.filter((f) =>
-        (f.friend_name || "")
-          .toLowerCase()
-          .includes(friendFilter.trim().toLowerCase()),
-      )
-    : acceptedFriends;
-  const toggleTaggedFriend = useCallback((friendId) => {
-    setTaggedFriendIds((prev) =>
-      prev.includes(friendId)
-        ? prev.filter((id) => id !== friendId)
-        : prev.length >= 10
-          ? prev
-          : [...prev, friendId],
-    );
+  const taggableUsers = taggableData?.users ?? [];
+  const toggleTaggedFriend = useCallback((userObj) => {
+    setTaggedPartners((prev) => {
+      const exists = prev.some((p) => p.id === userObj.id);
+      if (exists) return prev.filter((p) => p.id !== userObj.id);
+      if (prev.length >= 10) return prev;
+      return [...prev, { id: userObj.id, name: userObj.name || "Golfer" }];
+    });
   }, []);
 
   useEffect(() => {
@@ -177,6 +173,9 @@ export default function MarkPlayedScreen() {
       quality: 0.8,
       exif: false,
       selectionLimit: MAX_PHOTOS - selectedPhotos.length,
+      preferredAssetRepresentationMode:
+        ImagePickerLib.UIImagePickerPreferredAssetRepresentationMode
+          ?.Compatible ?? "compatible",
     });
     if (!result.canceled) {
       setSelectedPhotos((p) =>
@@ -601,9 +600,117 @@ export default function MarkPlayedScreen() {
                   lineHeight: 18,
                 }}
               >
-                Tag friends you played this round with. They will get a notification and can accept to show it on their passport and feed.
+                Tag friends or public golfers you played this round with. They will get a notification and can accept to show it on their passport and feed.
               </Text>
-              {acceptedFriends.length === 0 ? (
+
+              {/* Friends / All segmented tabs */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  backgroundColor: Colors.ivoryDeep,
+                  borderRadius: Radius.pill,
+                  padding: 3,
+                  marginBottom: 10,
+                }}
+              >
+                {[
+                  { key: "friends", label: "Friends" },
+                  { key: "all", label: "All Golfers" },
+                ].map((t) => {
+                  const active = tagTab === t.key;
+                  return (
+                    <TouchableOpacity
+                      key={t.key}
+                      onPress={() => setTagTab(t.key)}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 7,
+                        borderRadius: Radius.pill,
+                        alignItems: "center",
+                        backgroundColor: active ? Colors.green : "transparent",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "700",
+                          color: active ? Colors.ivory : Colors.textSecondary,
+                        }}
+                      >
+                        {t.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Selected partner chips (persist across tab & search changes) */}
+              {taggedPartners.length > 0 && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    marginBottom: 10,
+                  }}
+                >
+                  {taggedPartners.map((p) => (
+                    <TouchableOpacity
+                      key={`sel-${p.id}`}
+                      onPress={() => toggleTaggedFriend(p)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 5,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: Radius.pill,
+                        backgroundColor: Colors.green,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "600",
+                          color: Colors.ivory,
+                        }}
+                      >
+                        ✓ {p.name}
+                      </Text>
+                      <X size={11} color={Colors.ivory} strokeWidth={2.5} />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              {/* Search input */}
+              <TextInput
+                style={{
+                  backgroundColor: Colors.white,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: Radius.sm,
+                  borderWidth: 1,
+                  borderColor: Colors.border,
+                  color: Colors.textPrimary,
+                  fontSize: 13,
+                  marginBottom: 10,
+                }}
+                placeholder={
+                  tagTab === "friends"
+                    ? "Search your friends…"
+                    : "Search public golfers by name…"
+                }
+                placeholderTextColor={Colors.textMuted}
+                value={friendFilter}
+                onChangeText={setFriendFilter}
+              />
+
+              {loadingTaggable && taggableUsers.length === 0 ? (
+                <View style={{ paddingVertical: 12, alignItems: "center" }}>
+                  <ActivityIndicator size="small" color={Colors.green} />
+                </View>
+              ) : taggableUsers.length === 0 ? (
                 <View
                   style={{
                     flexDirection: "row",
@@ -618,65 +725,48 @@ export default function MarkPlayedScreen() {
                 >
                   <Users size={15} color={Colors.textMuted} strokeWidth={1.8} />
                   <Text style={{ fontSize: 12, color: Colors.textMuted, flex: 1 }}>
-                    Add friends first to tag playing partners in your rounds.
+                    {friendFilter.trim()
+                      ? `No matching ${tagTab === "friends" ? "friends" : "public golfers"} found.`
+                      : tagTab === "friends"
+                        ? "No friends yet — switch to All Golfers to search public accounts."
+                        : "Type a name to search public golfers."}
                   </Text>
                 </View>
               ) : (
-                <>
-                  {acceptedFriends.length > 6 && (
-                    <TextInput
-                      style={{
-                        backgroundColor: Colors.white,
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        borderRadius: Radius.sm,
-                        borderWidth: 1,
-                        borderColor: Colors.border,
-                        color: Colors.textPrimary,
-                        fontSize: 13,
-                        marginBottom: 10,
-                      }}
-                      placeholder="Filter friends…"
-                      placeholderTextColor={Colors.textMuted}
-                      value={friendFilter}
-                      onChangeText={setFriendFilter}
-                    />
-                  )}
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                    {filteredFriends.map((f) => {
-                      const selected = taggedFriendIds.includes(f.friend_id);
-                      return (
-                        <TouchableOpacity
-                          key={f.friend_id}
-                          onPress={() => toggleTaggedFriend(f.friend_id)}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked: selected }}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {taggableUsers.slice(0, 20).map((u) => {
+                    const selected = taggedFriendIds.includes(u.id);
+                    return (
+                      <TouchableOpacity
+                        key={u.id}
+                        onPress={() => toggleTaggedFriend(u)}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: selected }}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          borderRadius: Radius.pill,
+                          backgroundColor: selected ? Colors.green : Colors.white,
+                          borderWidth: 1,
+                          borderColor: selected ? Colors.green : Colors.border,
+                        }}
+                      >
+                        <Text
                           style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 6,
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                            borderRadius: Radius.pill,
-                            backgroundColor: selected ? Colors.green : Colors.white,
-                            borderWidth: 1,
-                            borderColor: selected ? Colors.green : Colors.border,
+                            fontSize: 12,
+                            fontWeight: "600",
+                            color: selected ? Colors.ivory : Colors.textPrimary,
                           }}
                         >
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              fontWeight: "600",
-                              color: selected ? Colors.ivory : Colors.textPrimary,
-                            }}
-                          >
-                            {selected ? `✓ ${f.friend_name}` : f.friend_name}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </>
+                          {selected ? `✓ ${u.name}` : u.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               )}
             </View>
           )}

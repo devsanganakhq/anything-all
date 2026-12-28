@@ -1,21 +1,26 @@
 import React from "react";
-import { View, Text } from "react-native";
-import { Colors } from "@/constants/theme";
+import { View, Text, TouchableOpacity } from "react-native";
+import { useRouter } from "expo-router";
+import { Users } from "lucide-react-native";
+import { Colors, Radius } from "@/constants/theme";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
 
 export function ActivityHeadline({ post, meta, md }) {
+  const router = useRouter();
   const first =
     post.author_first_name || (post.author_name || "").split(" ")[0];
 
   let headline = null;
   const name = post.course_name || md.course_name;
+  const taggedList =
+    post.post_type === "played_course" && Array.isArray(post.tagged_friends)
+      ? post.tagged_friends.filter((f) => f && (f.name || f.first_name))
+      : [];
 
   if (post.post_type === "played_course") {
-    const tagged = Array.isArray(post.tagged_friends)
-      ? post.tagged_friends
-          .map((f) => f?.first_name || (f?.name || "").split(" ")[0])
-          .filter(Boolean)
-      : [];
+    const tagged = taggedList
+      .map((f) => f?.first_name || (f?.name || "").split(" ")[0])
+      .filter(Boolean);
     const withPartners =
       tagged.length === 1
         ? ` with ${tagged[0]}`
@@ -63,6 +68,45 @@ export function ActivityHeadline({ post, meta, md }) {
       >
         {headline}
       </Text>
+      {taggedList.length > 0 && (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            marginTop: 6,
+          }}
+        >
+          <Users size={12} color={Colors.green} strokeWidth={2} />
+          {taggedList.map((partner) => (
+            <TouchableOpacity
+              key={partner.id || partner.name}
+              onPress={() => {
+                if (partner.id) router.push(`/social/${partner.id}`);
+              }}
+              style={{
+                backgroundColor: Colors.greenLight,
+                borderWidth: 1,
+                borderColor: Colors.greenBorder,
+                borderRadius: Radius.pill,
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "600",
+                  color: Colors.green,
+                }}
+              >
+                With {partner.name || partner.first_name}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
