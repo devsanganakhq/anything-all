@@ -229,7 +229,7 @@ export function createCoursesRoutes({ sql }) {
     return c.json({ ...report, rows: safeRows }, report.ok ? 200 : 422);
   });
 
-  // POST /api/courses/bulk-update/commit — backup snapshot + single-transaction in-place UPDATE
+  // POST /api/courses/bulk-update/commit — backup snapshot + single-transaction in-place UPDATE & INSERT new IDs
   app.post("/bulk-update/commit", async (c) => {
     const admin = c.get("admin");
     const extracted = await extractImportInput(c);
@@ -240,13 +240,13 @@ export function createCoursesRoutes({ sql }) {
     const report = await validateBulkCourseUpdates(sql, extracted);
     if (!report.ok) {
       const safeRows = report.rows
-        .filter((r) => r.status === "error" || r.status === "not_found")
-        .map(({ beforeRow: _omit, ...rest }) => rest);
+        .filter((r) => r.status === "error")
+        .map(({ beforeRow: _omit, insertData: _ins, ...rest }) => rest);
       return c.json(
         {
           ok: false,
           error: "VALIDATION_FAILED",
-          message: "Bulk update rejected: fix all not-found rows and errors before applying.",
+          message: "Bulk update rejected: fix all error rows before applying.",
           headerErrors: report.headerErrors,
           summary: report.summary,
           rows: safeRows,
@@ -255,14 +255,16 @@ export function createCoursesRoutes({ sql }) {
       );
     }
 
-    const toApply = report.rows.filter((r) => r.status === "update" && r.patch && r.courseId);
+    const toUpdateRows = report.rows.filter((r) => r.status === "update" && r.patch && r.courseId);
+    const toAddRows = report.rows.filter((r) => r.status === "add" && r.insertData);
     const rawBytes = extracted.fileBuffer || Buffer.from(String(extracted.csvText || ""), "utf8");
     const fileSha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
     const allowedSet = new Set(UPDATABLE_COLUMNS);
+    const insertAllowedCols = new Set(["hl_course_id", "country", ...UPDATABLE_COLUMNS]);
 
-    const { backupId, updatedIds } = await sql.transaction(async (tx) => {
+    const { backupId, updatedIds, addedIds } = await sql.transaction(async (tx) => {
       // 1. Save full pre-update backup snapshot before modifying any row
-      const snapshot = toApply.map((r) => r.beforeRow);
+      const snapshot = toUpdateRows.map((r) => r.beforeRow);
       let bId = null;
       const [hasBackupTable] = await tx(
         `SELECT to_regclass('public.course_bulk_update_backups') IS NOT NULL AS exists`,
@@ -287,7 +289,7 @@ export function createCoursesRoutes({ sql }) {
 
       // 2. Apply every row UPDATE in place (preserving internal course.id and all FKs!)
       const ids = [];
-      for (const row of toApply) {
+      for (const row of toUpdateRows) {
         const sets = [];
         const params = [];
         for (const [col, val] of Object.entries(row.patch)) {
@@ -312,6 +314,29 @@ export function createCoursesRoutes({ sql }) {
         if (updated.length) ids.push(updated[0].id);
       }
 
+      // 3. Insert any new IDs in the same country transaction
+      const newIds = [];
+      for (const row of toAddRows) {
+        const cols = [];
+        const placeholders = [];
+        const params = [];
+        for (const [col, val] of Object.entries(row.insertData)) {
+          if (!insertAllowedCols.has(col) || val === undefined) continue;
+          cols.push(col);
+          params.push(val);
+          placeholders.push(`$${params.length}`);
+        }
+        cols.push("is_hidden");
+        placeholders.push("false");
+        const inserted = await tx(
+          `INSERT INTO courses (${cols.join(", ")})
+           VALUES (${placeholders.join(", ")})
+           RETURNING id`,
+          params,
+        );
+        if (inserted.length) newIds.push(inserted[0].id);
+      }
+
       await writeAuditLog(tx, {
         admin,
         action: "courses_bulk_updated",
@@ -323,14 +348,16 @@ export function createCoursesRoutes({ sql }) {
           file_sha256: fileSha256,
           backup_id: bId,
           updated_count: ids.length,
+          added_count: newIds.length,
           unchanged_count: report.summary.unchanged,
           course_ids: ids.slice(0, 50),
+          added_course_ids: newIds.slice(0, 50),
         },
         ipAddress: getClientIp(c),
         userAgent: getUserAgent(c),
       });
 
-      return { backupId: bId, updatedIds: ids };
+      return { backupId: bId, updatedIds: ids, addedIds: newIds };
     });
 
     return c.json({
@@ -338,8 +365,10 @@ export function createCoursesRoutes({ sql }) {
       country: report.country,
       backupId,
       updatedCount: updatedIds.length,
+      addedCount: addedIds.length,
       unchangedCount: report.summary.unchanged,
       courseIds: updatedIds,
+      addedIds,
     });
   });
 

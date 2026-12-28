@@ -60,7 +60,8 @@ const HEADER_ALIASES = {
   status: "course_status",
 };
 
-const REQUIRED_CANONICAL = ["club_name", "name", "country", "latitude", "longitude"];
+// course_name may be blank for single-course clubs (defaults to club_name).
+const REQUIRED_CANONICAL = ["club_name", "country", "latitude", "longitude"];
 const VALID_COURSE_TYPES = new Set([
   "Links",
   "Heathland",
@@ -79,12 +80,17 @@ const VALID_COURSE_TYPES_MAP = new Map(
   Array.from(VALID_COURSE_TYPES, (v) => [v.toLowerCase(), v]),
 );
 
-const VALID_STATUSES = new Set([
+export const VALID_COURSE_STATUSES = new Set([
   "active",
+  "closed",
   "temporarily_closed",
   "permanently_closed",
   "under_construction",
 ]);
+
+export function isClosedWebsiteMarker(str) {
+  return /^\*?\s*closed\s*\*?$/i.test(String(str ?? "").trim());
+}
 
 function isFormulaInjection(val) {
   return /^[=+\-@\t\r]/.test(String(val ?? ""));
@@ -153,7 +159,9 @@ export function buildXlsxTemplateBuffer() {
 }
 
 /**
- * Parses CSV text or XLSX buffer into raw 2D array of rows (preserving empty rows!).
+ * Parses CSV text or XLSX buffer into raw 2D array of rows.
+ * Note: blankrows is preserved here so row numbers match exact spreadsheet lines;
+ * validators skip fully empty rows cleanly without counting them as rows or errors.
  */
 export function parseSpreadsheetInput({ filename = "upload.csv", csvText = null, fileBuffer = null }) {
   const lower = String(filename || "").toLowerCase();
@@ -187,7 +195,6 @@ export function parseSpreadsheetInput({ filename = "upload.csv", csvText = null,
     return { parseError: "File exceeds 10 MB maximum size limit." };
   }
 
-  // Strip ONLY a single trailing newline at EOF; keep internal blank lines so strict validator rejects them
   const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, "");
   const parsed = Papa.parse(normalized, {
     header: false,
@@ -201,7 +208,7 @@ export function parseSpreadsheetInput({ filename = "upload.csv", csvText = null,
 }
 
 /**
- * Strictly validates every header and row against the allowlist and database.
+ * Bulk Upload (New) dry-run validator.
  * Zero DB writes occur here. Any error locks publishing.
  */
 export async function validateBulkCourses(sql, input) {
@@ -211,7 +218,7 @@ export async function validateBulkCourses(sql, input) {
       ok: false,
       headerErrors: [parseError],
       rows: [],
-      summary: { totalRows: 0, validRows: 0, errorRows: 0, newCountries: [] },
+      summary: { totalRows: 0, validRows: 0, errorRows: 0, skippedEmptyRows: 0, newCountries: [] },
     };
   }
 
@@ -220,18 +227,26 @@ export async function validateBulkCourses(sql, input) {
       ok: false,
       headerErrors: ["File must include a header row and at least one course row."],
       rows: [],
-      summary: { totalRows: 0, validRows: 0, errorRows: 0, newCountries: [] },
+      summary: { totalRows: 0, validRows: 0, errorRows: 0, skippedEmptyRows: 0, newCountries: [] },
     };
   }
 
-  const rawHeaders = rows[0].map((h) => String(h ?? "").trim());
+  // Trim trailing empty header columns produced by Excel formatting
+  let rawHeaders = rows[0].map((h) => String(h ?? "").trim());
+  while (rawHeaders.length > 0 && rawHeaders[rawHeaders.length - 1] === "") {
+    rawHeaders.pop();
+  }
+
   const dataRows = rows.slice(1);
-  if (dataRows.length > MAX_IMPORT_ROWS) {
+  const nonEmptyCount = dataRows.filter(
+    (r) => Array.isArray(r) && r.some((cell) => String(cell ?? "").trim() !== ""),
+  ).length;
+  if (nonEmptyCount > MAX_IMPORT_ROWS) {
     return {
       ok: false,
-      headerErrors: [`File has ${dataRows.length} rows; maximum allowed is ${MAX_IMPORT_ROWS}.`],
+      headerErrors: [`File has ${nonEmptyCount} rows; maximum allowed is ${MAX_IMPORT_ROWS}.`],
       rows: [],
-      summary: { totalRows: dataRows.length, validRows: 0, errorRows: dataRows.length, newCountries: [] },
+      summary: { totalRows: nonEmptyCount, validRows: 0, errorRows: nonEmptyCount, skippedEmptyRows: 0, newCountries: [] },
     };
   }
 
@@ -264,9 +279,7 @@ export async function validateBulkCourses(sql, input) {
 
   for (const req of REQUIRED_CANONICAL) {
     if (!seenCanonical.has(req)) {
-      headerErrors.push(
-        `Missing required column "${req === "name" ? "course_name" : req}".`,
-      );
+      headerErrors.push(`Missing required column "${req}".`);
     }
   }
 
@@ -275,11 +288,10 @@ export async function validateBulkCourses(sql, input) {
       ok: false,
       headerErrors,
       rows: [],
-      summary: { totalRows: dataRows.length, validRows: 0, errorRows: dataRows.length, newCountries: [] },
+      summary: { totalRows: nonEmptyCount, validRows: 0, errorRows: nonEmptyCount, skippedEmptyRows: 0, newCountries: [] },
     };
   }
 
-  // Load existing courses & countries from DB for duplicate + new-country detection
   const existingCourses = await sql(
     `SELECT id, LOWER(COALESCE(club_name,'')) AS club_l, LOWER(COALESCE(name,'')) AS name_l,
             LOWER(TRIM(COALESCE(city,''))) AS city_l,
@@ -303,30 +315,30 @@ export async function validateBulkCourses(sql, input) {
   const seenInFileHlId = new Map();
   const newCountriesSet = new Set();
   const validatedRows = [];
+  let skippedEmptyRows = 0;
 
   for (let idx = 0; idx < dataRows.length; idx++) {
-    const rowNumber = idx + 2; // 1-indexed spreadsheet row (header is row 1)
+    const rowNumber = idx + 2;
     const rawRow = Array.isArray(dataRows[idx]) ? dataRows[idx] : [];
-    const errors = [];
 
+    // Rule 2: Fully empty rows are skipped cleanly (not counted as rows or errors)
     const allBlank = rawRow.length === 0 || rawRow.every((cell) => String(cell ?? "").trim() === "");
     if (allBlank) {
-      validatedRows.push({
-        rowNumber,
-        valid: false,
-        errors: ["Empty row is not allowed — remove blank rows before uploading."],
-        preview: "",
-        country: "",
-        normalized: null,
-      });
+      skippedEmptyRows++;
       continue;
     }
 
+    const errors = [];
     const record = {};
     for (let c = 0; c < columnMap.length; c++) {
       const key = columnMap[c];
       if (!key) continue;
       record[key] = String(rawRow[c] ?? "").trim();
+    }
+
+    // Rule 3: Ignore *CLOSED* marker in website column
+    if (record.website && isClosedWebsiteMarker(record.website)) {
+      record.website = "";
     }
 
     // Formula injection defense on text fields
@@ -337,14 +349,19 @@ export async function validateBulkCourses(sql, input) {
     }
 
     if (!record.club_name) errors.push("Missing required field: club_name.");
-    if (!record.name) errors.push("Missing required field: course_name.");
+    // Rule 1: Blank course_name is allowed for single-course clubs (defaults to club_name)
+    const effectiveCourseName = record.name || record.club_name || "";
     if (!record.country) errors.push("Missing required field: country.");
 
-    // Both blank is allowed: the course is imported without a map pin.
-    const noMapLocation = !record.latitude && !record.longitude;
-    const lat = record.latitude ? Number(record.latitude) : NaN;
-    const lng = record.longitude ? Number(record.longitude) : NaN;
-    if (!noMapLocation) {
+    // Both blank is allowed; only one blank is an error.
+    const hasLat = Boolean(record.latitude);
+    const hasLng = Boolean(record.longitude);
+    const noMapLocation = !hasLat && !hasLng;
+    const lat = hasLat ? Number(record.latitude) : NaN;
+    const lng = hasLng ? Number(record.longitude) : NaN;
+    if (hasLat !== hasLng) {
+      errors.push("Only one of latitude or longitude is provided — supply both or leave both blank.");
+    } else if (!noMapLocation) {
       if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
         errors.push("Invalid latitude (must be a number between -90 and 90).");
       }
@@ -381,9 +398,9 @@ export async function validateBulkCourses(sql, input) {
       }
     }
 
-    const courseStatus = record.course_status || "active";
-    if (!VALID_STATUSES.has(courseStatus)) {
-      errors.push(`Invalid course_status "${courseStatus}".`);
+    const courseStatus = (record.course_status || "active").toLowerCase();
+    if (!VALID_COURSE_STATUSES.has(courseStatus)) {
+      errors.push(`Invalid course_status "${record.course_status}".`);
     }
 
     for (const urlField of ["website", "course_image_url", "official_logo_url"]) {
@@ -392,10 +409,13 @@ export async function validateBulkCourses(sql, input) {
       }
     }
 
+    if (record.hl_club_id && !record.hl_course_id) {
+      errors.push(`Row has hl_club_id "${record.hl_club_id}" without hl_course_id.`);
+    }
+
     // In-file & DB duplicate checks
-    const dedupeKey = `${(record.club_name || "").toLowerCase()}||${(record.name || "").toLowerCase()}||${(record.country || "").toLowerCase()}`;
-    if (record.club_name && record.name && record.country) {
-      // Same club and course name is a duplicate unless the towns differ.
+    const dedupeKey = `${(record.club_name || "").toLowerCase()}||${effectiveCourseName.toLowerCase()}||${(record.country || "").toLowerCase()}`;
+    if (record.club_name && effectiveCourseName && record.country) {
       const town = (record.city || "").trim().toLowerCase();
       const sameTown = (other) => !town || !other || town === other;
       const inFile = seenInFileKey.get(dedupeKey)?.find((row) => sameTown(row.city));
@@ -406,10 +426,11 @@ export async function validateBulkCourses(sql, input) {
       }
       const existing = existingByKey.get(dedupeKey)?.find((row) => sameTown(row.city));
       if (existing) {
-        errors.push(`Course already exists in database (ID #${existing.id}).`);
+        errors.push(`Course already exists in database (ID #${existing.id}) — use Bulk Update (In Place) instead.`);
       }
     }
 
+    // Rule 5: An ID that already exists is an error instructing user to use Bulk Update
     if (record.hl_course_id) {
       const hlKey = record.hl_course_id.toLowerCase();
       if (seenInFileHlId.has(hlKey)) {
@@ -418,7 +439,9 @@ export async function validateBulkCourses(sql, input) {
         seenInFileHlId.set(hlKey, rowNumber);
       }
       if (existingByHlId.has(hlKey)) {
-        errors.push(`hl_course_id already exists in database (ID #${existingByHlId.get(hlKey)}).`);
+        errors.push(
+          `hl_course_id "${record.hl_course_id}" already exists in database (ID #${existingByHlId.get(hlKey)}) — use Bulk Update (In Place) instead.`,
+        );
       }
     }
 
@@ -428,8 +451,8 @@ export async function validateBulkCourses(sql, input) {
 
     const normalized = {
       club_name: record.club_name,
-      name: record.name,
-      display_name: record.display_name || formatAdminCourseLabel(record),
+      name: effectiveCourseName,
+      display_name: record.display_name || formatAdminCourseLabel({ ...record, name: effectiveCourseName }),
       city: record.city || null,
       county: record.county || null,
       country: record.country,
@@ -453,6 +476,9 @@ export async function validateBulkCourses(sql, input) {
       valid: errors.length === 0,
       errors,
       noMapLocation,
+      hl_course_id: record.hl_course_id || "",
+      hl_club_id: record.hl_club_id || "",
+      club_name: record.club_name || "",
       preview: formatAdminCourseLabel(normalized),
       country: normalized.country,
       normalized,
@@ -470,6 +496,7 @@ export async function validateBulkCourses(sql, input) {
       totalRows: validatedRows.length,
       validRows,
       errorRows,
+      skippedEmptyRows,
       noMapLocationRows: validatedRows.filter((r) => r.valid && r.noMapLocation).length,
       newCountries: Array.from(newCountriesSet).sort(),
     },

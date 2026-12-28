@@ -11,9 +11,48 @@ export function BulkUploadPage() {
   const [selectedCountry, setSelectedCountry] = useState("");
   const [file, setFile] = useState(null);
   const [report, setReport] = useState(null);
+  const [rowFilter, setRowFilter] = useState("all");
   const [validating, setValidating] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [commitResult, setCommitResult] = useState(null);
+
+  const downloadErrorsCsv = () => {
+    if (!report) return;
+    const escapeCsv = (val) => {
+      const s = String(val ?? "");
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const errRows =
+      mode === "update"
+        ? (report.rows || []).filter((r) => r.status === "error")
+        : (report.rows || []).filter((r) => !r.valid);
+    const lines = ["row_number,hl_course_id,hl_club_id,club_name,reason"];
+    for (const h of report.headerErrors || []) {
+      lines.push(`1,,,,${escapeCsv(h)}`);
+    }
+    for (const r of errRows) {
+      lines.push(
+        [
+          r.rowNumber,
+          r.hl_course_id || "",
+          r.hl_club_id || "",
+          r.club_name || r.label || r.preview || "",
+          (r.errors || []).join(" | "),
+        ]
+          .map(escapeCsv)
+          .join(","),
+      );
+    }
+    const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(file?.name || "bulk").replace(/\.[^.]+$/, "")}-errors.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     apiRequest("/api/courses?limit=1")
@@ -57,6 +96,7 @@ export function BulkUploadPage() {
       });
       const data = await res.json();
       setReport(data);
+      setRowFilter("all");
     } catch (err) {
       toast.push(err.message || "Validation failed", "error");
     } finally {
@@ -83,7 +123,7 @@ export function BulkUploadPage() {
       setCommitResult(data);
       if (mode === "update") {
         toast.push(
-          `Updated ${data.updatedCount} courses in ${data.country} atomically (backup #${data.backupId ?? "saved"}).`,
+          `Applied in ${data.country}: updated ${data.updatedCount}, added ${data.addedCount || 0} (backup #${data.backupId ?? "saved"}).`,
         );
       } else {
         const count = data.importedCount ?? data.insertedCount ?? 0;
@@ -257,37 +297,54 @@ export function BulkUploadPage() {
                 )}
                 {report.summary && mode === "update" ? (
                   <span className="font-mono text-xs text-hl-secondary">
-                    Rows: {report.summary.totalRows} · To Update: {report.summary.toUpdate} ·
-                    Unchanged: {report.summary.unchanged} · Not Found: {report.summary.notFound} ·
+                    Rows: {report.summary.totalRows} · Will Update: {report.summary.toUpdate} ·
+                    Will Add: {report.summary.toAdd || 0} · Unchanged: {report.summary.unchanged} ·
                     Errors: {report.summary.errorRows}
+                    {report.summary.skippedEmptyRows > 0
+                      ? ` · Empty skipped: ${report.summary.skippedEmptyRows}`
+                      : ""}
                   </span>
                 ) : report.summary ? (
                   <span className="font-mono text-xs text-hl-secondary">
                     Rows: {report.summary.totalRows} · Valid: {report.summary.validRows} · Errors:{" "}
                     {report.summary.errorRows} · No map location:{" "}
                     {report.summary.noMapLocationRows || 0}
+                    {report.summary.skippedEmptyRows > 0
+                      ? ` · Empty skipped: ${report.summary.skippedEmptyRows}`
+                      : ""}
                   </span>
                 ) : null}
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handlePublish}
-              disabled={!report.ok || publishing || Boolean(commitResult)}
-              className="hl-btn-primary"
-            >
-              {!report.ok ? <Lock className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
-              {publishing
-                ? "Applying atomically..."
-                : commitResult
-                  ? mode === "update"
-                    ? `Updated (${commitResult.updatedCount})`
-                    : `Published (${commitResult.importedCount ?? commitResult.insertedCount ?? 0})`
-                  : mode === "update"
-                    ? `Backup & Update ${report.summary?.toUpdate || 0} Courses`
-                    : `Publish ${report.summary?.validRows || 0} Courses`}
-            </button>
+            <div className="flex items-center gap-2">
+              {((report.summary?.errorRows || 0) > 0 || (report.headerErrors?.length || 0) > 0) && (
+                <button
+                  type="button"
+                  onClick={downloadErrorsCsv}
+                  className="hl-btn-secondary text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download Errors (.csv)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handlePublish}
+                disabled={!report.ok || publishing || Boolean(commitResult)}
+                className="hl-btn-primary"
+              >
+                {!report.ok ? <Lock className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                {publishing
+                  ? "Applying atomically..."
+                  : commitResult
+                    ? mode === "update"
+                      ? `Applied (${commitResult.updatedCount} updated, ${commitResult.addedCount || 0} added)`
+                      : `Published (${commitResult.importedCount ?? commitResult.insertedCount ?? 0})`
+                    : mode === "update"
+                      ? `Backup & Apply (${report.summary?.toUpdate || 0} Update, ${report.summary?.toAdd || 0} Add)`
+                      : `Publish ${report.summary?.validRows || 0} Courses`}
+              </button>
+            </div>
           </div>
 
           {report.headerErrors?.length > 0 && (
@@ -303,7 +360,8 @@ export function BulkUploadPage() {
             <div className="border-b border-emerald-200 bg-emerald-50 px-6 py-4 text-xs text-hl-success">
               {mode === "update" ? (
                 <>
-                  Successfully updated <strong>{commitResult.updatedCount}</strong> courses in{" "}
+                  Successfully updated <strong>{commitResult.updatedCount}</strong> and added{" "}
+                  <strong>{commitResult.addedCount || 0}</strong> courses in{" "}
                   <strong>{commitResult.country}</strong> in a single transaction (backup snapshot
                   #{commitResult.backupId ?? "saved"}). All existing reviews, photos, and rounds
                   were preserved intact.
@@ -320,63 +378,94 @@ export function BulkUploadPage() {
           )}
 
           {report.rows?.length > 0 && mode === "update" && (
-            <div className="max-h-[460px] overflow-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 border-b border-hl-border bg-hl-ivory text-[11px] uppercase text-hl-secondary">
-                  <tr>
-                    <th className="px-4 py-2.5">Row</th>
-                    <th className="px-4 py-2.5">hl_course_id</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5">Course</th>
-                    <th className="px-4 py-2.5">Field Changes / Errors</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hl-border">
-                  {report.rows.map((r) => (
-                    <tr
-                      key={r.rowNumber}
-                      className={
-                        r.status === "error" || r.status === "not_found" ? "bg-red-50/50" : ""
-                      }
-                    >
-                      <td className="px-4 py-2.5 font-mono text-hl-muted">#{r.rowNumber}</td>
-                      <td className="px-4 py-2.5 font-mono text-hl-ink">{r.hl_course_id || "—"}</td>
-                      <td className="px-4 py-2.5">
-                        {r.status === "update" ? (
-                          <Badge tone="green">Update ({r.changes.length})</Badge>
-                        ) : r.status === "unchanged" ? (
-                          <Badge tone="neutral">Unchanged</Badge>
-                        ) : r.status === "not_found" ? (
-                          <Badge tone="danger">Not Found</Badge>
-                        ) : (
-                          <Badge tone="danger">Error</Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 font-medium text-hl-ink">{r.label || "—"}</td>
-                      <td className="px-4 py-2.5">
-                        {r.errors?.length ? (
-                          <span className="text-hl-danger">{r.errors.join(" · ")}</span>
-                        ) : r.changes?.length ? (
-                          <div className="space-y-0.5">
-                            {r.changes.map((ch, idx) => (
-                              <div key={idx} className="font-mono text-[11px]">
-                                <span className="font-semibold text-hl-ink">{ch.field}:</span>{" "}
-                                <span className="text-hl-muted line-through">
-                                  {ch.before ?? "∅"}
-                                </span>{" "}
-                                → <span className="text-hl-green font-semibold">{String(ch.after)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-hl-muted">No changes</span>
-                        )}
-                      </td>
+            <>
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-hl-border bg-white px-6 py-2.5 text-xs">
+                {[
+                  { key: "all", label: `All (${report.rows.length})` },
+                  { key: "update", label: `Will Update (${report.summary?.toUpdate || 0})` },
+                  { key: "add", label: `Will Add (${report.summary?.toAdd || 0})` },
+                  { key: "unchanged", label: `Unchanged (${report.summary?.unchanged || 0})` },
+                  { key: "error", label: `Errors (${report.summary?.errorRows || 0})` },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setRowFilter(f.key)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                      rowFilter === f.key
+                        ? "bg-hl-green text-white"
+                        : "bg-hl-ivory text-hl-secondary hover:text-hl-ink"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <div className="max-h-[460px] overflow-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 border-b border-hl-border bg-hl-ivory text-[11px] uppercase text-hl-secondary">
+                    <tr>
+                      <th className="px-4 py-2.5">Row</th>
+                      <th className="px-4 py-2.5">hl_course_id</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5">Course</th>
+                      <th className="px-4 py-2.5">Field Changes / Errors</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-hl-border">
+                    {report.rows
+                      .filter((r) => rowFilter === "all" || r.status === rowFilter)
+                      .slice(0, 500)
+                      .map((r) => (
+                        <tr
+                          key={r.rowNumber}
+                          className={r.status === "error" ? "bg-red-50/50" : ""}
+                        >
+                          <td className="px-4 py-2.5 font-mono text-hl-muted">#{r.rowNumber}</td>
+                          <td className="px-4 py-2.5 font-mono text-hl-ink">{r.hl_course_id || "—"}</td>
+                          <td className="px-4 py-2.5">
+                            {r.status === "update" ? (
+                              <Badge tone="green">Update ({r.changes.length})</Badge>
+                            ) : r.status === "add" ? (
+                              <Badge tone="gold">Will Add</Badge>
+                            ) : r.status === "unchanged" ? (
+                              <Badge tone="neutral">Unchanged</Badge>
+                            ) : (
+                              <Badge tone="danger">Error</Badge>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 font-medium text-hl-ink">{r.label || "—"}</td>
+                          <td className="px-4 py-2.5">
+                            {r.errors?.length ? (
+                              <span className="text-hl-danger">{r.errors.join(" · ")}</span>
+                            ) : r.status === "add" ? (
+                              <span className="text-hl-green font-medium">
+                                {r.addKind === "course_under_existing_club"
+                                  ? "New course under existing club"
+                                  : "New club & course"}
+                              </span>
+                            ) : r.changes?.length ? (
+                              <div className="space-y-0.5">
+                                {r.changes.map((ch, idx) => (
+                                  <div key={idx} className="font-mono text-[11px]">
+                                    <span className="font-semibold text-hl-ink">{ch.field}:</span>{" "}
+                                    <span className="text-hl-muted line-through">
+                                      {ch.before ?? "∅"}
+                                    </span>{" "}
+                                    → <span className="text-hl-green font-semibold">{String(ch.after)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-hl-muted">No changes</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
 
           {report.rows?.length > 0 && mode === "upload" && (

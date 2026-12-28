@@ -1,15 +1,25 @@
 /**
- * Addition B: Country-scoped in-place Bulk Update engine.
+ * Country-scoped Bulk Update (In Place + Add New IDs in Same Run) — 11-point spec.
  *
- * Rules:
- * - Matches ONLY existing courses in the chosen country by `hl_course_id`
- *   (and checks `hl_club_id` consistency when present).
- * - Never inserts new rows; unmatched rows are rejected and listed.
- * - Empty cells keep the existing database value.
- * - Supports all standard course fields PLUS green fee columns.
- * - Produces a full field-level diff preview before committing.
+ * 1. Existing IDs in selected country are updated in place (reviews, photos, rounds untouched).
+ * 2. New IDs in the same file are added in the same run (new club ID -> new club;
+ *    new course ID under existing club ID -> adds course to that club).
+ * 3. Fully empty rows are skipped (not counted as rows or errors).
+ * 4. Empty cell keeps existing value; existing short display_name is never rebuilt unless supplied.
+ * 5. Blank course_name is allowed (single-course clubs default name to club_name).
+ * 6. *CLOSED* in website is ignored; course_status = 'closed' is applied.
+ * 7. Club ID with no course ID, duplicate ID in file, or ID from another country -> error with clear reason.
+ * 8. Only one of latitude or longitude blank -> error; both blank -> allowed.
+ * 9. Clubs & courses not in the file are never touched or deleted.
+ * 10. Structured errors returned for CSV download with row number & reason.
+ * 11. Backup first, single transaction, strictly scoped to selected country.
  */
-import { parseSpreadsheetInput, MAX_IMPORT_ROWS } from "./bulkImport.js";
+import {
+  parseSpreadsheetInput,
+  MAX_IMPORT_ROWS,
+  VALID_COURSE_STATUSES,
+  isClosedWebsiteMarker,
+} from "./bulkImport.js";
 import { formatAdminCourseLabel } from "./formatCourse.js";
 import { normalizeCourseType } from "./courseIds.js";
 
@@ -73,13 +83,6 @@ const VALID_COURSE_TYPES = new Set([
   "Other",
 ]);
 
-const VALID_STATUSES = new Set([
-  "active",
-  "temporarily_closed",
-  "permanently_closed",
-  "under_construction",
-]);
-
 export const UPDATABLE_COLUMNS = [
   "hl_club_id",
   "club_name",
@@ -140,15 +143,31 @@ function valuesDiffer(field, oldVal, newVal) {
   return String(oldVal).trim() !== String(newVal).trim();
 }
 
+function shortDisplayName(clubName, courseName) {
+  const club = String(clubName || "").trim();
+  const course = String(courseName || "").trim();
+  if (!course || course.toLowerCase() === club.toLowerCase()) return club || course;
+  return `${club} (${course})`;
+}
+
 export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBuffer, country }) {
   const targetCountry = String(country || "").trim();
+  const emptySummary = {
+    totalRows: 0,
+    toUpdate: 0,
+    toAdd: 0,
+    unchanged: 0,
+    errorRows: 0,
+    skippedEmptyRows: 0,
+  };
+
   if (!targetCountry) {
     return {
       ok: false,
       country: "",
       headerErrors: ["Select a target country before validating a bulk update."],
       rows: [],
-      summary: { totalRows: 0, toUpdate: 0, unchanged: 0, notFound: 0, errorRows: 0 },
+      summary: emptySummary,
     };
   }
 
@@ -159,7 +178,7 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       country: targetCountry,
       headerErrors: [parseError],
       rows: [],
-      summary: { totalRows: 0, toUpdate: 0, unchanged: 0, notFound: 0, errorRows: 0 },
+      summary: emptySummary,
     };
   }
   if (!rows || rows.length < 2) {
@@ -168,19 +187,27 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       country: targetCountry,
       headerErrors: ["File must include a header row and at least one course row."],
       rows: [],
-      summary: { totalRows: 0, toUpdate: 0, unchanged: 0, notFound: 0, errorRows: 0 },
+      summary: emptySummary,
     };
   }
 
+  // Trim trailing empty formatted header columns from Excel sheets
   const rawHeaders = rows[0].map((h) => String(h ?? "").trim());
+  while (rawHeaders.length > 0 && rawHeaders[rawHeaders.length - 1] === "") {
+    rawHeaders.pop();
+  }
+
   const dataRows = rows.slice(1);
-  if (dataRows.length > MAX_IMPORT_ROWS) {
+  const nonEmptyCount = dataRows.filter(
+    (r) => Array.isArray(r) && r.some((cell) => String(cell ?? "").trim() !== ""),
+  ).length;
+  if (nonEmptyCount > MAX_IMPORT_ROWS) {
     return {
       ok: false,
       country: targetCountry,
-      headerErrors: [`File has ${dataRows.length} rows; maximum allowed is ${MAX_IMPORT_ROWS}.`],
+      headerErrors: [`File has ${nonEmptyCount} rows; maximum allowed is ${MAX_IMPORT_ROWS}.`],
       rows: [],
-      summary: { totalRows: dataRows.length, toUpdate: 0, unchanged: 0, notFound: 0, errorRows: dataRows.length },
+      summary: { ...emptySummary, totalRows: nonEmptyCount, errorRows: nonEmptyCount },
     };
   }
 
@@ -221,11 +248,11 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       country: targetCountry,
       headerErrors,
       rows: [],
-      summary: { totalRows: dataRows.length, toUpdate: 0, unchanged: 0, notFound: 0, errorRows: dataRows.length },
+      summary: { ...emptySummary, totalRows: nonEmptyCount, errorRows: nonEmptyCount },
     };
   }
 
-  // Detect available green fee columns gracefully
+  // Detect available columns (including green fee columns) gracefully
   const dbCols = new Set(
     (
       await sql(
@@ -242,7 +269,27 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
     ...UPDATABLE_COLUMNS.filter((col) => dbCols.has(col)),
   ];
 
-  // Load ONLY existing courses in the selected country
+  // Load ALL hl_course_id & hl_club_id country ownership so cross-country IDs are caught clearly!
+  const allIdOwnership = await sql(
+    `SELECT hl_course_id, hl_club_id, country
+       FROM courses
+      WHERE NULLIF(TRIM(COALESCE(hl_course_id, '')), '') IS NOT NULL
+         OR NULLIF(TRIM(COALESCE(hl_club_id, '')), '') IS NOT NULL`,
+  );
+  const courseCountryById = new Map();
+  const clubCountryById = new Map();
+  for (const r of allIdOwnership) {
+    const ctry = String(r.country || "").trim();
+    if (r.hl_course_id) {
+      courseCountryById.set(String(r.hl_course_id).trim().toLowerCase(), ctry);
+    }
+    if (r.hl_club_id) {
+      const clubKey = String(r.hl_club_id).trim().toLowerCase();
+      if (!clubCountryById.has(clubKey)) clubCountryById.set(clubKey, ctry);
+    }
+  }
+
+  // Load full details ONLY for existing courses in the selected target country
   const existingRows = await sql(
     `SELECT ${selectableCols.join(", ")}
        FROM courses
@@ -257,28 +304,20 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
 
   const seenInFile = new Map();
   const previewRows = [];
+  let skippedEmptyRows = 0;
 
   for (let idx = 0; idx < dataRows.length; idx++) {
     const rowNumber = idx + 2;
     const rawRow = Array.isArray(dataRows[idx]) ? dataRows[idx] : [];
-    const errors = [];
 
+    // Rule 3: Fully empty rows are skipped cleanly (not counted as rows or errors)
     const allBlank = rawRow.length === 0 || rawRow.every((cell) => String(cell ?? "").trim() === "");
     if (allBlank) {
-      previewRows.push({
-        rowNumber,
-        hl_course_id: "",
-        hl_club_id: "",
-        courseId: null,
-        status: "error",
-        label: "",
-        changes: [],
-        errors: ["Empty row is not allowed — remove blank rows before uploading."],
-        patch: null,
-      });
+      skippedEmptyRows++;
       continue;
     }
 
+    const errors = [];
     const record = {};
     for (let c = 0; c < columnMap.length; c++) {
       const key = columnMap[c];
@@ -286,80 +325,75 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       record[key] = String(rawRow[c] ?? "").trim();
     }
 
+    // Rule 6: Ignore *CLOSED* marker in website column
+    if (record.website && isClosedWebsiteMarker(record.website)) {
+      record.website = "";
+    }
+
     const hlCourseId = record.hl_course_id || "";
+    const hlClubId = record.hl_club_id || "";
+
+    // Rule 7: Missing hl_course_id (especially when hl_club_id is present) is an error
     if (!hlCourseId) {
       previewRows.push({
         rowNumber,
         hl_course_id: "",
-        hl_club_id: record.hl_club_id || "",
+        hl_club_id: hlClubId,
+        club_name: record.club_name || "",
         courseId: null,
         status: "error",
-        label: "",
+        label: record.club_name || "",
         changes: [],
-        errors: ["Missing required hl_course_id."],
+        errors: [
+          hlClubId
+            ? `Row has hl_club_id "${hlClubId}" but is missing hl_course_id.`
+            : "Missing required hl_course_id.",
+        ],
         patch: null,
+        insertData: null,
       });
       continue;
     }
 
+    // Rule 7: Duplicate hl_course_id in the same file
     const hlKey = hlCourseId.toLowerCase();
     if (seenInFile.has(hlKey)) {
       previewRows.push({
         rowNumber,
         hl_course_id: hlCourseId,
-        hl_club_id: record.hl_club_id || "",
+        hl_club_id: hlClubId,
+        club_name: record.club_name || "",
         courseId: null,
         status: "error",
-        label: "",
+        label: record.club_name || hlCourseId,
         changes: [],
         errors: [`Duplicate hl_course_id "${hlCourseId}" in file (matches row #${seenInFile.get(hlKey)}).`],
         patch: null,
+        insertData: null,
       });
       continue;
     }
     seenInFile.set(hlKey, rowNumber);
 
-    // If file provides a country cell, it MUST match the selected country
+    // Rule 7: Row's country column (if provided) must match targetCountry
     if (record.country && record.country.toLowerCase() !== targetCountry.toLowerCase()) {
-      previewRows.push({
-        rowNumber,
-        hl_course_id: hlCourseId,
-        hl_club_id: record.hl_club_id || "",
-        courseId: null,
-        status: "error",
-        label: "",
-        changes: [],
-        errors: [`Row country "${record.country}" does not match selected country "${targetCountry}".`],
-        patch: null,
-      });
-      continue;
+      errors.push(`Row country "${record.country}" does not match selected country "${targetCountry}".`);
     }
 
-    const existing = byHlCourseId.get(hlKey);
-    if (!existing) {
-      previewRows.push({
-        rowNumber,
-        hl_course_id: hlCourseId,
-        hl_club_id: record.hl_club_id || "",
-        courseId: null,
-        status: "not_found",
-        label: record.club_name ? `${record.club_name} — ${record.name || ""}` : hlCourseId,
-        changes: [],
-        errors: [`Course "${hlCourseId}" not found in ${targetCountry} (bulk update never inserts new rows).`],
-        patch: null,
-      });
-      continue;
-    }
-
-    // If both file and DB have hl_club_id, ensure they match
-    if (
-      record.hl_club_id &&
-      existing.hl_club_id &&
-      record.hl_club_id.toLowerCase() !== String(existing.hl_club_id).trim().toLowerCase()
-    ) {
+    // Rule 7: ID belonging to another country in DB is an error
+    const ownerCountry = courseCountryById.get(hlKey);
+    if (ownerCountry && ownerCountry.toLowerCase() !== targetCountry.toLowerCase()) {
       errors.push(
-        `hl_club_id mismatch: file has "${record.hl_club_id}" but DB has "${existing.hl_club_id}".`,
+        `hl_course_id "${hlCourseId}" belongs to "${ownerCountry}", not selected country "${targetCountry}".`,
       );
+    }
+    if (hlClubId) {
+      const clubOwnerCountry = clubCountryById.get(hlClubId.toLowerCase());
+      if (clubOwnerCountry && clubOwnerCountry.toLowerCase() !== targetCountry.toLowerCase()) {
+        errors.push(
+          `hl_club_id "${hlClubId}" belongs to "${clubOwnerCountry}", not selected country "${targetCountry}".`,
+        );
+      }
     }
 
     // Formula injection guard on text fields
@@ -381,7 +415,14 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       }
     }
 
-    // Build patch strictly from non-empty cells (empty cell keeps existing value!)
+    // Rule 8: Only one of latitude or longitude blank is an error; both blank is allowed
+    const hasLat = Boolean(record.latitude);
+    const hasLng = Boolean(record.longitude);
+    if (hasLat !== hasLng) {
+      errors.push("Only one of latitude or longitude is provided — supply both or leave both blank.");
+    }
+
+    // Parse & validate all non-empty candidate fields
     const candidate = {};
     for (const col of UPDATABLE_COLUMNS) {
       if (!dbCols.has(col)) continue;
@@ -424,10 +465,11 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
           candidate.course_type = normType;
         }
       } else if (col === "course_status") {
-        if (!VALID_STATUSES.has(raw)) {
+        const normStatus = raw.toLowerCase();
+        if (!VALID_COURSE_STATUSES.has(normStatus)) {
           errors.push(`Invalid course_status "${raw}".`);
         } else {
-          candidate.course_status = raw;
+          candidate.course_status = normStatus;
         }
       } else if (["website", "course_image_url", "official_logo_url", "green_fee_source_url"].includes(col)) {
         if (!isValidHttpUrl(raw)) {
@@ -464,71 +506,122 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       }
     }
 
-    // Recompute display_name if club_name/name/city/county changed and display_name wasn't explicitly provided
     if (
-      !candidate.display_name &&
-      (candidate.club_name || candidate.name || candidate.city || candidate.county)
+      candidate.latitude === 0 &&
+      candidate.longitude === 0 &&
+      hasLat &&
+      hasLng
     ) {
-      candidate.display_name = formatAdminCourseLabel({
-        club_name: candidate.club_name ?? existing.club_name,
-        name: candidate.name ?? existing.name,
-        city: candidate.city ?? existing.city,
-        county: candidate.county ?? existing.county,
-        country: existing.country,
+      errors.push("Coordinates (0, 0) are invalid.");
+    }
+
+    const existing = byHlCourseId.get(hlKey);
+
+    if (existing) {
+      // ── EXISTING COURSE: UPDATE IN PLACE (Rule 1 & Rule 4) ─────────────────
+      // Rule 4: Empty cell keeps old value; NEVER rebuild existing short display_name!
+      // Same-country hl_club_id reassignment (e.g. consolidating a multi-course club)
+      // is allowed and surfaced in the preview diff; cross-country hl_club_id is already blocked above.
+      const patch = {};
+      const changes = [];
+      for (const [field, nextVal] of Object.entries(candidate)) {
+        if (valuesDiffer(field, existing[field], nextVal)) {
+          patch[field] = nextVal;
+          changes.push({
+            field,
+            before: existing[field] ?? null,
+            after: nextVal,
+          });
+        }
+      }
+
+      const status =
+        errors.length > 0 ? "error" : changes.length > 0 ? "update" : "unchanged";
+
+      previewRows.push({
+        rowNumber,
+        hl_course_id: existing.hl_course_id,
+        hl_club_id: patch.hl_club_id ?? existing.hl_club_id ?? null,
+        club_name: patch.club_name ?? existing.club_name ?? "",
+        courseId: existing.id,
+        status,
+        label: formatAdminCourseLabel({
+          club_name: patch.club_name ?? existing.club_name,
+          name: patch.name ?? existing.name,
+          city: patch.city ?? existing.city,
+          county: patch.county ?? existing.county,
+          country: existing.country,
+        }),
+        changes,
+        errors,
+        patch: status === "update" ? patch : null,
+        insertData: null,
+        beforeRow: existing,
+      });
+    } else {
+      // ── NEW COURSE / CLUB IN SAME COUNTRY RUN (Rule 2 & Rule 5) ────────────
+      if (!record.club_name) {
+        errors.push("New course row is missing required club_name.");
+      }
+      const effectiveName = record.name || record.club_name || "";
+      const insertData = {
+        hl_course_id: hlCourseId,
+        hl_club_id: hlClubId || null,
+        club_name: record.club_name || "",
+        name: effectiveName,
+        display_name: candidate.display_name || shortDisplayName(record.club_name, effectiveName),
+        country: targetCountry,
+        course_status: candidate.course_status || "active",
+        ...candidate,
+        // Ensure effectiveName / display_name are preserved cleanly
+        name: effectiveName,
+        display_name: candidate.display_name || shortDisplayName(record.club_name, effectiveName),
+      };
+
+      const clubExists =
+        hlClubId && clubCountryById.get(hlClubId.toLowerCase())?.toLowerCase() === targetCountry.toLowerCase();
+      const status = errors.length > 0 ? "error" : "add";
+
+      previewRows.push({
+        rowNumber,
+        hl_course_id: hlCourseId,
+        hl_club_id: hlClubId || null,
+        club_name: record.club_name || "",
+        courseId: null,
+        status,
+        addKind: clubExists ? "course_under_existing_club" : "new_club_and_course",
+        label: formatAdminCourseLabel({
+          club_name: insertData.club_name,
+          name: insertData.name,
+          city: insertData.city,
+          county: insertData.county,
+          country: targetCountry,
+        }),
+        changes: [],
+        errors,
+        patch: null,
+        insertData: status === "add" ? insertData : null,
+        beforeRow: null,
       });
     }
-
-    const patch = {};
-    const changes = [];
-    for (const [field, nextVal] of Object.entries(candidate)) {
-      if (valuesDiffer(field, existing[field], nextVal)) {
-        patch[field] = nextVal;
-        changes.push({
-          field,
-          before: existing[field] ?? null,
-          after: nextVal,
-        });
-      }
-    }
-
-    const status =
-      errors.length > 0 ? "error" : changes.length > 0 ? "update" : "unchanged";
-
-    previewRows.push({
-      rowNumber,
-      hl_course_id: existing.hl_course_id,
-      hl_club_id: patch.hl_club_id ?? existing.hl_club_id ?? null,
-      courseId: existing.id,
-      status,
-      label: formatAdminCourseLabel({
-        club_name: patch.club_name ?? existing.club_name,
-        name: patch.name ?? existing.name,
-        city: patch.city ?? existing.city,
-        county: patch.county ?? existing.county,
-        country: existing.country,
-      }),
-      changes,
-      errors,
-      patch: status === "update" ? patch : null,
-      beforeRow: existing,
-    });
   }
 
   const toUpdate = previewRows.filter((r) => r.status === "update").length;
+  const toAdd = previewRows.filter((r) => r.status === "add").length;
   const unchanged = previewRows.filter((r) => r.status === "unchanged").length;
-  const notFound = previewRows.filter((r) => r.status === "not_found").length;
   const errorRows = previewRows.filter((r) => r.status === "error").length;
 
   return {
-    ok: notFound === 0 && errorRows === 0 && toUpdate > 0,
+    ok: errorRows === 0 && (toUpdate > 0 || toAdd > 0),
     country: targetCountry,
     headerErrors: [],
     summary: {
       totalRows: previewRows.length,
       toUpdate,
+      toAdd,
       unchanged,
-      notFound,
       errorRows,
+      skippedEmptyRows,
     },
     rows: previewRows,
   };
