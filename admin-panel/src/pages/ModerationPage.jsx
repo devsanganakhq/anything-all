@@ -1,11 +1,19 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Trash2, CheckCircle, Search, MessageSquare, Star, Image as ImageIcon, Download } from "lucide-react";
+import { Trash2, CheckCircle, Search, MessageSquare, Star, Image as ImageIcon, UserX, Download } from "lucide-react";
 import { apiRequest } from "../lib/api.js";
 import { formatRelativeDate } from "../lib/format.js";
 import { Badge } from "../components/Badge.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
+
+function resolveAdminImageUrl(url) {
+  if (!url) return url;
+  if (/\.(heic|heif)(\?|#|$)/i.test(url)) {
+    return `/api/moderation/media-proxy?url=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
 
 export function ModerationPage({ onCountsChanged }) {
   const toast = useToast();
@@ -62,12 +70,20 @@ export function ModerationPage({ onCountsChanged }) {
         url = `/api/moderation/photos/${actionItem.target_id}/action`;
       } else if (actionItem.kind === "comment") {
         url = `/api/moderation/comments/${actionItem.report_id}/action`;
+      } else if (actionItem.kind === "user_profile") {
+        url = `/api/moderation/profiles/${actionItem.report_id}/action`;
       }
       await apiRequest(url, {
         method: "POST",
         body: { action: actionType, note },
       });
-      toast.push(actionType === "remove" ? "Content removed & logged." : "Report dismissed.");
+      toast.push(
+        actionType === "remove"
+          ? actionItem.kind === "user_profile"
+            ? "User suspended & logged."
+            : "Content removed & logged."
+          : "Report dismissed.",
+      );
       setActionItem(null);
       setNote("");
       loadQueue();
@@ -127,6 +143,7 @@ export function ModerationPage({ onCountsChanged }) {
             { id: "comment", label: "Comments" },
             { id: "review", label: "Reviews" },
             { id: "photo", label: "Photos" },
+            { id: "profile", label: "Profiles" },
           ].map((t) => (
             <button
               key={t.id}
@@ -189,12 +206,12 @@ export function ModerationPage({ onCountsChanged }) {
                       <div className="flex flex-col gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => setPreviewImage({ url: mediaList[0], caption: item.content_text, title: item.course_label || item.community_name || "Reported Image" })}
+                          onClick={() => setPreviewImage({ url: resolveAdminImageUrl(mediaList[0]), caption: item.content_text, title: item.course_label || item.community_name || item.content_title || "Reported Image" })}
                           title="Click to enlarge image"
                           className="group relative block overflow-hidden rounded-lg border border-hl-border focus:outline-none focus:ring-2 focus:ring-hl-green"
                         >
                           <img
-                            src={mediaList[0]}
+                            src={resolveAdminImageUrl(mediaList[0])}
                             alt="Reported content"
                             className="h-24 w-28 object-cover transition group-hover:scale-105"
                           />
@@ -210,10 +227,10 @@ export function ModerationPage({ onCountsChanged }) {
                               <button
                                 key={idx}
                                 type="button"
-                                onClick={() => setPreviewImage({ url, caption: item.content_text, title: item.course_label || item.community_name || "Reported Image" })}
+                                onClick={() => setPreviewImage({ url: resolveAdminImageUrl(url), caption: item.content_text, title: item.course_label || item.community_name || "Reported Image" })}
                                 className="h-7 w-7 shrink-0 overflow-hidden rounded border border-hl-border"
                               >
-                                <img src={url} alt="" className="h-full w-full object-cover" />
+                                <img src={resolveAdminImageUrl(url)} alt="" className="h-full w-full object-cover" />
                               </button>
                             ))}
                           </div>
@@ -222,11 +239,13 @@ export function ModerationPage({ onCountsChanged }) {
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={item.kind === "review" ? "gold" : item.kind === "photo" ? "heather" : "neutral"}>
+                        <Badge tone={item.kind === "review" ? "gold" : item.kind === "photo" ? "heather" : item.kind === "user_profile" ? "danger" : "neutral"}>
                           {item.kind === "review" ? (
                             <Star className="h-3 w-3" />
                           ) : item.kind === "photo" ? (
                             <ImageIcon className="h-3 w-3" />
+                          ) : item.kind === "user_profile" ? (
+                            <UserX className="h-3 w-3" />
                           ) : (
                             <MessageSquare className="h-3 w-3" />
                           )}
@@ -290,7 +309,15 @@ export function ModerationPage({ onCountsChanged }) {
                         }}
                         className="hl-btn-danger text-xs px-3 py-1.5"
                       >
-                        <Trash2 className="h-3.5 w-3.5" /> Remove Content
+                        {item.kind === "user_profile" ? (
+                          <>
+                            <UserX className="h-3.5 w-3.5" /> Suspend User
+                          </>
+                        ) : (
+                          <>
+                            <Trash2 className="h-3.5 w-3.5" /> Remove Content
+                          </>
+                        )}
                       </button>
                       <button
                         type="button"
@@ -316,7 +343,13 @@ export function ModerationPage({ onCountsChanged }) {
       <Modal
         open={Boolean(actionItem)}
         onClose={() => !submitting && setActionItem(null)}
-        title={actionType === "remove" ? "Confirm Content Removal" : "Dismiss Report"}
+        title={
+          actionType === "remove"
+            ? actionItem?.kind === "user_profile"
+              ? "Confirm User Suspension"
+              : "Confirm Content Removal"
+            : "Dismiss Report"
+        }
         subtitle={actionItem ? `${actionItem.kind.replace("_", " ")} · Report #${actionItem.report_id}` : ""}
         footer={
           <>
@@ -337,7 +370,9 @@ export function ModerationPage({ onCountsChanged }) {
               {submitting
                 ? "Processing..."
                 : actionType === "remove"
-                  ? "Remove Content"
+                  ? actionItem?.kind === "user_profile"
+                    ? "Suspend User"
+                    : "Remove Content"
                   : "Dismiss Report"}
             </button>
           </>
@@ -345,7 +380,9 @@ export function ModerationPage({ onCountsChanged }) {
       >
         <p className="text-sm text-hl-secondary mb-3">
           {actionType === "remove"
-            ? "This content will be hidden/removed from Heathland Links immediately and logged to the Audit Log."
+            ? actionItem?.kind === "user_profile"
+              ? "This user's account will be suspended immediately and logged to the Audit Log."
+              : "This content will be hidden/removed from Heathland Links immediately and logged to the Audit Log."
             : "The content will remain visible and this report will be marked dismissed."}
         </p>
         <input

@@ -65,13 +65,24 @@ export function createAdminApp({
       );
       commentModCount = commentMod?.cnt || 0;
     }
+    let profileModCount = 0;
+    const [hasProfileReports] = await sql(
+      `SELECT to_regclass('public.user_profile_reports') IS NOT NULL AS exists`,
+    );
+    if (hasProfileReports?.exists) {
+      const [profileMod] = await sql(
+        `SELECT COUNT(*)::int AS cnt FROM user_profile_reports WHERE status = 'open'`,
+      );
+      profileModCount = profileMod?.cnt || 0;
+    }
     const [claimsRow] = await sql(
       `SELECT COUNT(*)::int AS cnt FROM club_claims WHERE status IN ('pending', 'under_review')`,
     );
 
     return c.json({
       reportsOpen: reportsRow.cnt,
-      moderationOpen: feedMod.cnt + commMod.cnt + revMod.cnt + photoMod.cnt + commentModCount,
+      moderationOpen:
+        feedMod.cnt + commMod.cnt + revMod.cnt + photoMod.cnt + commentModCount + profileModCount,
       claimsPending: claimsRow.cnt,
     });
   });

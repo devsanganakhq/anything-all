@@ -16,6 +16,7 @@
     "@aws-sdk/client-s3": "^3.900.0",
     "@hono/node-server": "^1.19.5",
     "@neondatabase/serverless": "^0.10.4",
+    "heic-convert": "^2.1.0",
     "hono": "^4.10.6",
     "lucide-react": "^0.544.0",
     "papaparse": "^5.5.3",

@@ -212,9 +212,66 @@ export default function GolferProfileScreen() {
     },
   });
 
+  const reportUserMutation = useMutation({
+    mutationFn: async ({ targetUserId, reason }) => {
+      const r = await fetch(`/api/social/profile/${targetUserId}/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const json = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(json?.error || "Could not submit report");
+      return json;
+    },
+    onSuccess: (res) => {
+      Alert.alert(
+        "User Reported",
+        res?.duplicate
+          ? "You have already reported this profile. Our moderation team is reviewing it."
+          : "Thank you. Our moderation team will review this profile.",
+      );
+    },
+    onError: (err) => {
+      Alert.alert(
+        "Report Failed",
+        err?.message || "Could not submit report. Please try again.",
+      );
+    },
+  });
+
   // ── Action menu ───────────────────────────────────────────────────────────
   const handleMenu = useCallback(() => {
+    const submitProfileReport = (reason) =>
+      reportUserMutation.mutate({ targetUserId: targetId, reason });
     Alert.alert(profile?.name ?? "Options", undefined, [
+      {
+        text: "Report User",
+        style: "destructive",
+        onPress: () =>
+          Alert.alert(
+            "Report User",
+            `Why are you reporting ${profile?.name ?? "this user"}?`,
+            [
+              {
+                text: "Inappropriate profile",
+                onPress: () => submitProfileReport("inappropriate"),
+              },
+              {
+                text: "Harassment or abuse",
+                onPress: () => submitProfileReport("harassment"),
+              },
+              {
+                text: "Spam or fake account",
+                onPress: () => submitProfileReport("spam"),
+              },
+              {
+                text: "Impersonation",
+                onPress: () => submitProfileReport("impersonation"),
+              },
+              { text: "Cancel", style: "cancel" },
+            ],
+          ),
+      },
       {
         text: "Block User",
         style: "destructive",
@@ -234,7 +291,7 @@ export default function GolferProfileScreen() {
       },
       { text: "Cancel", style: "cancel" },
     ]);
-  }, [profile, blockMutation, targetId]);
+  }, [profile, blockMutation, reportUserMutation, targetId]);
 
   // ── Loading / error ───────────────────────────────────────────────────────
   if (isLoading) {

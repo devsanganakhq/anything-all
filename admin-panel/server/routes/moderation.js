@@ -1,16 +1,94 @@
 import { Hono } from "hono";
+import heicConvert from "heic-convert";
 import { getClientIp, getUserAgent, requireAdmin } from "../security/session.js";
 import { writeAuditLog } from "../security/audit.js";
 import { formatAdminCourseLabel } from "../utils/formatCourse.js";
 import { csvDownload, toCsv } from "../utils/csv.js";
 
+const ALLOWED_MEDIA_HOST_RE = /^assests-heathland\.s3\.[a-z0-9-]+\.amazonaws\.com$|^assets-heathland\.s3\.[a-z0-9-]+\.amazonaws\.com$/i;
+
+function isHeicBuffer(buf) {
+  if (!buf || buf.length < 12) return false;
+  const ftyp = buf.subarray(4, 8).toString("ascii");
+  if (ftyp !== "ftyp") return false;
+  const brand = buf.subarray(8, 12).toString("ascii").toLowerCase();
+  return ["heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis"].includes(brand);
+}
+
 /**
  * Unified Moderation Queue (/api/moderation/*)
- * Handles reported Feed Posts, Community Posts, Course Reviews, and Course Photos.
+ * Handles reported Feed Posts, Community Posts, Course Reviews, Course Photos,
+ * Comments, and User Profiles, plus an authenticated HEIC->JPEG media proxy.
  */
 export function createModerationRoutes({ sql }) {
   const app = new Hono();
   app.use("*", requireAdmin(sql));
+
+  // GET /api/moderation/media-proxy?url=...
+  // Converts iOS .heic/.heif uploads from Heathland S3 into browser-safe JPEG.
+  app.get("/media-proxy", async (c) => {
+    const rawUrl = String(c.req.query("url") || "").trim();
+    if (!rawUrl) {
+      return c.json({ error: "INVALID_URL", message: "url query param required." }, 400);
+    }
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return c.json({ error: "INVALID_URL", message: "Malformed image URL." }, 400);
+    }
+    if (parsed.protocol !== "https:" || !ALLOWED_MEDIA_HOST_RE.test(parsed.hostname)) {
+      return c.json({ error: "FORBIDDEN_HOST", message: "Host is not in the Heathland media allowlist." }, 403);
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      const upstream = await fetch(parsed.toString(), { signal: controller.signal }).finally(() =>
+        clearTimeout(timer),
+      );
+      if (!upstream.ok) {
+        return c.json({ error: "UPSTREAM_ERROR", status: upstream.status }, 502);
+      }
+      const arr = await upstream.arrayBuffer();
+      if (arr.byteLength > 15 * 1024 * 1024) {
+        return c.json({ error: "IMAGE_TOO_LARGE" }, 413);
+      }
+      const buf = Buffer.from(arr);
+      const contentType = String(upstream.headers.get("content-type") || "").toLowerCase();
+      const looksHeic =
+        /\.(heic|heif)(\?|#|$)/i.test(parsed.pathname) ||
+        contentType.includes("heic") ||
+        contentType.includes("heif") ||
+        isHeicBuffer(buf);
+
+      if (looksHeic) {
+        const jpegBuf = await heicConvert({
+          buffer: buf,
+          format: "JPEG",
+          quality: 0.85,
+        });
+        return new Response(jpegBuf, {
+          status: 200,
+          headers: {
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "private, max-age=3600",
+          },
+        });
+      }
+
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          "Content-Type": contentType || "image/jpeg",
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    } catch (err) {
+      console.error("[media-proxy]", err?.message || err);
+      return c.json({ error: "MEDIA_PROXY_FAILED", message: "Unable to load or convert image." }, 502);
+    }
+  });
 
   // The queue the list and its CSV export share.
   const loadQueue = async (c) => {
@@ -358,6 +436,57 @@ export function createModerationRoutes({ sql }) {
                   country: r.country,
                 })
               : null,
+          });
+        }
+      }
+    }
+
+    if (type === "all" || type === "profile") {
+      const [hasProfileReports] = await sql(
+        `SELECT to_regclass('public.user_profile_reports') IS NOT NULL AS exists`,
+      );
+      if (hasProfileReports?.exists) {
+        const profileReports = await sql(
+          `SELECT r.id AS report_id, r.reported_user_id, r.reason, r.details, r.status,
+                  r.resolution_note, r.reviewed_at, r.created_at,
+                  u.email AS author_email,
+                  TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) AS author_name,
+                  u.profile_photo_url, u.bio, u.location, u.is_suspended,
+                  rep.email AS reporter_email,
+                  TRIM(COALESCE(rep.first_name,'') || ' ' || COALESCE(rep.last_name,'')) AS reporter_name
+             FROM user_profile_reports r
+             JOIN users u ON u.id = r.reported_user_id
+             LEFT JOIN users rep ON rep.id = r.reporter_id
+            WHERE ${statusCond("r.status")}
+            ORDER BY r.created_at DESC
+            LIMIT 5000`,
+        );
+        for (const r of profileReports) {
+          const bioSummary = [r.bio, r.location ? `Location: ${r.location}` : null]
+            .filter(Boolean)
+            .join("\n");
+          items.push({
+            queue_key: `user_profile:${r.report_id}`,
+            kind: "user_profile",
+            category: "profile",
+            report_id: r.report_id,
+            target_id: r.reported_user_id,
+            status: r.status,
+            reason: r.reason,
+            details: r.details,
+            resolution_note: r.resolution_note,
+            reviewed_at: r.reviewed_at,
+            created_at: r.created_at,
+            content_title: `User Profile: ${r.author_name || r.author_email || `User #${r.reported_user_id}`}`,
+            content_text: bioSummary || "(No bio or location set on profile)",
+            image_url: r.profile_photo_url || null,
+            media_urls: r.profile_photo_url ? [r.profile_photo_url] : [],
+            content_removed: Boolean(r.is_suspended),
+            author_id: r.reported_user_id,
+            author_name: r.author_name || r.author_email || "Member",
+            author_email: r.author_email,
+            reporter_name: r.reporter_name || r.reporter_email || "Member",
+            reporter_email: r.reporter_email || null,
           });
         }
       }
@@ -805,6 +934,84 @@ export function createModerationRoutes({ sql }) {
     if (!done) return alreadyHandled(c);
 
     return c.json({ ok: true, action, reportId, commentId: report.comment_id });
+  });
+
+  // POST /api/moderation/profiles/:reportId/action  { action: 'remove'|'suspend'|'dismiss', note }
+  app.post("/profiles/:reportId/action", async (c) => {
+    const admin = c.get("admin");
+    const reportId = Number(c.req.param("reportId"));
+    const body = await c.req.json().catch(() => ({}));
+    const rawAction = String(body.action || "").toLowerCase();
+    const action =
+      rawAction === "remove" || rawAction === "suspend"
+        ? "suspend"
+        : rawAction === "dismiss"
+          ? "dismiss"
+          : null;
+    const note = String(body.note || "").trim() || null;
+
+    if (!Number.isFinite(reportId) || !action) {
+      return c.json({ error: "INVALID_REQUEST", message: "Valid reportId and action required." }, 400);
+    }
+
+    const rows = await sql(`SELECT * FROM user_profile_reports WHERE id = $1 LIMIT 1`, [reportId]);
+    if (!rows.length) {
+      return c.json({ error: "NOT_FOUND", message: "Profile report not found." }, 404);
+    }
+    const report = rows[0];
+
+    const done = await sql.transaction(async (tx) => {
+      const [current] = await tx(
+        `SELECT status FROM user_profile_reports WHERE id = $1 FOR UPDATE`,
+        [reportId],
+      );
+      if (current?.status !== "open") return false;
+
+      const nextStatus = action === "suspend" ? "resolved_suspended" : "dismissed";
+      if (action === "suspend") {
+        await tx(
+          `UPDATE users SET is_suspended = true WHERE id = $1`,
+          [report.reported_user_id],
+        );
+        await tx(
+          `UPDATE user_profile_reports
+              SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+            WHERE reported_user_id = $4 AND status = 'open'`,
+          [nextStatus, admin.id, note, report.reported_user_id],
+        );
+      } else {
+        await tx(
+          `UPDATE user_profile_reports
+              SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3
+            WHERE id = $4`,
+          [nextStatus, admin.id, note, reportId],
+        );
+      }
+
+      await writeAuditLog(tx, {
+        admin,
+        action:
+          action === "suspend"
+            ? "moderation_user_suspended"
+            : "moderation_user_report_dismissed",
+        targetType: "user",
+        targetId: report.reported_user_id,
+        reason: note || report.reason,
+        previousValue: { report_id: reportId, status: report.status },
+        newValue: {
+          report_id: reportId,
+          status: nextStatus,
+          suspended: action === "suspend",
+        },
+        ipAddress: getClientIp(c),
+        userAgent: getUserAgent(c),
+      });
+      return true;
+    });
+
+    if (!done) return alreadyHandled(c);
+
+    return c.json({ ok: true, action, reportId, reportedUserId: report.reported_user_id });
   });
 
   return app;

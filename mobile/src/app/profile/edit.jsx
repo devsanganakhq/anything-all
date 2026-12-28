@@ -242,6 +242,9 @@ export default function EditProfileScreen() {
       aspect: [1, 1], // square crop
       quality: 0.85, // 85% quality — good balance for avatars
       allowsMultipleSelection: false,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode?.Compatible ??
+        "compatible",
     });
 
     if (!result.canceled && result.assets?.length > 0) {

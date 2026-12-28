@@ -38,6 +38,9 @@ export function usePhotoAttachments({
       selectionLimit: 3 - photos.length,
       quality: 0.8,
       exif: false,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode?.Compatible ??
+        "compatible",
     });
     if (result.canceled) return;
     setBusy(true);

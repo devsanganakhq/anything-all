@@ -89,6 +89,9 @@ export function PhotosTab({ courseId, alreadyPlayed, course }) {
       quality: 0.8,
       exif: false,
       selectionLimit: MAX_PHOTOS - selectedPhotos.length,
+      preferredAssetRepresentationMode:
+        ImagePickerLib.UIImagePickerPreferredAssetRepresentationMode
+          ?.Compatible ?? "compatible",
     });
     if (!result.canceled) {
       setSelectedPhotos((p) =>

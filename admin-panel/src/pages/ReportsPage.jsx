@@ -18,6 +18,14 @@ import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
 
+function resolveAdminImageUrl(url) {
+  if (!url) return url;
+  if (/\.(heic|heif)(\?|#|$)/i.test(url)) {
+    return `/api/moderation/media-proxy?url=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
+
 const TYPE_META = {
   missing_course: { label: "Missing Course", tone: "green", icon: MapPin },
   missing_club: { label: "Missing Club", tone: "gold", icon: Building2 },
@@ -352,11 +360,11 @@ export function ReportsPage({ onCountsChanged }) {
                             <button
                               key={idx}
                               type="button"
-                              onClick={() => setPreviewImg({ url, title: headline })}
+                              onClick={() => setPreviewImg({ url: resolveAdminImageUrl(url), title: headline })}
                               className="overflow-hidden rounded-lg border border-hl-border hover:opacity-90"
                               title="Click to enlarge screenshot"
                             >
-                              <img src={url} alt={`Screenshot ${idx + 1}`} className="h-16 w-20 object-cover" />
+                              <img src={resolveAdminImageUrl(url)} alt={`Screenshot ${idx + 1}`} className="h-16 w-20 object-cover" />
                             </button>
                           ))}
                         </div>
