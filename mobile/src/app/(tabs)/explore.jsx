@@ -67,6 +67,8 @@ import {
   Star,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Globe,
   List,
   Map as MapIcon,
   SlidersHorizontal,
@@ -334,6 +336,7 @@ export default function ExploreScreen() {
   const [mapStyleMode, setMapStyleMode] = useState("standard"); // 'standard' (Heritage Atlas) | 'hybrid' (Satellite)
   const [terrainFilter, setTerrainFilter] = useState(null); // null | 'links' | 'heathland' | 'parkland'
   const [activeRegionKey, setActiveRegionKey] = useState(null);
+  const [countriesExpanded, setCountriesExpanded] = useState(false);
   const slideAnim = useRef(new Animated.Value(300)).current;
   const lastMarkerPressAt = useRef(0);
 
@@ -1916,88 +1919,166 @@ export default function ExploreScreen() {
           <ChevronRight color={Colors.ivory} size={20} style={{ marginLeft: 10 }} />
         </TouchableOpacity>
 
-        {/* ── ADMIN-CONTROLLED BROWSE GRIDS (Country, Course Type, Region, Green Fee, Format, Continent) ── */}
-        {browseGridsLoading && !browseGridsData ? (
-          <View style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}>
-            <SectionLabel
-              label="GOLF DESTINATIONS"
-              subtitle="Explore by country"
-            />
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-              {Array.from({ length: 4 }).map((_, i) => (
-                <DestinationCardSkeleton key={`dest-skel-${i}`} />
-              ))}
-            </View>
-          </View>
-        ) : !browseGridsError && Array.isArray(browseGridsData?.grids) ? (
-          browseGridsData.grids.map((grid) => (
-            <View
-              key={grid.key}
-              style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}
-            >
-              <SectionLabel label={grid.label} subtitle={grid.subtitle} />
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                {(grid.items || []).map((item) => (
-                  <BrowseGridCard
-                    key={item.id}
-                    item={item}
-                    onPress={() => {
-                      if (item.filterKey === "country") {
-                        router.push({
-                          pathname: "/explore/list",
-                          params: {
-                            kind: "country",
-                            country: item.filterValue,
-                            title: item.title,
-                          },
-                        });
-                      } else {
-                        router.push({
-                          pathname: "/explore/list",
-                          params: {
-                            kind: "browse",
-                            filterKey: item.filterKey,
-                            filterValue: item.filterValue,
-                            title: item.title,
-                          },
-                        });
-                      }
+        {/* ── EXPLORE BY COUNTRY (collapsible card matching Heathland Links Lists) + any other admin-enabled browse grids ── */}
+        {(() => {
+          const allGrids =
+            !browseGridsError && Array.isArray(browseGridsData?.grids)
+              ? browseGridsData.grids
+              : null;
+          const countryGrid = allGrids
+            ? allGrids.find((g) => g.key === "country")
+            : null;
+          const otherGrids = allGrids
+            ? allGrids.filter((g) => g.key !== "country")
+            : [];
+          const countryItems = countryGrid
+            ? countryGrid.items || []
+            : destinationList.map((d) => ({
+                id: `country:${d.country}`,
+                title: d.country,
+                country: d.country,
+                icon: d.flag || countryFlagEmoji(d.country),
+                course_count: d.course_count,
+                filterKey: "country",
+                filterValue: d.country,
+              }));
+          const showCountryCard =
+            allGrids === null ? true : Boolean(countryGrid);
+
+          return (
+            <>
+              {showCountryCard && (
+                <View style={{ marginHorizontal: Spacing.screenH, marginTop: 14 }}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Explore by Country"
+                    accessibilityState={{ expanded: countriesExpanded }}
+                    onPress={() => setCountriesExpanded((v) => !v)}
+                    activeOpacity={0.85}
+                    style={{
+                      padding: 18,
+                      backgroundColor: Colors.green,
+                      borderRadius: Radius.md,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
                     }}
-                  />
-                ))}
-              </View>
-            </View>
-          ))
-        ) : (
-          <View style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}>
-            <SectionLabel
-              label="GOLF DESTINATIONS"
-              subtitle="Explore by country"
-            />
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-              {discoverLoading
-                ? Array.from({ length: 4 }).map((_, i) => (
-                    <DestinationCardSkeleton key={`dest-skel-${i}`} />
-                  ))
-                : destinationList.map((dest) => (
-                    <DestinationCard
-                      key={dest.country}
-                      dest={dest}
-                      onPress={() => {
-                        router.push({
-                          pathname: "/explore/list",
-                          params: {
-                            kind: "country",
-                            country: dest.country,
-                            title: dest.country,
-                          },
-                        });
+                  >
+                    <View
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: Radius.sm,
+                        backgroundColor: "rgba(255,255,255,0.14)",
+                        justifyContent: "center",
+                        alignItems: "center",
+                        marginRight: 14,
                       }}
-                    />
-                  ))}
-            </View>
-          </View>
-        )}
+                    >
+                      <Globe color={Colors.ivory} size={22} strokeWidth={1.8} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        style={{
+                          color: Colors.ivory,
+                          fontSize: 16,
+                          fontWeight: "700",
+                        }}
+                      >
+                        Explore by Country
+                      </Text>
+                      <Text
+                        style={{
+                          color: Colors.ivory,
+                          opacity: 0.8,
+                          marginTop: 4,
+                          fontSize: 13,
+                        }}
+                      >
+                        {countryItems.length > 0
+                          ? `Browse courses across ${countryItems.length} ${countryItems.length === 1 ? "country" : "countries"}`
+                          : "Browse golf destinations worldwide"}
+                      </Text>
+                    </View>
+                    {countriesExpanded ? (
+                      <ChevronDown
+                        color={Colors.ivory}
+                        size={20}
+                        style={{ marginLeft: 10 }}
+                      />
+                    ) : (
+                      <ChevronRight
+                        color={Colors.ivory}
+                        size={20}
+                        style={{ marginLeft: 10 }}
+                      />
+                    )}
+                  </TouchableOpacity>
+
+                  {countriesExpanded && (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        gap: 10,
+                        marginTop: 12,
+                      }}
+                    >
+                      {browseGridsLoading && !countryItems.length
+                        ? Array.from({ length: 4 }).map((_, i) => (
+                            <DestinationCardSkeleton key={`dest-skel-${i}`} />
+                          ))
+                        : countryItems.map((item) => (
+                            <BrowseGridCard
+                              key={item.id}
+                              item={item}
+                              onPress={() => {
+                                router.push({
+                                  pathname: "/explore/list",
+                                  params: {
+                                    kind: "country",
+                                    country: item.filterValue,
+                                    title: item.title,
+                                  },
+                                });
+                              }}
+                            />
+                          ))}
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {otherGrids.map((grid) => (
+                <View
+                  key={grid.key}
+                  style={{ paddingHorizontal: Spacing.screenH, marginTop: 28 }}
+                >
+                  <SectionLabel label={grid.label} subtitle={grid.subtitle} />
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                    {(grid.items || []).map((item) => (
+                      <BrowseGridCard
+                        key={item.id}
+                        item={item}
+                        onPress={() => {
+                          router.push({
+                            pathname: "/explore/list",
+                            params: {
+                              kind: "browse",
+                              filterKey: item.filterKey,
+                              filterValue: item.filterValue,
+                              title: item.title,
+                            },
+                          });
+                        }}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </>
+          );
+        })()}
 
         {/* ── Community note ── */}
         <View
@@ -2480,9 +2561,12 @@ function BrowseGridCard({ item, onPress }) {
           <Text style={{ fontSize: 16 }}>{badge}</Text>
           <Text
             numberOfLines={2}
+            ellipsizeMode="tail"
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
             style={{
               flex: 1,
-              fontSize: 14,
+              fontSize: 13.5,
               fontWeight: "700",
               color: Colors.ivory,
             }}
