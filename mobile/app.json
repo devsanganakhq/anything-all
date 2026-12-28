@@ -24,7 +24,8 @@
         "NSMicrophoneUsageDescription": "Heathland Links uses the microphone when recording audio or video for course content."
       },
       "associatedDomains": [
-        "applinks:anything-all.vercel.app"
+        "applinks:anything-all.vercel.app",
+        "applinks:anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app"
       ]
     },
     "android": {
@@ -73,6 +74,26 @@
             {
               "scheme": "https",
               "host": "anything-all.vercel.app",
+              "pathPrefix": "/passport/"
+            },
+            {
+              "scheme": "https",
+              "host": "anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app",
+              "pathPrefix": "/course/"
+            },
+            {
+              "scheme": "https",
+              "host": "anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app",
+              "pathPrefix": "/feed/"
+            },
+            {
+              "scheme": "https",
+              "host": "anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app",
+              "pathPrefix": "/lists/"
+            },
+            {
+              "scheme": "https",
+              "host": "anything-all-git-dev-heathland-20-requiremen-bebcc6-sanganak-hq.vercel.app",
               "pathPrefix": "/passport/"
             }
           ],

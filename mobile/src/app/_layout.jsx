@@ -17,6 +17,10 @@ import { queryClient } from "@/utils/queryClient";
 import { PostHogAppShell } from "@/utils/PostHogAppShell";
 import { SplashFade } from "@/components/SplashFade";
 import { AppAlertHost } from "@/components/AppAlertHost";
+import {
+  parseSharedDeepLink,
+  claimInitialDeepLinkTarget,
+} from "@/utils/pendingDeepLink";
 
 // Global accessibility font-scale ceiling so large Android/iOS system fonts
 // remain readable without clipping buttons, cards, or tab bars (client #16).
@@ -26,24 +30,6 @@ if (TextInput.defaultProps == null) TextInput.defaultProps = {};
 TextInput.defaultProps.maxFontSizeMultiplier = 1.5;
 
 SplashScreen.preventAutoHideAsync();
-
-function parseSharedDeepLink(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") return null;
-  try {
-    const parsed = new URL(rawUrl);
-    let segments = parsed.pathname.split("/").filter(Boolean);
-    if (parsed.protocol === "heathlandlinks:" && parsed.hostname) {
-      segments = [parsed.hostname, ...segments];
-    }
-    if (segments.length >= 2) {
-      const [kind, id] = segments;
-      if (["course", "feed", "lists", "passport"].includes(kind) && /^\d+$/.test(id)) {
-        return `/${kind}/${id}`;
-      }
-    }
-  } catch {}
-  return null;
-}
 
 export default function RootLayout() {
   usePushNotifications();
@@ -57,11 +43,20 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!isReady || !isAuthenticated) return;
+    let active = true;
+    claimInitialDeepLinkTarget().then(({ target, alreadyConsumed }) => {
+      if (active && target && !alreadyConsumed) {
+        router.replace(target);
+      }
+    });
     const sub = Linking.addEventListener("url", ({ url }) => {
       const target = parseSharedDeepLink(url);
       if (target) router.push(target);
     });
-    return () => sub.remove();
+    return () => {
+      active = false;
+      sub.remove();
+    };
   }, [isReady, isAuthenticated, router]);
 
   // The native splash is hidden by <SplashFade> once it is drawn on top (#1).

@@ -6,6 +6,7 @@ import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { useAuth } from "@/utils/auth/useAuth";
+import { claimInitialDeepLinkTarget } from "@/utils/pendingDeepLink";
 
 // ── Official Welcome Screen artwork — do NOT regenerate or replace ──
 const ARTWORK = require("../../assets/images/welcome-original.png");
@@ -23,9 +24,19 @@ export default function WelcomeScreen() {
   // the linked screen as the stack's initial route; replacing here used to
   // throw the golfer onto Home instead of the shared content (#17, #18).
   useEffect(() => {
-    if (isReady && isAuthenticated && isFocused && pathname === "/") {
+    if (!isReady || !isAuthenticated || !isFocused || pathname !== "/") return;
+    let active = true;
+    claimInitialDeepLinkTarget().then(({ target, alreadyConsumed }) => {
+      if (!active) return;
+      if (target) {
+        if (!alreadyConsumed) router.replace(target);
+        return;
+      }
       router.replace("/(tabs)/home");
-    }
+    });
+    return () => {
+      active = false;
+    };
   }, [isReady, isAuthenticated, isFocused, pathname, router]);
 
   if (!isReady || isAuthenticated) return null;

@@ -126,7 +126,7 @@ function courseMarkerPropsEqual(prev, next) {
     pc?.longitude === nc?.longitude &&
     pc?.user_played === nc?.user_played &&
     pc?.user_wishlisted === nc?.user_wishlisted &&
-    prev.selected === next.selected &&
+    (Platform.OS === "ios" || prev.selected === next.selected) &&
     prev.onPress === next.onPress
   );
 }
@@ -183,19 +183,24 @@ export const CourseMarker = React.memo(function CourseMarker({
   const isPlayed = !!course.user_played;
   const isSaved = !isPlayed && !!course.user_wishlisted;
   const status = isPlayed ? "played" : isSaved ? "saved" : "unplayed";
-  const height = selected ? PIN_HEIGHT_SELECTED : PIN_HEIGHT;
+  // On iOS with react-native-maps 1.20.1 + RN 0.81 New Architecture, swapping the
+  // pin image/centerOffset/zIndex on tap triggers a native Fabric annotation crash
+  // on TestFlight production builds (#1). Keep the pin stable on iOS (the floating
+  // MapCoursePreviewCard clearly shows the tapped course); Android keeps full swap.
+  const useSelectedPin = selected && Platform.OS !== "ios";
+  const height = useSelectedPin ? PIN_HEIGHT_SELECTED : PIN_HEIGHT;
 
   return (
     <Marker
       coordinate={{ latitude: lat, longitude: lng }}
-      image={PIN_IMAGES[selected ? `${status}Selected` : status]}
+      image={PIN_IMAGES[useSelectedPin ? `${status}Selected` : status]}
       onPress={(e) => {
         // iOS also fires MapView.onPress unless stopped — that races preview open/close and can crash.
         e?.stopPropagation?.();
         onPress?.(course);
       }}
       stopPropagation
-      zIndex={selected ? 999 : isPlayed ? 20 : isSaved ? 15 : 5}
+      zIndex={useSelectedPin ? 999 : isPlayed ? 20 : isSaved ? 15 : 5}
       anchor={{ x: 0.5, y: 1 }} // Google Maps: the tip of the pin
       centerOffset={{ x: 0, y: -height / 2 }} // Apple Maps equivalent
     />
