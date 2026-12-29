@@ -102,17 +102,27 @@ export async function GET(request, { params }) {
         [id, userId],
       ),
       sql(
-        `SELECT category.key,AVG(category.value::numeric) AS average
-        FROM course_reviews r CROSS JOIN LATERAL jsonb_each_text(r.scores) category
-        WHERE r.course_id=$1 AND r.deleted_at IS NULL AND r.scores IS NOT NULL GROUP BY category.key`,
-        [id],
+        `SELECT category.key, ROUND(AVG(category.value::numeric), 1)::float AS average
+        FROM course_reviews r
+        JOIN users u ON u.id = r.user_id
+        CROSS JOIN LATERAL jsonb_each_text(r.scores) category
+        WHERE r.course_id=$1 AND r.deleted_at IS NULL AND r.scores IS NOT NULL
+          AND COALESCE(u.is_suspended,false)=false
+          AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$2 AND b.friend_id=r.user_id) OR (b.friend_id=$2 AND b.user_id=r.user_id)))
+        GROUP BY category.key`,
+        [id, userId],
       ),
       sql(
         `SELECT COUNT(*)::int AS total,
-        COUNT(*) FILTER(WHERE ROUND(rating)=1)::int AS one,COUNT(*) FILTER(WHERE ROUND(rating)=2)::int AS two,
-        COUNT(*) FILTER(WHERE ROUND(rating)=3)::int AS three,COUNT(*) FILTER(WHERE ROUND(rating)=4)::int AS four,
-        COUNT(*) FILTER(WHERE ROUND(rating)=5)::int AS five FROM course_reviews WHERE course_id=$1 AND deleted_at IS NULL`,
-        [id],
+        COUNT(*) FILTER(WHERE ROUND(r.rating)=1)::int AS one,COUNT(*) FILTER(WHERE ROUND(r.rating)=2)::int AS two,
+        COUNT(*) FILTER(WHERE ROUND(r.rating)=3)::int AS three,COUNT(*) FILTER(WHERE ROUND(r.rating)=4)::int AS four,
+        COUNT(*) FILTER(WHERE ROUND(r.rating)=5)::int AS five
+        FROM course_reviews r
+        JOIN users u ON u.id = r.user_id
+        WHERE r.course_id=$1 AND r.deleted_at IS NULL
+          AND COALESCE(u.is_suspended,false)=false
+          AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$2 AND b.friend_id=r.user_id) OR (b.friend_id=$2 AND b.user_id=r.user_id)))`,
+        [id, userId],
       ),
       sql`
         SELECT af.id, af.user_id, af.activity_type, af.created_at,

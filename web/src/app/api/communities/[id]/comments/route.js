@@ -130,6 +130,17 @@ export async function POST(request, { params }) {
     if (!post.length)
       return Response.json({ error: "Post not found" }, { status: 404 });
 
+    const blocked = await sql(
+      `SELECT 1 FROM friendships
+        WHERE status='blocked'
+          AND ((user_id=$1 AND friend_id=$2) OR (user_id=$2 AND friend_id=$1))
+        LIMIT 1`,
+      [userId, post[0].user_id],
+    );
+    if (blocked.length) {
+      return Response.json({ error: "Cannot comment on this post" }, { status: 403 });
+    }
+
     const result = await sql(
       `INSERT INTO community_post_comments (post_id, user_id, comment_text,image_urls)
        VALUES ($1, $2, $3,$4::jsonb) RETURNING id, comment_text, image_urls, created_at`,

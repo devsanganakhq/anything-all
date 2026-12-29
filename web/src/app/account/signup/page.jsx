@@ -31,16 +31,23 @@ export default function SignUpPage() {
     try {
       // redirect: false keeps the golfer on this page when sign-up is refused;
       // otherwise the auth system sends them to the sign-in screen.
+      const requestedCb =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("callbackUrl")
+          : null;
+      const safeCallback =
+        requestedCb && requestedCb.startsWith("/") && !requestedCb.startsWith("//")
+          ? requestedCb
+          : "/";
       const isNativeApp =
         typeof window !== "undefined" &&
         (window.ReactNativeWebView ||
-          new URLSearchParams(window.location.search).get("callbackUrl") ===
-            "/api/auth/expo-web-success");
+          requestedCb === "/api/auth/expo-web-success");
       const result = await signUpWithCredentials({
         email: email.trim().toLowerCase(),
         password,
         name,
-        callbackUrl: isNativeApp ? "/api/auth/expo-web-success" : "/",
+        callbackUrl: isNativeApp ? "/api/auth/expo-web-success" : safeCallback,
         redirect: false,
       });
       if (result?.url && !result.error) {

@@ -149,6 +149,25 @@ export async function PATCH(request, { params }) {
     if (!(await hasRoundTagsTable())) {
       return Response.json({ error: "Round tags not available" }, { status: 404 });
     }
+    const [roundRow] = await sql(
+      `SELECT course_id, date_played, user_id FROM course_rounds WHERE id = $1`,
+      [roundId],
+    );
+    if (!roundRow) {
+      return Response.json({ error: "Round not found" }, { status: 404 });
+    }
+    if (action === "accept") {
+      const blocked = await sql(
+        `SELECT 1 FROM friendships
+          WHERE status='blocked'
+            AND ((user_id=$1 AND friend_id=$2) OR (user_id=$2 AND friend_id=$1))
+          LIMIT 1`,
+        [userId, roundRow.user_id],
+      );
+      if (blocked.length) {
+        return Response.json({ error: "Cannot accept this tag" }, { status: 403 });
+      }
+    }
     const nextStatus = action === "accept" ? "accepted" : "declined";
     const rows = await sql(
       `UPDATE course_round_tags
@@ -161,10 +180,6 @@ export async function PATCH(request, { params }) {
       return Response.json({ error: "Tag not found" }, { status: 404 });
     }
 
-    const [roundRow] = await sql(
-      `SELECT course_id, date_played FROM course_rounds WHERE id = $1`,
-      [roundId],
-    );
     if (roundRow?.course_id) {
       if (action === "accept") {
         await activities.syncTaggedUserPassportOnAccept(

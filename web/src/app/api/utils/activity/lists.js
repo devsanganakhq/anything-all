@@ -184,8 +184,8 @@ export function listService(sql) {
       sql(
         `INSERT INTO list_reviews(list_id,user_id,scores,rating,review_text,photos)
     SELECT $1,$2,$3::jsonb,$4,$5,$6::jsonb FROM curated_lists l WHERE l.id=$1 AND l.is_published
-    AND EXISTS(SELECT 1 FROM curated_list_courses WHERE list_id=l.id AND counts_for_completion)
-    AND NOT EXISTS(SELECT 1 FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion AND NOT EXISTS
+    AND EXISTS(SELECT 1 FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false))
+    AND NOT EXISTS(SELECT 1 FROM curated_list_courses lc LEFT JOIN courses c ON c.id=lc.course_id WHERE lc.list_id=l.id AND lc.counts_for_completion AND (c.id IS NULL OR COALESCE(c.is_hidden,false)=false) AND NOT EXISTS
      (SELECT 1 FROM played_courses p WHERE p.user_id=$2 AND p.course_id=lc.course_id))
     ON CONFLICT(user_id,list_id) DO UPDATE SET scores=EXCLUDED.scores,rating=EXCLUDED.rating,
       review_text=EXCLUDED.review_text,photos=EXCLUDED.photos

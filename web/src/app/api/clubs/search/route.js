@@ -18,8 +18,9 @@ export async function GET(request) {
   }
 
   try {
-    const pattern = `%${q}%`;
-    const prefix = `${q}%`;
+    const escaped = q.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escaped}%`;
+    const prefix = `${escaped}%`;
 
     const rows = await sql(
       `WITH matched AS (

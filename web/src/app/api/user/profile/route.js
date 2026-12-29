@@ -302,22 +302,49 @@ export async function POST(request) {
   // Profile photo — only written when the key is explicitly present in the body.
   // This prevents a "save without new photo" from accidentally clearing the existing URL.
   if ("profilePhotoUrl" in body) {
-    const photoVal =
-      typeof profilePhotoUrl === "string" && profilePhotoUrl.trim()
-        ? profilePhotoUrl.trim()
-        : null;
+    let photoVal = null;
+    if (typeof profilePhotoUrl === "string" && profilePhotoUrl.trim()) {
+      const trimmed = profilePhotoUrl.trim();
+      if (trimmed.length > 2048) {
+        return Response.json(
+          { error: "invalid_photo_url", message: "Profile photo URL is too long." },
+          { status: 400 },
+        );
+      }
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(trimmed);
+      } catch {
+        return Response.json(
+          { error: "invalid_photo_url", message: "Invalid profile photo URL." },
+          { status: 400 },
+        );
+      }
+      if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password) {
+        return Response.json(
+          { error: "invalid_photo_url", message: "Profile photo URL must use HTTPS." },
+          { status: 400 },
+        );
+      }
+      photoVal = trimmed;
+    }
     setClauses.push(`profile_photo_url = ${push(photoVal)}`);
   }
 
-  // Nothing to update — return current profile unchanged
+  // Nothing to update — return current profile unchanged (safe projection only)
   if (setClauses.length === 0) {
     try {
-      const current = await sql(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [
-        userId,
-      ]);
+      const current = await sql(
+        `SELECT id, email, first_name, last_name,
+                profile_photo_url, location, bio,
+                home_club_id, home_hl_club_id, home_club_name, member_since,
+                handicap, privacy_settings, notification_settings, created_at
+           FROM users WHERE id = $1 LIMIT 1`,
+        [userId],
+      );
       return Response.json({ profile: current[0] ?? null });
     } catch (err) {
-      return Response.json({ profile: null });
+      return Response.json({ profile: null }, { status: 500 });
     }
   }
 

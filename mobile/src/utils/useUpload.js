@@ -45,9 +45,41 @@ function useUpload() {
             if (auth?.jwt) headers.authorization = `Bearer ${auth.jwt}`;
           } catch {}
 
+          // Convert iPhone HEIC/HEIF or oversized photos to compressed JPEG so they
+          // stay well under Vercel's 4.5 MB limit and render in all browsers/Admin Panel.
+          let uploadUri = asset.uri;
+          try {
+            const ImageManipulator = require("expo-image-manipulator");
+            const lowerUri = String(asset.uri || "").toLowerCase();
+            const lowerMime = String(asset.mimeType || "").toLowerCase();
+            const isHeic =
+              lowerUri.endsWith(".heic") ||
+              lowerUri.endsWith(".heif") ||
+              lowerMime.includes("heic") ||
+              lowerMime.includes("heif");
+            const isLarge =
+              (asset.fileSize && asset.fileSize > 2.5 * 1024 * 1024) ||
+              (asset.width && asset.width > 2048);
+            if ((isHeic || isLarge) && ImageManipulator?.manipulateAsync) {
+              const actions =
+                asset.width && asset.width > 1920
+                  ? [{ resize: { width: 1920 } }]
+                  : [];
+              const manipulated = await ImageManipulator.manipulateAsync(
+                asset.uri,
+                actions,
+                {
+                  compress: 0.82,
+                  format: ImageManipulator.SaveFormat.JPEG,
+                },
+              );
+              if (manipulated?.uri) uploadUri = manipulated.uri;
+            }
+          } catch {}
+
           const uploadResult = await FileSystem.uploadAsync(
             `${proxyBaseUrl}/api/upload`,
-            asset.uri,
+            uploadUri,
             {
               uploadType: FileSystem.FileSystemUploadType.MULTIPART,
               fieldName: "file",
@@ -56,6 +88,11 @@ function useUpload() {
           );
 
           if (uploadResult.status < 200 || uploadResult.status >= 300) {
+            if (uploadResult.status === 413) {
+              throw new Error(
+                "Upload failed: Photo is too large. Please try a smaller photo.",
+              );
+            }
             throw new Error(
               `Upload failed (${uploadResult.status}): ${uploadResult.body}`,
             );

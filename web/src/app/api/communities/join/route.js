@@ -47,14 +47,16 @@ export async function POST(request) {
           { status: 400 },
         );
 
-      await sql(
-        `DELETE FROM community_members WHERE community_id=$1 AND user_id=$2`,
+      const deleted = await sql(
+        `DELETE FROM community_members WHERE community_id=$1 AND user_id=$2 RETURNING id`,
         [communityId, userId],
       );
-      await sql(
-        `UPDATE communities SET member_count=GREATEST(0,member_count-1) WHERE id=$1`,
-        [communityId],
-      );
+      if (deleted.length) {
+        await sql(
+          `UPDATE communities SET member_count = (SELECT COUNT(*)::int FROM community_members WHERE community_id = $1) WHERE id = $1`,
+          [communityId],
+        );
+      }
 
       await createNotification({
         userId: community.created_by,

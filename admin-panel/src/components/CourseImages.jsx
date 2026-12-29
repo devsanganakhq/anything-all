@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Image as ImageIcon, RefreshCw, Trash2, Upload } fro
 import { apiRequest } from "../lib/api.js";
 import { IMAGE_TYPES, prepareImage } from "../lib/imageUpload.js";
 import { useToast } from "./Toast.jsx";
+import SafeAdminImage from "./SafeAdminImage.jsx";
 
 const uploadFile = async (kind, file) =>
   (await apiRequest(`/api/uploads/${kind}`, { method: "POST", body: { dataUrl: await prepareImage(file) } })).url;
@@ -198,7 +199,7 @@ export function CoursePhotos({ courseId, photos, setPhotos, uploadReady, onBusy 
       <ul className="mb-3 space-y-2">
         {photos.map((p, i) => (
           <li key={p.id} className="flex gap-3 rounded-lg border border-hl-border p-2">
-            <img src={p.image_url} alt={p.caption || ""} className="h-16 w-24 shrink-0 rounded-md bg-hl-ivory object-contain" />
+            <SafeAdminImage src={p.image_url} alt={p.caption || ""} className="h-16 w-24 shrink-0 rounded-md bg-hl-ivory object-contain" />
             <div className="min-w-0 flex-1">
               {p.is_official ? (
                 <input

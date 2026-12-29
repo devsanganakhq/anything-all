@@ -15,7 +15,9 @@ export function pushText(job) {
   };
 }
 export async function flushPushOutbox({ notificationId = null } = {}) {
-  await checkPushReceipts();
+  if (notificationId == null) {
+    await checkPushReceipts();
+  }
   // Atomically lease rows; another invocation cannot dispatch the same lease.
   const jobs = await sql(
     `WITH picked AS (
@@ -31,7 +33,7 @@ export async function flushPushOutbox({ notificationId = null } = {}) {
   AND ${pushAllowedSQL("n.notification_type")}
   AND NOT EXISTS(SELECT 1 FROM friendships WHERE status='blocked' AND ((user_id=o.user_id AND friend_id=n.from_user_id) OR (friend_id=o.user_id AND user_id=n.from_user_id)))
   AND EXISTS(SELECT 1 FROM device_push_tokens WHERE token=o.token AND user_id=o.user_id)
-  AND (n.community_id IS NULL OR EXISTS(SELECT 1 FROM community_members WHERE community_id=n.community_id AND user_id=o.user_id AND muted=false))`,
+  AND (n.community_id IS NULL OR NOT EXISTS(SELECT 1 FROM community_members WHERE community_id=n.community_id AND user_id=o.user_id AND muted=true))`,
     [notificationId],
   );
   if (!jobs.length) return { sent: 0 };

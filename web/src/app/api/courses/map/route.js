@@ -147,7 +147,7 @@ export async function GET(request) {
         best_photos AS (
           SELECT DISTINCT ON (cp.course_id)
             cp.course_id,
-            cp.thumbnail_url
+            COALESCE(cp.thumbnail_url, cp.image_url) AS thumbnail_url
           FROM course_photos cp
           JOIN paged p ON p.id = cp.course_id
           WHERE cp.moderation_status = 'approved'

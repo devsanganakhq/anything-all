@@ -3,12 +3,16 @@ import { createFeedPost } from "@/app/api/utils/createFeedPost";
 
 /** Adds a user as a community member and runs join side-effects. */
 export async function addCommunityMember({ communityId, userId, communityName }) {
-  await sql(
-    `INSERT INTO community_members (community_id, user_id, role) VALUES ($1, $2, 'member')`,
+  const inserted = await sql(
+    `INSERT INTO community_members (community_id, user_id, role)
+     VALUES ($1, $2, 'member')
+     ON CONFLICT (community_id, user_id) DO NOTHING
+     RETURNING id`,
     [communityId, userId],
   );
+  if (!inserted.length) return;
   await sql(
-    `UPDATE communities SET member_count=member_count+1 WHERE id=$1`,
+    `UPDATE communities SET member_count = (SELECT COUNT(*)::int FROM community_members WHERE community_id = $1) WHERE id = $1`,
     [communityId],
   );
 

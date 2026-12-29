@@ -129,21 +129,85 @@ async function putObjectWithRetry({ key, body, contentType }) {
   throw err;
 }
 
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
+function detectImageMime(buf) {
+  if (!buf || buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47
+  ) {
+    return "image/png";
+  }
+  // GIF: GIF87a / GIF89a
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
+    return "image/gif";
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  // ISO BMFF / HEIC / HEIF: ....ftyp<brand>
+  if (buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70) {
+    const brand = buf.subarray(8, 12).toString("ascii").toLowerCase();
+    if (["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"].includes(brand)) {
+      return brand.startsWith("he") ? "image/heic" : "image/heif";
+    }
+  }
+  return null;
+}
+
+function validateImageBuffer(buf) {
+  if (!buf || !buf.length) {
+    const err = new Error("Empty upload body");
+    err.status = 400;
+    throw err;
+  }
+  if (buf.length > MAX_UPLOAD_BYTES) {
+    const err = new Error("File is too large (15 MB max)");
+    err.status = 413;
+    throw err;
+  }
+  const detected = detectImageMime(buf);
+  if (!detected) {
+    const err = new Error("Only JPEG, PNG, WebP, GIF, and HEIC images are allowed");
+    err.status = 415;
+    throw err;
+  }
+  return detected;
+}
+
 async function resolvePayload({ url, buffer, base64, contentType }) {
   if (buffer) {
-    const mime = contentType || "application/octet-stream";
-    return {
-      body: Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer),
-      contentType: mime,
-    };
+    const body = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+    const detected = validateImageBuffer(body);
+    return { body, contentType: detected };
   }
 
   if (base64) {
-    const mime = contentType || guessMimeFromBase64(base64);
-    return {
-      body: Buffer.from(stripDataUri(base64), "base64"),
-      contentType: mime,
-    };
+    const raw = stripDataUri(base64);
+    if (raw.length > Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 64) {
+      const err = new Error("File is too large (15 MB max)");
+      err.status = 413;
+      throw err;
+    }
+    const body = Buffer.from(raw, "base64");
+    const detected = validateImageBuffer(body);
+    return { body, contentType: detected };
   }
 
   if (url) {
@@ -172,29 +236,25 @@ async function resolvePayload({ url, buffer, base64, contentType }) {
       err.status = 400;
       throw err;
     }
-    const response = await fetch(parsed.toString(), { redirect: "error" });
+    const response = await fetch(parsed.toString(), {
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
     if (!response.ok) {
       const err = new Error(`Failed to fetch source URL (${response.status})`);
       err.status = 400;
       throw err;
     }
     const declaredLen = Number(response.headers.get("content-length") || 0);
-    if (declaredLen > 15 * 1024 * 1024) {
+    if (declaredLen > MAX_UPLOAD_BYTES) {
       const err = new Error("Source file is too large (15 MB max)");
       err.status = 413;
       throw err;
     }
     const arrayBuffer = await response.arrayBuffer();
-    if (arrayBuffer.byteLength > 15 * 1024 * 1024) {
-      const err = new Error("Source file is too large (15 MB max)");
-      err.status = 413;
-      throw err;
-    }
-    const mime =
-      contentType ||
-      response.headers.get("content-type") ||
-      "application/octet-stream";
-    return { body: Buffer.from(arrayBuffer), contentType: mime };
+    const body = Buffer.from(arrayBuffer);
+    const detected = validateImageBuffer(body);
+    return { body, contentType: detected };
   }
 
   const err = new Error("No upload payload provided");

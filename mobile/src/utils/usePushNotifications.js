@@ -21,6 +21,7 @@ export function safeNotificationPath(path) {
   return /^\/(?:course|feed|social|communities|lists)\/\d+(?:\?(?:tab=(?:CHAT|REQUESTS)|postId=\d+(?:&openComments=1)?|openComments=1))?$/.test(path)
     || /^\/achievements\/[a-z0-9-]+$/.test(path)
     || path === "/friends"
+    || path === "/notifications"
     || path === "/(tabs)/passport"
     || path === "/profile/edit-memberships"
     ? path

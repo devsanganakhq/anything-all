@@ -69,16 +69,18 @@ export default function FeedPostScreen() {
 
   const hideMutation = useMutation({
     mutationFn: async () => {
-      await fetch("/api/feed/hide", {
+      const res = await fetch("/api/feed/hide", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId: id }),
       });
+      if (!res.ok) throw new Error("Could not hide post.");
     },
     onSuccess: () => {
       invalidateAfter("feed");
       goBackSafe();
     },
+    onError: (err) => Alert.alert("Error", err?.message || "Could not hide post."),
   });
 
   const deleteMutation = useMutation({
@@ -95,13 +97,20 @@ export default function FeedPostScreen() {
 
   const submitReport = useCallback(async (reason) => {
     try {
-      await fetch("/api/feed/report", {
+      const res = await fetch("/api/feed/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId: id, reason }),
       });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        Alert.alert("Report Failed", d?.error || "Could not submit report.");
+        return;
+      }
       Alert.alert("Reported", "Thank you. Our team will review this.");
-    } catch {}
+    } catch {
+      Alert.alert("Report Failed", "Network error. Please try again.");
+    }
   }, [id]);
 
   const handleMenu = useCallback(() => {

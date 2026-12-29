@@ -527,7 +527,13 @@ export function activityService(sql) {
           )
         ).map((r) => Number(r.tagged_user_id))
       : [];
+    const lockUserIds = [...new Set([userId, ...acceptedTaggedUsers])].sort(
+      (a, b) => a - b,
+    );
     await sql.transaction([
+      ...lockUserIds.map((uid) =>
+        sql("SELECT pg_advisory_xact_lock($1::int,0)", [uid]),
+      ),
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [row.course_id]),
       sql(
         "UPDATE course_reviews SET deleted_at=NOW() WHERE id=$1 AND user_id=$2",
@@ -581,7 +587,13 @@ export function activityService(sql) {
           )
         ).map((r) => Number(r.tagged_user_id))
       : [];
+    const lockUserIds = [...new Set([userId, ...acceptedTaggedUsers])].sort(
+      (a, b) => a - b,
+    );
     await sql.transaction([
+      ...lockUserIds.map((uid) =>
+        sql("SELECT pg_advisory_xact_lock($1::int,0)", [uid]),
+      ),
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [row.course_id]),
       sql("UPDATE course_photos SET deleted_at=NOW() WHERE round_id=$1 AND user_id=$2 AND course_review_id IS NULL", [id, userId]),
       sql("DELETE FROM feed_posts WHERE author_id=$1 AND metadata->>'round_id'=$2::text", [userId, id]),
@@ -627,14 +639,22 @@ export function activityService(sql) {
            ON CONFLICT(user_id,list_id) DO UPDATE SET active=true,revoked_at=NULL
              WHERE NOT list_completion_awards.active
            RETURNING list_id
-         ), posted AS (
-           INSERT INTO feed_posts(author_id,post_type,caption,metadata)
+         ) INSERT INTO feed_posts(author_id,post_type,caption,metadata)
            SELECT $1,'list_complete',l.title,jsonb_build_object('list_id',l.id,'list_name',l.title,
              'total',(SELECT COUNT(*) FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion))
-           FROM awarded a JOIN curated_lists l ON l.id=a.list_id RETURNING id,metadata
-         ) UPDATE list_completion_awards a SET feed_post_id=p.id FROM posted p
-           WHERE a.user_id=$1 AND a.list_id=(p.metadata->>'list_id')::int`,
+           FROM awarded a JOIN curated_lists l ON l.id=a.list_id`,
         [uid, cid],
+      ),
+      sql(
+        `UPDATE list_completion_awards a
+            SET feed_post_id = (
+              SELECT f.id FROM feed_posts f
+               WHERE f.author_id = $1 AND f.post_type = 'list_complete'
+                 AND (f.metadata->>'list_id')::int = a.list_id
+               ORDER BY f.id DESC LIMIT 1
+            )
+          WHERE a.user_id = $1 AND a.active AND a.feed_post_id IS NULL`,
+        [uid],
       ),
       sql(
         `UPDATE list_reviews lr SET hidden_at=NULL WHERE lr.user_id=$1 AND lr.hidden_at IS NOT NULL

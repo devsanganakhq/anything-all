@@ -127,8 +127,8 @@ export default function EditMembershipsScreen() {
 
   // ── Mutations ───────────────────────────────────────────────────────────────
   const addMutation = useMutation({
-    mutationFn: async ({ clubId, hlClubId, clubName, membershipType }) =>
-      fetch("/api/user/memberships", {
+    mutationFn: async ({ clubId, hlClubId, clubName, membershipType }) => {
+      const r = await fetch("/api/user/memberships", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -138,49 +138,65 @@ export default function EditMembershipsScreen() {
           membershipType,
           visibility: "private",
         }),
-      }).then((r) => r.json()),
-    onSuccess: (data) => {
-      if (data.error) {
-        Alert.alert("Error", data.error);
-        return;
-      }
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Could not add club.");
+      return data;
+    },
+    onSuccess: () => {
       setSearchVisible(false);
       setSearchQuery("");
       setDebouncedQ("");
       invalidateAfter("memberships");
     },
+    onError: (err) => Alert.alert("Error", err?.message || "Could not add club."),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (membershipId) =>
-      fetch("/api/user/memberships", {
+    mutationFn: async (membershipId) => {
+      const r = await fetch("/api/user/memberships", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ membershipId }),
-      }).then((r) => r.json()),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Could not remove club.");
+      return data;
+    },
     onSuccess: () => {
       invalidateAfter("memberships");
     },
+    onError: (err) => Alert.alert("Error", err?.message || "Could not remove club."),
   });
 
   const updateMutation = useMutation({
-    mutationFn: async ({ membershipId, visibility }) =>
-      fetch("/api/user/memberships", {
+    mutationFn: async ({ membershipId, visibility }) => {
+      const r = await fetch("/api/user/memberships", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ membershipId, visibility }),
-      }).then((r) => r.json()),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Could not update visibility.");
+      return data;
+    },
     onSuccess: () => invalidateAfter("memberships"),
+    onError: (err) => Alert.alert("Error", err?.message || "Could not update visibility."),
   });
 
   const reorderMutation = useMutation({
-    mutationFn: async (reorder) =>
-      fetch("/api/user/memberships", {
+    mutationFn: async (reorder) => {
+      const r = await fetch("/api/user/memberships", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reorder }),
-      }).then((r) => r.json()),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Could not reorder clubs.");
+      return data;
+    },
     onSuccess: () => invalidateAfter("memberships"),
+    onError: (err) => Alert.alert("Error", err?.message || "Could not reorder clubs."),
   });
 
   // ── Handlers ────────────────────────────────────────────────────────────────

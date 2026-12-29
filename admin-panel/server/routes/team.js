@@ -337,6 +337,13 @@ export function createTeamRoutes({ sql, adminAppUrl = "http://localhost:4100", m
   app.post("/:id/reset-totp", async (c) => {
     const owner = c.get("admin");
     const targetId = c.req.param("id");
+    if (String(targetId) === String(owner.id)) {
+      return c.json({ error: "SELF_ACTION", message: "You cannot reset your own 2FA here." }, 400);
+    }
+    const mainId = await mainAdminId();
+    if (mainId && String(targetId) === String(mainId)) {
+      return c.json({ error: "MAIN_ADMIN_PROTECTED", message: "The main admin's 2FA cannot be reset by another owner." }, 403);
+    }
     const rows = await sql(
       `SELECT id, email FROM admin_accounts WHERE id = $1 LIMIT 1`,
       [targetId],

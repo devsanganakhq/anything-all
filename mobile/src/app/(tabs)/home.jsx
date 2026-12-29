@@ -183,21 +183,25 @@ export default function HomeScreen() {
   // ── Hide post ────────────────────────────────────────────────────────────
   const hideMutation = useMutation({
     mutationFn: async (postId) => {
-      await fetch("/api/feed/hide", {
+      const res = await fetch("/api/feed/hide", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId }),
       });
+      if (!res.ok) throw new Error("Could not hide post.");
     },
     onSuccess: () => invalidateAfter("feed"),
+    onError: (err) => Alert.alert("Error", err?.message || "Could not hide post."),
   });
 
   // ── Delete ───────────────────────────────────────────────────────────────
   const deleteMutation = useMutation({
     mutationFn: async (postId) => {
-      await fetch(`/api/feed/${postId}`, { method: "DELETE" });
+      const res = await fetch(`/api/feed/${postId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Could not delete post.");
     },
     onSuccess: () => invalidateAfter("feed"),
+    onError: (err) => Alert.alert("Error", err?.message || "Could not delete post."),
   });
 
   // ── Actions ──────────────────────────────────────────────────────────────
@@ -258,13 +262,20 @@ export default function HomeScreen() {
 
   const submitReport = useCallback(async (postId, reason) => {
     try {
-      await fetch("/api/feed/report", {
+      const res = await fetch("/api/feed/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId, reason }),
       });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        Alert.alert("Report Failed", d?.error || "Could not submit report.");
+        return;
+      }
       Alert.alert("Reported", "Thank you. Our team will review this.");
-    } catch {}
+    } catch {
+      Alert.alert("Report Failed", "Network error. Please try again.");
+    }
   }, []);
 
   const handleShare = useCallback(async (post) => {

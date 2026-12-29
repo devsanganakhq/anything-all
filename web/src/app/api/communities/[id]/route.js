@@ -9,9 +9,20 @@ import { ensureCommunityInvitesTable } from "@/app/api/utils/ensureCommunityInvi
 import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
-  const userId = (await getSessionUserIdOrNull(request)) ?? 0;
+  let userId = 0;
+  try {
+    userId = (await getSessionUserIdOrNull(request)) ?? 0;
+  } catch (err) {
+    if (err.code === "ACCOUNT_SUSPENDED") {
+      return Response.json({ error: err.message }, { status: 403 });
+    }
+    return Response.json({ error: "Auth error" }, { status: 401 });
+  }
   const { id } = params;
-  const communityId = parseInt(id, 10);
+  const communityId = Number(id);
+  if (!Number.isSafeInteger(communityId) || communityId <= 0) {
+    return Response.json({ error: "Invalid community id" }, { status: 400 });
+  }
 
   try {
     await ensureCommunityJoinRequestsTable();

@@ -56,16 +56,24 @@ export async function POST(request, { params }) {
       );
     }
 
-    await sql(
+    const inserted = await sql(
       `INSERT INTO course_photo_reports
          (photo_id, reported_by_user_id, reason, details, status)
-       VALUES ($1, $2, $3, $4, 'open')`,
-      [photoId, userId, reason, details || null],
+       VALUES ($1, $2, $3, $4, 'open')
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
+      [photoId, userId, reason, typeof details === "string" ? details.slice(0, 1000) : null],
     );
+    if (!inserted.length) {
+      return Response.json(
+        { error: "You have already reported this photo" },
+        { status: 409 },
+      );
+    }
 
     // Increment report_count on the photo
     await sql(
-      `UPDATE course_photos SET report_count = report_count + 1 WHERE id = $1`,
+      `UPDATE course_photos SET report_count = (SELECT COUNT(*)::int FROM course_photo_reports WHERE photo_id = $1) WHERE id = $1`,
       [photoId],
     );
 
