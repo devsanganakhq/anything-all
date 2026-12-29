@@ -147,6 +147,11 @@ export function createCoursesRoutes({ sql }) {
     const fileSha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
 
     const insertedIds = await sql.transaction(async (tx) => {
+      const allocated = {
+        courseIds: new Set(),
+        clubIds: new Set(),
+        clubByKey: new Map(),
+      };
       const prepared = [];
       for (const row of report.rows) {
         const d = row.normalized;
@@ -155,6 +160,7 @@ export function createCoursesRoutes({ sql }) {
           country: d.country,
           existingHlCourseId: d.hl_course_id,
           existingHlClubId: d.hl_club_id,
+          allocated,
         });
         prepared.push({ ...d, hlCourseId, hlClubId });
       }

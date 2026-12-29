@@ -419,7 +419,7 @@ export function createModerationRoutes({ sql }) {
            LEFT JOIN users author ON author.id = COALESCE(fc.user_id, cpc.user_id, ac.user_id)
            LEFT JOIN users rep ON rep.id = r.reporter_id
            LEFT JOIN communities comm ON comm.id = COALESCE(cp.community_id, fp.community_id, af.community_id)
-           LEFT JOIN courses c ON c.id = COALESCE(fp.course_id, af.course_id)
+           LEFT JOIN courses c ON c.id = COALESCE(fp.course_id, cp.course_id, af.course_id)
            WHERE ${statusCond("r.status")}
            ORDER BY r.created_at DESC
            LIMIT 5000`,
@@ -858,12 +858,22 @@ export function createModerationRoutes({ sql }) {
             [admin.id, photoId],
           );
         }
-        await tx(
-          `UPDATE course_photo_reports
-           SET status = 'dismissed', reviewed_by_admin_id = $1, reviewed_at = NOW(), resolution_note = $2
-           WHERE photo_id = $3 AND status = 'open'`,
-          [admin.id, note, photoId],
-        );
+        const reportId = Number(body.reportId) || null;
+        if (reportId) {
+          await tx(
+            `UPDATE course_photo_reports
+             SET status = 'dismissed', reviewed_by_admin_id = $1, reviewed_at = NOW(), resolution_note = $2
+             WHERE id = $3 AND photo_id = $4 AND status = 'open'`,
+            [admin.id, note, reportId, photoId],
+          );
+        } else {
+          await tx(
+            `UPDATE course_photo_reports
+             SET status = 'dismissed', reviewed_by_admin_id = $1, reviewed_at = NOW(), resolution_note = $2
+             WHERE photo_id = $3 AND status = 'open'`,
+            [admin.id, note, photoId],
+          );
+        }
       }
 
       await writeAuditLog(tx, {

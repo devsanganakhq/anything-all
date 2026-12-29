@@ -108,6 +108,13 @@ export async function DELETE(request, { params }) {
           SET body = '[removed by admin]', is_deleted = true, updated_at = NOW()
           WHERE id = ${contentId} AND user_id = ${userId}
         `;
+        await sql`
+          UPDATE feed_posts
+          SET deleted_at = NOW()
+          WHERE post_type = 'community_post'
+            AND (metadata->>'community_post_id')::int = ${contentId}
+            AND deleted_at IS NULL
+        `;
         description = `Community post #${contentId} removed`;
         break;
       }

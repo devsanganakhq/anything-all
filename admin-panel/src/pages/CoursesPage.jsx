@@ -105,9 +105,9 @@ export function CoursesPage() {
         latitude: c.latitude != null ? String(c.latitude) : "",
         longitude: c.longitude != null ? String(c.longitude) : "",
         course_type:
-          ["Links", "Heathland", "Parkland", "Downland", "Moorland", "Desert", "Cliff/Coastal", "Woodland", "Mountain", "Resort", "Other"].find(
+          ["Links", "Heathland", "Parkland", "Downland", "Moorland", "Desert", "Clifftop", "Cliff/Coastal", "Woodland", "Mountain", "Resort", "Other"].find(
             (opt) => opt.toLowerCase() === String(c.course_type || "").trim().toLowerCase(),
-          ) || "Links",
+          ) || "",
         holes: c.holes != null ? String(c.holes) : "18",
         par: c.par != null ? String(c.par) : "",
         website: c.website || "",

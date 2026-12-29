@@ -28,7 +28,12 @@ export async function GET(request) {
   try {
     userId = await getSessionUserId(request); // ← pass request: enables mobile Bearer fallback
   } catch (err) {
-    const status = err.code === "UNAUTHENTICATED" ? 401 : 500;
+    const status =
+      err.code === "UNAUTHENTICATED"
+        ? 401
+        : err.code === "ACCOUNT_SUSPENDED"
+          ? 403
+          : 500;
     return Response.json(
       { error: err.code ?? "auth_error", message: err.message },
       { status },
@@ -47,7 +52,13 @@ export async function GET(request) {
           au."emailVerified" AS email_verified_at,
           (au.id IS NULL OR au."emailVerified" IS NOT NULL) AS email_verified
         FROM users u
-        LEFT JOIN auth_users au ON LOWER(TRIM(au.email)) = LOWER(TRIM(u.email))
+        LEFT JOIN LATERAL (
+          SELECT id, "emailVerified"
+            FROM auth_users
+           WHERE LOWER(TRIM(email)) = LOWER(TRIM(u.email))
+           ORDER BY ("emailVerified" IS NOT NULL) DESC, id ASC
+           LIMIT 1
+        ) au ON true
         WHERE u.id = $1`,
       [userId],
     );
@@ -72,9 +83,18 @@ export async function GET(request) {
       `SELECT
           ucm.id, ucm.club_id, ucm.hl_club_id, ucm.club_name, ucm.membership_type,
           ucm.display_order, ucm.visibility, ucm.verified_status, ucm.joined_year,
-          c.id AS course_id, c.city AS club_city, c.country AS club_country
+          COALESCE(c.id, c2.id) AS course_id,
+          COALESCE(c.city, c2.city) AS club_city,
+          COALESCE(c.country, c2.country) AS club_country
         FROM user_club_memberships ucm
         LEFT JOIN courses c ON ucm.club_id = c.id
+        LEFT JOIN LATERAL (
+          SELECT id, city, country FROM courses
+           WHERE ucm.club_id IS NULL
+             AND ucm.hl_club_id IS NOT NULL
+             AND LOWER(TRIM(hl_club_id)) = LOWER(TRIM(ucm.hl_club_id))
+           ORDER BY id ASC LIMIT 1
+        ) c2 ON true
         WHERE ucm.user_id = $1
         ORDER BY
           CASE ucm.membership_type WHEN 'home' THEN 0 ELSE 1 END,
@@ -325,6 +345,74 @@ export async function POST(request) {
         { error: "not_found", message: "User profile not found." },
         { status: 404 },
       );
+    }
+
+    const saved = updated[0];
+    // Keep auth_users name/image in sync so JWT/session displays match users table
+    if ("firstName" in body || "lastName" in body || "profilePhotoUrl" in body) {
+      const fullName = [saved.first_name, saved.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      await sql(
+        `UPDATE auth_users
+            SET name = COALESCE(NULLIF($2, ''), name),
+                image = CASE WHEN $3::boolean THEN $4 ELSE image END
+          WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))`,
+        [
+          saved.email,
+          fullName,
+          "profilePhotoUrl" in body,
+          saved.profile_photo_url ?? null,
+        ],
+      ).catch(() => {});
+    }
+
+    // Keep home row in user_club_memberships in sync when home club changed
+    if (
+      resolvedHomeClubId !== undefined ||
+      "homeHlClubId" in body ||
+      resolvedHomeClubName !== undefined
+    ) {
+      const hasHome = Boolean(
+        saved.home_hl_club_id || saved.home_club_id || saved.home_club_name,
+      );
+      if (!hasHome) {
+        await sql(
+          `DELETE FROM user_club_memberships WHERE user_id = $1 AND membership_type = 'home'`,
+          [userId],
+        ).catch(() => {});
+      } else {
+        const existingHome = await sql(
+          `SELECT id FROM user_club_memberships WHERE user_id = $1 AND membership_type = 'home' LIMIT 1`,
+          [userId],
+        ).catch(() => []);
+        if (existingHome.length > 0) {
+          await sql(
+            `UPDATE user_club_memberships
+                SET club_id = $2, hl_club_id = $3, club_name = $4
+              WHERE id = $1`,
+            [
+              existingHome[0].id,
+              saved.home_club_id ?? null,
+              saved.home_hl_club_id ?? null,
+              saved.home_club_name || "Home Club",
+            ],
+          ).catch(() => {});
+        } else {
+          await sql(
+            `INSERT INTO user_club_memberships
+               (user_id, club_id, hl_club_id, club_name, membership_type, display_order, visibility)
+             VALUES ($1, $2, $3, $4, 'home', 0, 'public')`,
+            [
+              userId,
+              saved.home_club_id ?? null,
+              saved.home_hl_club_id ?? null,
+              saved.home_club_name || "Home Club",
+            ],
+          ).catch(() => {});
+        }
+      }
     }
 
     return Response.json({ profile: updated[0] });

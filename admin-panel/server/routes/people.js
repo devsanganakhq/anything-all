@@ -312,7 +312,7 @@ export function createPeopleRoutes({ sql, mailer = null }) {
         `DELETE FROM push_outbox WHERE user_id = $1`,
         `DELETE FROM device_push_tokens WHERE user_id = $1`,
         `DELETE FROM notifications WHERE user_id = $1 OR from_user_id = $1`,
-        `DELETE FROM notifications WHERE activity_id IN (SELECT id FROM activity_feed WHERE user_id = $1)`,
+        `DELETE FROM notifications WHERE activity_id IN (SELECT id FROM activity_feed WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
         `DELETE FROM notifications WHERE feed_post_id IN (SELECT id FROM feed_posts WHERE author_id = $1)`,
         `DELETE FROM notifications WHERE community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
         `DELETE FROM notifications WHERE community_post_id IN (SELECT id FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
@@ -348,7 +348,7 @@ export function createPeopleRoutes({ sql, mailer = null }) {
 
         // 5. Communities (including content in communities owned by this user)
         `DELETE FROM community_reports WHERE reported_user_id = $1`,
-        `DELETE FROM community_reports WHERE reporter_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1) OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1)`,
+        `DELETE FROM community_reports WHERE reporter_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1) OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,
         `DELETE FROM community_chat_messages WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
         `UPDATE community_chat_messages SET deleted_by = NULL WHERE deleted_by = $1`,
         `DELETE FROM community_reactions WHERE user_id = $1 OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,

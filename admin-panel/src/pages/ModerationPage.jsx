@@ -68,7 +68,7 @@ export function ModerationPage({ onCountsChanged }) {
       }
       await apiRequest(url, {
         method: "POST",
-        body: { action: actionType, note },
+        body: { action: actionType, note, reportId: actionItem.report_id },
       });
       toast.push(
         actionType === "remove"

@@ -76,6 +76,7 @@ export default function DiscoverGolfersScreen() {
       const key = ["social", "search", debouncedQuery];
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData(key);
+      const prevUser = prev?.users?.find((u) => u.id === friendId) || null;
       qc.setQueryData(key, (old) => {
         if (!old?.users) return old;
         return {
@@ -87,10 +88,21 @@ export default function DiscoverGolfersScreen() {
           ),
         };
       });
-      return { prev, key };
+      return { prevUser, friendId, key };
     },
     onError: (err, _friendId, ctx) => {
-      if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev);
+      if (ctx?.key && ctx?.prevUser) {
+        qc.setQueryData(ctx.key, (old) => {
+          if (!old?.users) return old;
+          return {
+            ...old,
+            users: old.users.map((u) =>
+              u.id === ctx.friendId ? ctx.prevUser : u,
+            ),
+          };
+        });
+      }
+      invalidateAfter("friendship");
       Alert.alert(
         "Friend Request Failed",
         err?.message || "Could not send friend request. Please try again.",
@@ -283,8 +295,10 @@ export default function DiscoverGolfersScreen() {
                 <TouchableOpacity
                   onPress={() => cancelRequestMutation.mutate(u.id)}
                   disabled={
-                    cancelRequestMutation.isPending &&
-                    cancelRequestMutation.variables === u.id
+                    (cancelRequestMutation.isPending &&
+                      cancelRequestMutation.variables === u.id) ||
+                    (friendRequestMutation.isPending &&
+                      friendRequestMutation.variables === u.id)
                   }
                   style={{
                     flex: 1,

@@ -613,6 +613,10 @@ export function activityService(sql) {
         [uid, cid],
       ),
       sql(
+        `UPDATE courses SET wishlist_count=(SELECT COUNT(*) FROM wishlist WHERE course_id=$1) WHERE id=$1`,
+        [cid],
+      ),
+      sql(
         `WITH eligible AS (
            SELECT l.id FROM curated_lists l WHERE l.is_published
            AND EXISTS(SELECT 1 FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion AND lc.course_id=$2)

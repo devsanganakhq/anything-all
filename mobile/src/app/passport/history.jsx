@@ -176,7 +176,10 @@ export default function History() {
                   }}
                 >
                   Played with{" "}
-                  {item.tagged_friends.map((f) => f.name).join(", ")}
+                  {item.tagged_friends
+                    .map((f) => f?.name)
+                    .filter(Boolean)
+                    .join(", ")}
                 </Text>
               ) : null}
               <Text style={{ color: Colors.textSecondary, marginTop: 8 }}>

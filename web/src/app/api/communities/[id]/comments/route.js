@@ -60,6 +60,7 @@ export async function GET(request, { params }) {
         WHERE cpc.post_id=$1
           AND cpc.deleted_at IS NULL
           AND COALESCE(u.is_suspended, false) = false
+          AND ($4::boolean OR cpc.user_id = $3 OR COALESCE((u.privacy_settings->>'profile_visible')::boolean, true) = true)
           AND NOT EXISTS (
             SELECT 1 FROM friendships b
              WHERE b.status = 'blocked'

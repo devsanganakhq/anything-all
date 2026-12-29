@@ -127,16 +127,26 @@ function escapeRegex(str) {
  */
 export async function resolveCourseAndClubIds(
   tx,
-  { clubName, country, existingHlCourseId = null, existingHlClubId = null } = {},
+  { clubName, country, existingHlCourseId = null, existingHlClubId = null, allocated = null } = {},
 ) {
   const prefix = countryCodePrefix(country);
   const esc = escapeRegex(prefix);
+  const usedCourseIds = allocated?.courseIds || null;
+  const usedClubIds = allocated?.clubIds || null;
+  const clubByKey = allocated?.clubByKey || null;
+  const clubKey =
+    clubName && country
+      ? `${String(clubName).trim().toLowerCase()}|${String(country).trim().toLowerCase()}`
+      : null;
 
   // Serialize ID allocation per country prefix to avoid concurrent collisions
   await tx(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`course_ids:${prefix}`]);
 
   // 1. Resolve hl_club_id
   let hlClubId = String(existingHlClubId || "").trim() || null;
+  if (!hlClubId && clubKey && clubByKey?.has(clubKey)) {
+    hlClubId = clubByKey.get(clubKey);
+  }
   if (!hlClubId && clubName && country) {
     const match = await tx(
       `SELECT hl_club_id
@@ -162,6 +172,10 @@ export async function resolveCourseAndClubIds(
     let nextClub = Number(row?.max_num || 0) + 1;
     while (true) {
       const candidate = `${prefix}-C${String(nextClub).padStart(5, "0")}`;
+      if (usedClubIds?.has(candidate)) {
+        nextClub++;
+        continue;
+      }
       const clash = await tx(`SELECT 1 FROM courses WHERE hl_club_id = $1 LIMIT 1`, [candidate]);
       if (!clash.length) {
         hlClubId = candidate;
@@ -169,6 +183,10 @@ export async function resolveCourseAndClubIds(
       }
       nextClub++;
     }
+  }
+  if (hlClubId) {
+    usedClubIds?.add(hlClubId);
+    if (clubKey) clubByKey?.set(clubKey, hlClubId);
   }
 
   // 2. Resolve hl_course_id
@@ -183,6 +201,10 @@ export async function resolveCourseAndClubIds(
     let nextCourse = Number(row?.max_num || 0) + 1;
     while (true) {
       const candidate = `${prefix}-${String(nextCourse).padStart(5, "0")}`;
+      if (usedCourseIds?.has(candidate)) {
+        nextCourse++;
+        continue;
+      }
       const clash = await tx(`SELECT 1 FROM courses WHERE hl_course_id = $1 LIMIT 1`, [candidate]);
       if (!clash.length) {
         hlCourseId = candidate;
@@ -190,6 +212,9 @@ export async function resolveCourseAndClubIds(
       }
       nextCourse++;
     }
+  }
+  if (hlCourseId) {
+    usedCourseIds?.add(hlCourseId);
   }
 
   return { hlCourseId, hlClubId };

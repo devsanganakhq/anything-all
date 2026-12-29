@@ -80,12 +80,18 @@ export async function POST(request) {
       return Response.json({ error: "course_not_found" }, { status: 404 });
     }
 
+    const hlClubId = course[0].hl_club_id?.trim() || null;
     const existing = await sql(
-      `SELECT id FROM club_claims
-       WHERE course_id = $1
-         AND status IN ('pending', 'under_review', 'approved')
-       LIMIT 1`,
-      [courseId],
+      hlClubId
+        ? `SELECT id FROM club_claims
+            WHERE (LOWER(TRIM(COALESCE(hl_club_id, ''))) = LOWER($1) OR course_id = $2)
+              AND status IN ('pending', 'under_review', 'approved')
+            LIMIT 1`
+        : `SELECT id FROM club_claims
+            WHERE course_id = $1
+              AND status IN ('pending', 'under_review', 'approved')
+            LIMIT 1`,
+      hlClubId ? [hlClubId, courseId] : [courseId],
     );
     if (existing.length) {
       return Response.json(

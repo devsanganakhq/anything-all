@@ -69,15 +69,26 @@ export async function DELETE(request) {
 
     const email = userRows[0].email;
 
-    // Resolve auth UUID (if any) before deleting app data
+    // Resolve ALL matching auth UUIDs (in case legacy case-insensitive duplicates exist)
     const authRows = await sql(
-      `SELECT id FROM auth_users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      `SELECT id FROM auth_users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))`,
       [email],
     );
-    const authUserId = authRows[0]?.id ?? null;
+    const authUserIds = authRows.map((r) => r.id).filter(Boolean);
+
+    const hasRoundTags = Boolean(
+      (await sql(`SELECT to_regclass('public.course_round_tags') AS t`))[0]?.t,
+    );
 
     const affected = await sql(
-      `SELECT course_id FROM course_rounds WHERE user_id=$1 UNION SELECT course_id FROM course_reviews WHERE user_id=$1 UNION SELECT course_id FROM wishlist WHERE user_id=$1`,
+      hasRoundTags
+        ? `SELECT course_id FROM course_rounds WHERE user_id=$1
+           UNION SELECT r.course_id FROM course_round_tags t JOIN course_rounds r ON r.id = t.round_id WHERE t.tagged_user_id=$1 AND t.status='accepted'
+           UNION SELECT course_id FROM course_reviews WHERE user_id=$1
+           UNION SELECT course_id FROM wishlist WHERE user_id=$1`
+        : `SELECT course_id FROM course_rounds WHERE user_id=$1
+           UNION SELECT course_id FROM course_reviews WHERE user_id=$1
+           UNION SELECT course_id FROM wishlist WHERE user_id=$1`,
       [userId],
     );
     const queries = [];
@@ -298,34 +309,51 @@ export async function DELETE(request) {
 
     // ── Auth + password reset ───────────────────────────────────────────────
     queries.push(
-      sql(`DELETE FROM password_reset_tokens WHERE LOWER(email) = LOWER($1)`, [
-        email,
-      ]),
+      sql(
+        `DELETE FROM password_reset_tokens WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))`,
+        [email],
+      ),
     );
     queries.push(
       sql(
-        `DELETE FROM auth_verification_token WHERE LOWER(identifier) = LOWER($1)`,
+        `DELETE FROM auth_verification_token WHERE LOWER(TRIM(identifier)) = LOWER(TRIM($1))`,
         [email],
       ),
     );
 
-    if (authUserId) {
+    if (authUserIds.length > 0) {
       // Order: sessions/accounts first (adapter does users first; ON DELETE CASCADE also works)
       queries.push(
-        sql(`DELETE FROM auth_sessions WHERE "userId" = $1`, [authUserId]),
+        sql(`DELETE FROM auth_sessions WHERE "userId"::text = ANY($1::text[])`, [
+          authUserIds.map(String),
+        ]),
       );
       queries.push(
-        sql(`DELETE FROM auth_accounts WHERE "userId" = $1`, [authUserId]),
+        sql(`DELETE FROM auth_accounts WHERE "userId"::text = ANY($1::text[])`, [
+          authUserIds.map(String),
+        ]),
       );
-      queries.push(sql(`DELETE FROM auth_users WHERE id = $1`, [authUserId]));
+      queries.push(
+        sql(`DELETE FROM auth_users WHERE id::text = ANY($1::text[])`, [
+          authUserIds.map(String),
+        ]),
+      );
     }
 
     queries.push(
       sql(
-        `UPDATE courses c SET
-      played_count=(SELECT COUNT(*) FROM course_rounds WHERE course_id=c.id),
-      community_rating=(SELECT AVG(rating) FROM course_reviews WHERE course_id=c.id AND deleted_at IS NULL),
-      wishlist_count=(SELECT COUNT(*) FROM wishlist WHERE course_id=c.id) WHERE c.id=ANY($1::int[])`,
+        hasRoundTags
+          ? `UPDATE courses c SET
+              played_count=(
+                (SELECT COUNT(*) FROM course_rounds WHERE course_id=c.id) +
+                (SELECT COUNT(*) FROM course_round_tags t JOIN course_rounds r ON r.id = t.round_id WHERE r.course_id=c.id AND t.status='accepted')
+              ),
+              community_rating=(SELECT AVG(rating) FROM course_reviews WHERE course_id=c.id AND deleted_at IS NULL),
+              wishlist_count=(SELECT COUNT(*) FROM wishlist WHERE course_id=c.id) WHERE c.id=ANY($1::int[])`
+          : `UPDATE courses c SET
+              played_count=(SELECT COUNT(*) FROM course_rounds WHERE course_id=c.id),
+              community_rating=(SELECT AVG(rating) FROM course_reviews WHERE course_id=c.id AND deleted_at IS NULL),
+              wishlist_count=(SELECT COUNT(*) FROM wishlist WHERE course_id=c.id) WHERE c.id=ANY($1::int[])`,
         [affected.map((c) => c.course_id)],
       ),
     );

@@ -28,7 +28,8 @@ export default function WelcomeScreen() {
     let active = true;
     claimInitialDeepLinkTarget().then(({ target, alreadyConsumed }) => {
       if (!active) return;
-      router.replace(target && !alreadyConsumed ? target : "/(tabs)/home");
+      if (target && alreadyConsumed) return;
+      router.replace(target ? target : "/(tabs)/home");
     });
     return () => {
       active = false;

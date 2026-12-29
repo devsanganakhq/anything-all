@@ -127,6 +127,7 @@ export default function GolferProfileScreen() {
     },
     onError: (err, _friendId, ctx) => {
       if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev);
+      invalidateAfter("friendship");
       Alert.alert(
         "Friend Request Failed",
         err?.message || "Could not send friend request. Please try again.",
@@ -883,7 +884,9 @@ export default function GolferProfileScreen() {
               ) : outbound ? (
                 <TouchableOpacity
                   onPress={() => cancelRequestMutation.mutate(targetId)}
-                  disabled={cancelRequestMutation.isPending}
+                  disabled={
+                    cancelRequestMutation.isPending || requestMutation.isPending
+                  }
                   style={{
                     flex: 1,
                     flexDirection: "row",

@@ -184,9 +184,18 @@ export async function GET(request, { params }) {
         `SELECT
             ucm.id, ucm.club_id, ucm.hl_club_id, ucm.club_name, ucm.membership_type,
             ucm.display_order, ucm.visibility, ucm.verified_status, ucm.joined_year,
-            c.id AS course_id, c.city AS club_city, c.country AS club_country
+            COALESCE(c.id, c2.id) AS course_id,
+            COALESCE(c.city, c2.city) AS club_city,
+            COALESCE(c.country, c2.country) AS club_country
           FROM user_club_memberships ucm
           LEFT JOIN courses c ON ucm.club_id = c.id
+          LEFT JOIN LATERAL (
+            SELECT id, city, country FROM courses
+             WHERE ucm.club_id IS NULL
+               AND ucm.hl_club_id IS NOT NULL
+               AND LOWER(TRIM(hl_club_id)) = LOWER(TRIM(ucm.hl_club_id))
+             ORDER BY id ASC LIMIT 1
+          ) c2 ON true
           WHERE ucm.user_id = $1
             AND (
               ucm.visibility = 'public'

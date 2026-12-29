@@ -443,28 +443,50 @@ export default function ExploreCourseListScreen() {
             onPress={handleMapPress}
             onRegionChangeComplete={handleRegionChangeComplete}
           >
-            {clusters.map((feature) => {
-              if (feature.properties.cluster) {
-                return (
-                  <ClusterMarker
-                    key={`cluster-${feature.id}`}
-                    feature={feature}
-                    onPress={handleClusterPress}
-                  />
-                );
+            {clusters.reduce((acc, feature) => {
+              if (feature?.properties?.cluster) {
+                const coords = feature?.geometry?.coordinates;
+                const lng = Number(coords?.[0]);
+                const lat = Number(coords?.[1]);
+                if (
+                  Number.isFinite(lat) &&
+                  Number.isFinite(lng) &&
+                  Math.abs(lat) <= 90 &&
+                  Math.abs(lng) <= 180
+                ) {
+                  acc.push(
+                    <ClusterMarker
+                      key={`cluster-${feature.id}`}
+                      feature={feature}
+                      onPress={handleClusterPress}
+                    />,
+                  );
+                }
+                return acc;
               }
               const course =
-                courseById.get(feature.properties.courseId) ??
-                courseById.get(String(feature.properties.courseId));
-              if (!course) return null;
-              return (
+                courseById.get(feature?.properties?.courseId) ??
+                courseById.get(String(feature?.properties?.courseId));
+              if (!course) return acc;
+              const lat = Number(course.latitude);
+              const lng = Number(course.longitude);
+              if (
+                !Number.isFinite(lat) ||
+                !Number.isFinite(lng) ||
+                Math.abs(lat) > 90 ||
+                Math.abs(lng) > 180
+              ) {
+                return acc;
+              }
+              acc.push(
                 <CourseMarker
                   key={String(course.id)}
                   course={course}
                   onPress={handleCourseMarkerPress}
-                />
+                />,
               );
-            })}
+              return acc;
+            }, [])}
           </MapView>
           </MapErrorBoundary>
           <ClusterCoursePicker

@@ -65,9 +65,14 @@ export async function POST(request) {
       );
     }
 
-    // ── Look up auth_users row (case-insensitive) ───────────────────────────
+    // ── Look up auth_users row (case-insensitive, prefer credentials account) ─
     const authUser = await sql(
-      `SELECT id FROM auth_users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
+      `SELECT u.id
+         FROM auth_users u
+         LEFT JOIN auth_accounts a ON a."userId" = u.id AND a.provider = 'credentials'
+        WHERE LOWER(TRIM(u.email)) = LOWER(TRIM($1))
+        ORDER BY (a.id IS NOT NULL) DESC, u.id ASC
+        LIMIT 1`,
       [email],
     );
 
