@@ -162,11 +162,22 @@ export async function PATCH(request, { params }) {
     }
 
     const [roundRow] = await sql(
-      `SELECT course_id FROM course_rounds WHERE id = $1`,
+      `SELECT course_id, date_played FROM course_rounds WHERE id = $1`,
       [roundId],
     );
     if (roundRow?.course_id) {
-      await syncCoursePlayedCount(sql, roundRow.course_id);
+      if (action === "accept") {
+        await activities.syncTaggedUserPassportOnAccept(
+          roundRow.course_id,
+          userId,
+          roundRow.date_played,
+        );
+      } else {
+        await activities.reconcileTaggedUserPassportOnRemove(
+          roundRow.course_id,
+          userId,
+        );
+      }
     }
 
     // Mark the corresponding round_tag notification read
@@ -235,7 +246,10 @@ export async function DELETE(request, { params }) {
       return Response.json({ error: "Tag not found" }, { status: 404 });
     }
     if (roundRow?.course_id) {
-      await syncCoursePlayedCount(sql, roundRow.course_id);
+      await activities.reconcileTaggedUserPassportOnRemove(
+        roundRow.course_id,
+        targetUserId,
+      );
     }
     return Response.json({ removed: true });
   } catch (error) {

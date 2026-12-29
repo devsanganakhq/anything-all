@@ -1,12 +1,17 @@
 import sql from "@/app/api/utils/sql";
 import { createNotification } from "@/app/api/utils/createNotification";
 
+let _cachedHasRoundTags = false;
+
 export async function hasRoundTagsTable(db = sql) {
+  if (db === sql && _cachedHasRoundTags) return true;
   try {
     const [row] = await db(
       `SELECT to_regclass('public.course_round_tags') AS tbl`,
     );
-    return Boolean(row?.tbl);
+    const exists = Boolean(row?.tbl);
+    if (db === sql && exists) _cachedHasRoundTags = true;
+    return exists;
   } catch {
     return false;
   }

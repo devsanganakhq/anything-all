@@ -35,10 +35,14 @@ export function activityService(sql) {
       (viewer === owner || rows[0].public || rows[0].friend)
     );
   }
+  let _hasRoundTagsCached = false;
   async function hasRoundTagsTable() {
+    if (_hasRoundTagsCached) return true;
     try {
       const rows = await query(`SELECT to_regclass('public.course_round_tags') AS tbl`);
-      return Boolean(rows[0]?.tbl);
+      const exists = Boolean(rows[0]?.tbl);
+      if (exists) _hasRoundTagsCached = true;
+      return exists;
     } catch {
       return false;
     }
@@ -47,6 +51,9 @@ export function activityService(sql) {
     const playedCountExpr = includeRoundTags
       ? `((SELECT COUNT(*) FROM course_rounds WHERE course_id=$1) + (SELECT COUNT(*) FROM course_round_tags crt JOIN course_rounds cr ON cr.id=crt.round_id WHERE cr.course_id=$1 AND crt.status='accepted'))`
       : `(SELECT COUNT(*) FROM course_rounds WHERE course_id=$1)`;
+    const tagDateUnion = includeRoundTags
+      ? `UNION ALL SELECT cr.date_played FROM course_round_tags crt JOIN course_rounds cr ON cr.id=crt.round_id WHERE crt.tagged_user_id=$1 AND cr.course_id=$2 AND crt.status='accepted'`
+      : ``;
     return [
       sql(
         `UPDATE courses SET community_rating=(SELECT AVG(rating) FROM course_reviews WHERE course_id=$1 AND deleted_at IS NULL),
@@ -57,6 +64,7 @@ export function activityService(sql) {
         `UPDATE played_courses p SET date_played=COALESCE((SELECT MIN(date_played) FROM (
           SELECT date_played FROM course_rounds WHERE user_id=$1 AND course_id=$2
           UNION ALL SELECT date_played FROM course_reviews WHERE user_id=$1 AND course_id=$2 AND deleted_at IS NULL
+          ${tagDateUnion}
         ) activity_dates),p.date_played),
     rating=(SELECT ROUND(rating)::int FROM course_reviews WHERE user_id=$1 AND course_id=$2 AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1),
     review_text=(SELECT review_text FROM course_reviews WHERE user_id=$1 AND course_id=$2 AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1)
@@ -67,12 +75,16 @@ export function activityService(sql) {
   }
   // Reconcile the unique-course compatibility row only after all qualifying
   // activity has been checked in the same transaction as the deletion.
-  function reconcilePlayedCourse(courseId, userId) {
+  function reconcilePlayedCourse(courseId, userId, includeRoundTags = false) {
+    const noAcceptedTagClause = includeRoundTags
+      ? `AND NOT EXISTS(SELECT 1 FROM course_round_tags crt JOIN course_rounds cr ON cr.id=crt.round_id WHERE crt.tagged_user_id=$1 AND cr.course_id=$2 AND crt.status='accepted')`
+      : ``;
     return [
       sql(
         `DELETE FROM played_courses p WHERE p.user_id=$1 AND p.course_id=$2
          AND NOT EXISTS(SELECT 1 FROM course_rounds r WHERE r.user_id=$1 AND r.course_id=$2)
-         AND NOT EXISTS(SELECT 1 FROM course_reviews r WHERE r.user_id=$1 AND r.course_id=$2 AND r.deleted_at IS NULL)`,
+         AND NOT EXISTS(SELECT 1 FROM course_reviews r WHERE r.user_id=$1 AND r.course_id=$2 AND r.deleted_at IS NULL)
+         ${noAcceptedTagClause}`,
         [userId, courseId],
       ),
       sql(
@@ -504,6 +516,17 @@ export function activityService(sql) {
     )[0];
     if (!row) throw invalid("Review not found", 404);
     const includeRoundTags = await hasRoundTagsTable();
+    const acceptedTaggedUsers = includeRoundTags
+      ? (
+          await query(
+            `SELECT DISTINCT crt.tagged_user_id
+               FROM course_round_tags crt
+               JOIN course_rounds cr ON cr.id = crt.round_id
+              WHERE cr.review_id = $1 AND cr.user_id = $2 AND crt.status = 'accepted'`,
+            [id, userId],
+          )
+        ).map((r) => Number(r.tagged_user_id))
+      : [];
     await sql.transaction([
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [row.course_id]),
       sql(
@@ -533,7 +556,10 @@ export function activityService(sql) {
         "UPDATE course_photos SET deleted_at=NOW() WHERE course_review_id=$1 AND user_id=$2 AND round_id IS NULL",
         [id, userId],
       ),
-      ...reconcilePlayedCourse(row.course_id, userId),
+      ...reconcilePlayedCourse(row.course_id, userId, includeRoundTags),
+      ...acceptedTaggedUsers.flatMap((tid) =>
+        reconcilePlayedCourse(row.course_id, tid, true),
+      ),
       ...sync(row.course_id, userId, includeRoundTags),
     ]);
   }
@@ -547,13 +573,91 @@ export function activityService(sql) {
     if (row.review_id)
       throw invalid("This round belongs to your review. Delete the review instead.", 409);
     const includeRoundTags = await hasRoundTagsTable();
+    const acceptedTaggedUsers = includeRoundTags
+      ? (
+          await query(
+            `SELECT DISTINCT tagged_user_id FROM course_round_tags WHERE round_id=$1 AND status='accepted'`,
+            [id],
+          )
+        ).map((r) => Number(r.tagged_user_id))
+      : [];
     await sql.transaction([
       sql("SELECT pg_advisory_xact_lock(-1,$1::int)", [row.course_id]),
       sql("UPDATE course_photos SET deleted_at=NOW() WHERE round_id=$1 AND user_id=$2 AND course_review_id IS NULL", [id, userId]),
       sql("DELETE FROM feed_posts WHERE author_id=$1 AND metadata->>'round_id'=$2::text", [userId, id]),
       sql("DELETE FROM course_rounds WHERE id=$1 AND user_id=$2", [id, userId]),
-      ...reconcilePlayedCourse(row.course_id, userId),
+      ...reconcilePlayedCourse(row.course_id, userId, includeRoundTags),
+      ...acceptedTaggedUsers.flatMap((tid) =>
+        reconcilePlayedCourse(row.course_id, tid, true),
+      ),
       ...sync(row.course_id, userId, includeRoundTags),
+    ]);
+  }
+  async function syncTaggedUserPassportOnAccept(courseId, taggedUserId, datePlayed) {
+    const cid = positiveId(courseId);
+    const uid = positiveId(taggedUserId);
+    const playedDate = datePlayed || new Date().toISOString().slice(0, 10);
+    await sql.transaction([
+      sql(
+        "WITH u AS MATERIALIZED (SELECT pg_advisory_xact_lock($1::int,0)) SELECT pg_advisory_xact_lock(-1,$2::int) FROM u",
+        [uid, cid],
+      ),
+      sql(
+        `INSERT INTO played_courses(user_id, course_id, date_played)
+         VALUES ($1, $2, $3::date)
+         ON CONFLICT(user_id, course_id) DO NOTHING`,
+        [uid, cid, playedDate],
+      ),
+      sql(
+        `DELETE FROM wishlist WHERE user_id=$1 AND course_id=$2`,
+        [uid, cid],
+      ),
+      sql(
+        `WITH eligible AS (
+           SELECT l.id FROM curated_lists l WHERE l.is_published
+           AND EXISTS(SELECT 1 FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion AND lc.course_id=$2)
+           AND NOT EXISTS(SELECT 1 FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion
+             AND NOT EXISTS(SELECT 1 FROM played_courses p WHERE p.user_id=$1 AND p.course_id=lc.course_id))
+         ), awarded AS (
+           INSERT INTO list_completion_awards(user_id,list_id) SELECT $1,id FROM eligible
+           ON CONFLICT(user_id,list_id) DO UPDATE SET active=true,revoked_at=NULL
+             WHERE NOT list_completion_awards.active
+           RETURNING list_id
+         ), posted AS (
+           INSERT INTO feed_posts(author_id,post_type,caption,metadata)
+           SELECT $1,'list_complete',l.title,jsonb_build_object('list_id',l.id,'list_name',l.title,
+             'total',(SELECT COUNT(*) FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion))
+           FROM awarded a JOIN curated_lists l ON l.id=a.list_id RETURNING id,metadata
+         ) UPDATE list_completion_awards a SET feed_post_id=p.id FROM posted p
+           WHERE a.user_id=$1 AND a.list_id=(p.metadata->>'list_id')::int`,
+        [uid, cid],
+      ),
+      sql(
+        `UPDATE list_reviews lr SET hidden_at=NULL WHERE lr.user_id=$1 AND lr.hidden_at IS NOT NULL
+         AND EXISTS(SELECT 1 FROM list_completion_awards a WHERE a.user_id=$1 AND a.list_id=lr.list_id AND a.active)`,
+        [uid],
+      ),
+      sql(
+        `WITH stats AS (${PLAYED_STATS})
+         INSERT INTO user_achievements(user_id, achievement_id)
+         SELECT $1, a.id FROM achievements a, stats s
+          WHERE a.slug IN (${ACHIEVEMENT_SLUGS}) AND (${ACHIEVEMENT_MET})
+         ON CONFLICT(user_id, achievement_id) DO NOTHING`,
+        [uid],
+      ),
+      ...sync(cid, uid, true),
+    ]);
+  }
+  async function reconcileTaggedUserPassportOnRemove(courseId, taggedUserId) {
+    const cid = positiveId(courseId);
+    const uid = positiveId(taggedUserId);
+    await sql.transaction([
+      sql(
+        "WITH u AS MATERIALIZED (SELECT pg_advisory_xact_lock($1::int,0)) SELECT pg_advisory_xact_lock(-1,$2::int) FROM u",
+        [uid, cid],
+      ),
+      ...reconcilePlayedCourse(cid, uid, true),
+      ...sync(cid, uid, true),
     ]);
   }
   async function favourites(viewer, owner) {
@@ -592,6 +696,8 @@ export function activityService(sql) {
     edit,
     deleteReview,
     deleteRound,
+    syncTaggedUserPassportOnAccept,
+    reconcileTaggedUserPassportOnRemove,
     canViewPassport,
     favourites,
     saveFavourites,

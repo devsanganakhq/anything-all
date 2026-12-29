@@ -79,8 +79,8 @@ beforeAll(async () => {
   await state.db.exec(readFileSync("migrations/20261222_round_tags.sql", "utf8"));
 
   await state.db.exec(`
-    INSERT INTO courses(id, hl_course_id, hl_club_id, club_name, name, country, course_type) VALUES
-      (10, 'ENG-00010', 'ENG-C00010', 'Ganton Golf Club', 'Ganton Golf Club', 'England', 'Heathland');
+    INSERT INTO courses(id, hl_course_id, hl_club_id, club_name, name, country, course_type, latitude, longitude) VALUES
+      (10, 'ENG-00010', 'ENG-C00010', 'Ganton Golf Club', 'Ganton Golf Club', 'England', 'Heathland', 54.1872, -0.4945);
     INSERT INTO users(id, email, password, first_name, last_name, privacy_settings) VALUES
       (1, 'alice@example.test', 'x', 'Alice', 'Private', '{"profile_visible": false}'::jsonb),
       (2, 'bob@example.test', 'x', 'Bob', 'Friend', '{"profile_visible": true}'::jsonb),
@@ -104,6 +104,9 @@ test("Addition A (Dec 28): tag friends or public golfers -> Friends/All tabs -> 
   const notifRoute = await import("@/app/api/user/notifications/route");
   const feedRoute = await import("@/app/api/feed/route");
   const collectionsRoute = await import("@/app/api/rankings/collections/route");
+  const passportStatsRoute = await import("@/app/api/user/passport-stats/route");
+  const mapRoute = await import("@/app/api/courses/map/route");
+  const socialProfileRoute = await import("@/app/api/social/profile/[userId]/route");
 
   // 0. Taggable search tabs: Friends tab shows Bob; All tab shows Bob + Charlie (public) and NEVER Dave (private stranger)
   state.viewer = 1;
@@ -146,9 +149,15 @@ test("Addition A (Dec 28): tag friends or public golfers -> Friends/All tabs -> 
   expect(tagNotif.round_tag_round_id).toBe(round.id);
   expect(tagNotif.message).toContain("Ganton");
 
-  // 3. Before Bob accepts: round is NOT on Bob's passport
+  // 3. Before Bob accepts: round is NOT on Bob's passport, courses played, countries, or map
   const bobRoundsBefore = await (await roundsRoute.GET(req("activity/rounds"))).json();
   expect(bobRoundsBefore.rounds).toHaveLength(0);
+  const bobStatsBefore = await (await passportStatsRoute.GET(req("user/passport-stats"))).json();
+  expect(bobStatsBefore.stats.played_count).toBe(0);
+  expect(bobStatsBefore.stats.countries_played).toBe(0);
+  expect(bobStatsBefore.stats.rounds_count).toBe(0);
+  const bobMapBefore = await (await mapRoute.GET(req("courses/map?filter=MINE"))).json();
+  expect(bobMapBefore.courses).toHaveLength(0);
 
   // 4. Bob accepts -> played_count becomes 2 (+1) on club page AND Most Played AND Trending!
   state.viewer = 2;
@@ -158,6 +167,22 @@ test("Addition A (Dec 28): tag friends or public golfers -> Friends/All tabs -> 
   );
   expect(acceptRes.status).toBe(200);
   expect((await acceptRes.json()).status).toBe("accepted");
+
+  // Bob's full Passport (rounds, courses played, countries, map, profile) updates identically to recording it himself!
+  const bobStatsAfter = await (await passportStatsRoute.GET(req("user/passport-stats"))).json();
+  expect(bobStatsAfter.stats.played_count).toBe(1);
+  expect(bobStatsAfter.stats.countries_played).toBe(1);
+  expect(bobStatsAfter.stats.rounds_count).toBe(1);
+  expect(bobStatsAfter.byCountry).toEqual([{ country: "England", count: 1 }]);
+  const bobMapAfter = await (await mapRoute.GET(req("courses/map?filter=MINE"))).json();
+  expect(bobMapAfter.courses.map((c) => c.id)).toEqual([10]);
+  expect(bobMapAfter.summary).toMatchObject({ played: 1, saved: 0, countries: 1 });
+  const bobProfileAfter = await (
+    await socialProfileRoute.GET(req("social/profile/2"), { params: { userId: "2" } })
+  ).json();
+  expect(bobProfileAfter.profile.courses_played).toBe(1);
+  expect(bobProfileAfter.profile.countries_played).toBe(1);
+  expect(bobProfileAfter.recentCourses.map((c) => c.id)).toEqual([10]);
 
   [courseRow] = await sql(`SELECT played_count FROM courses WHERE id = 10`);
   expect(courseRow.played_count).toBe(2);
@@ -211,8 +236,20 @@ test("Addition A (Dec 28): tag friends or public golfers -> Friends/All tabs -> 
 
   const bobRoundsRemoved = await (await roundsRoute.GET(req("activity/rounds"))).json();
   expect(bobRoundsRemoved.rounds).toHaveLength(0);
+  const bobStatsRemoved = await (await passportStatsRoute.GET(req("user/passport-stats"))).json();
+  expect(bobStatsRemoved.stats.played_count).toBe(0);
+  expect(bobStatsRemoved.stats.countries_played).toBe(0);
+  expect(bobStatsRemoved.stats.rounds_count).toBe(0);
+  const bobMapRemoved = await (await mapRoute.GET(req("courses/map?filter=MINE"))).json();
+  expect(bobMapRemoved.courses).toHaveLength(0);
 
-  // 6. Alice deletes the main round -> cascades Charlie's tag & resets played_count to 0!
+  // Verify Charlie's passport currently has Ganton before Alice deletes the main round
+  state.viewer = 3;
+  const charlieStatsBeforeDel = await (await passportStatsRoute.GET(req("user/passport-stats"))).json();
+  expect(charlieStatsBeforeDel.stats.played_count).toBe(1);
+  expect(charlieStatsBeforeDel.stats.countries_played).toBe(1);
+
+  // 6. Alice deletes the main round -> cascades Charlie's tag & reverts Charlie's passport & resets played_count to 0!
   state.viewer = 1;
   const delRes = await roundIdRoute.DELETE(
     req(`activity/rounds/${round.id}`, null, "DELETE"),
@@ -221,4 +258,12 @@ test("Addition A (Dec 28): tag friends or public golfers -> Friends/All tabs -> 
   expect(delRes.status).toBe(200);
   [courseRow] = await sql(`SELECT played_count FROM courses WHERE id = 10`);
   expect(courseRow.played_count).toBe(0);
+
+  state.viewer = 3;
+  const charlieStatsAfterDel = await (await passportStatsRoute.GET(req("user/passport-stats"))).json();
+  expect(charlieStatsAfterDel.stats.played_count).toBe(0);
+  expect(charlieStatsAfterDel.stats.countries_played).toBe(0);
+  expect(charlieStatsAfterDel.stats.rounds_count).toBe(0);
+  const charlieMapAfterDel = await (await mapRoute.GET(req("courses/map?filter=MINE"))).json();
+  expect(charlieMapAfterDel.courses).toHaveLength(0);
 });
