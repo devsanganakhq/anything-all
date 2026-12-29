@@ -3,6 +3,7 @@ import { ImageOff } from "lucide-react";
 
 export function resolveAdminImageUrl(url) {
   if (!url) return url;
+  if (String(url).startsWith("/api/moderation/media-proxy")) return url;
   if (/\.(heic|heif)(\?|#|$)/i.test(url)) {
     return `/api/moderation/media-proxy?url=${encodeURIComponent(url)}`;
   }
