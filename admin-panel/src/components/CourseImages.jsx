@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Image as ImageIcon, RefreshCw, Trash2, Upload } fro
 import { apiRequest } from "../lib/api.js";
 import { IMAGE_TYPES, prepareImage } from "../lib/imageUpload.js";
 import { useToast } from "./Toast.jsx";
-import SafeAdminImage from "./SafeAdminImage.jsx";
+import { SafeAdminImage } from "./SafeAdminImage.jsx";
 
 const uploadFile = async (kind, file) =>
   (await apiRequest(`/api/uploads/${kind}`, { method: "POST", body: { dataUrl: await prepareImage(file) } })).url;
