@@ -206,7 +206,8 @@ export function ListsPage({ admin }) {
       toast.push(`"${deleting.title}" deleted. You can restore it under Deleted lists.`);
       setDeleting(null);
       loadDeleted();
-      selectList(null); // reloads and opens the first remaining list
+      selectList(null);
+      await loadLists();
     } catch (err) {
       toast.push(err.message || "Could not delete the list", "error");
     } finally {
@@ -228,8 +229,7 @@ export function ListsPage({ admin }) {
       setNewTitle("");
       setNewDesc("");
       toast.push("List created as a draft. Add courses, tick Published and save.");
-      // Changing the selection reloads the lists and opens the new one.
-      setSelectedId(res.list.id);
+      await loadLists(res.list.id);
     } catch (err) {
       toast.push(err.message || "Could not create list", "error");
     } finally {

@@ -325,13 +325,18 @@ export function createApp() {
                   providerAccountId: newUser.id,
                   provider: "credentials",
                 });
-                // Non-blocking 24h verification email on signup (Addition D)
-                issueVerificationEmail({
-                  email,
-                  firstName: typeof name === "string" ? name : null,
-                }).catch((err) => {
-                  console.error("[verify-email] signup email dispatch failed:", err?.message || err);
-                });
+                // Await 24h verification email dispatch (Addition D) with a short
+                // timeout so Vercel Serverless doesn't freeze before Resend completes,
+                // while never blocking or failing signup if Resend is slow/unavailable.
+                await Promise.race([
+                  issueVerificationEmail({
+                    email,
+                    firstName: typeof name === "string" ? name : null,
+                  }).catch((err) => {
+                    console.error("[verify-email] signup email dispatch failed:", err?.message || err);
+                  }),
+                  new Promise((resolve) => setTimeout(resolve, 4000)),
+                ]);
                 return newUser;
               }
               return null;
@@ -343,6 +348,9 @@ export function createApp() {
   }
 
   app.all("/integrations/:path{.+}", async (c) => {
+    if (process.env.NODE_ENV !== "development") {
+      return c.json({ error: "Not found" }, 404);
+    }
     const queryParams = c.req.query();
     const url = `${process.env.NEXT_PUBLIC_CREATE_BASE_URL ?? "https://www.create.xyz"}/integrations/${c.req.param("path")}${Object.keys(queryParams).length > 0 ? `?${new URLSearchParams(queryParams).toString()}` : ""}`;
 
