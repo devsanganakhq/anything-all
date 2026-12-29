@@ -41,3 +41,5 @@ public/
 *service-account*.json
 
 credentials.json
+.env
+.env.local

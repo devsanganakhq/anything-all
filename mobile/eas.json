@@ -89,6 +89,7 @@
       "autoIncrement": true,
       "env": {
         "HEATHLAND_CLIENT_PROJECT": "1",
+        "EXPO_PUBLIC_CREATE_ENV": "PRODUCTION",
         "EXPO_PUBLIC_BASE_URL": "https://anything-all.vercel.app",
         "EXPO_PUBLIC_PROXY_BASE_URL": "https://anything-all.vercel.app"
       }
@@ -99,6 +100,11 @@
       "ios": {
         "ascAppId": "6806807118",
         "appleId": "devsanganakhq@gmail.com"
+      }
+    },
+    "client-testflight-api": {
+      "ios": {
+        "ascAppId": "6806807118"
       }
     },
     "production": {

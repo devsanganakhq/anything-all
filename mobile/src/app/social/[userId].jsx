@@ -1043,7 +1043,7 @@ export default function GolferProfileScreen() {
                       }}
                       numberOfLines={2}
                     >
-                      {mf.name.split(" ")[0]}
+                      {(mf.name || "").split(" ")[0]}
                     </Text>
                   </TouchableOpacity>
                 ))}
