@@ -17,6 +17,9 @@ export async function GET(request, { params }) {
   const userId = (await getSessionUserIdOrNull(request)) ?? 0;
   const { id } = params;
   const communityId = parseInt(id, 10);
+  if (!Number.isSafeInteger(communityId) || communityId <= 0) {
+    return Response.json({ error: "Invalid community ID" }, { status: 400 });
+  }
 
   try {
     if (!(await communityAccess(communityId, userId)))
@@ -24,6 +27,14 @@ export async function GET(request, { params }) {
         { error: "Community not available" },
         { status: 403 },
       );
+    const isMember =
+      userId > 0 &&
+      (
+        await sql(
+          `SELECT 1 FROM community_members WHERE community_id=$1 AND user_id=$2 LIMIT 1`,
+          [communityId, userId],
+        )
+      ).length > 0;
     const posts = await sql(
       `SELECT
           cp.id,
@@ -38,7 +49,7 @@ export async function GET(request, { params }) {
 
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS author_name,
           u.profile_photo_url            AS author_photo,
-          ${visibleHomeClub("u", userId)}               AS author_club,
+          ${visibleHomeClub("u", "$1")}               AS author_club,
 
           COALESCE(co.name,'') AS course_name,
 
@@ -62,10 +73,19 @@ export async function GET(request, { params }) {
         FROM community_posts cp
         JOIN users u ON cp.user_id=u.id
         LEFT JOIN courses co ON cp.course_id=co.id
-        WHERE cp.community_id=$2 AND cp.is_deleted=false
+        WHERE cp.community_id=$2
+          AND cp.is_deleted=false
+          AND COALESCE(u.is_suspended, false) = false
+          AND NOT EXISTS (
+            SELECT 1 FROM friendships b
+             WHERE b.status = 'blocked'
+               AND ((b.user_id = $1 AND b.friend_id = cp.user_id)
+                 OR (b.friend_id = $1 AND b.user_id = cp.user_id))
+          )
+          AND ($3::boolean OR cp.user_id = $1 OR COALESCE((u.privacy_settings->>'profile_visible')::boolean, true) = true)
         ORDER BY cp.is_pinned DESC, cp.created_at DESC
         LIMIT 50`,
-      [userId, communityId],
+      [userId, communityId, isMember],
     );
 
     return Response.json({ posts });

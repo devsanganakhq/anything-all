@@ -286,11 +286,15 @@ export default function CommunityDetailScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ communityId: commId, action }),
       });
-      if (!r.ok) throw new Error("Failed");
-      return r.json();
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Could not update membership");
+      return data;
     },
     onSuccess: () => {
       invalidateAfter("community");
+    },
+    onError: (e) => {
+      Alert.alert("Unable to Update", e?.message || "Please try again.");
     },
   });
 
@@ -520,13 +524,17 @@ export default function CommunityDetailScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, imageUrls: chatPhotos }),
       });
-      if (!r.ok) throw new Error("Failed");
-      return r.json();
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Could not send message");
+      return data;
     },
     onSuccess: () => {
       setChatText("");
       setChatPhotos([]);
       invalidateAfter("community");
+    },
+    onError: (e) => {
+      Alert.alert("Could Not Send", e?.message || "Please try again.");
     },
   });
 
@@ -2968,15 +2976,17 @@ export default function CommunityDetailScreen() {
                     <View
                       style={{
                         minWidth: 16,
-                        height: 16,
-                        borderRadius: 8,
+                        minHeight: 16,
+                        borderRadius: 9,
                         backgroundColor: Colors.error,
-                        paddingHorizontal: 4,
+                        paddingHorizontal: 5,
+                        paddingVertical: 1,
                         alignItems: "center",
                         justifyContent: "center",
                       }}
                     >
                       <Text
+                        maxFontSizeMultiplier={1.2}
                         style={{
                           fontSize: 9,
                           fontWeight: "700",

@@ -101,11 +101,15 @@ export async function GET(request) {
         LEFT JOIN achievements a ON a.id=af.achievement_id
         WHERE n.user_id = $1
           AND (n.community_id IS NULL OR (c.id IS NOT NULL AND ${communityVisible("c")}))
-          AND (n.from_user_id IS NULL OR NOT EXISTS(SELECT 1 FROM friendships b
+          AND (n.from_user_id IS NULL OR (COALESCE(u.is_suspended, false) = false AND NOT EXISTS(SELECT 1 FROM friendships b
             WHERE b.status='blocked' AND ((b.user_id=$1 AND b.friend_id=n.from_user_id)
-              OR (b.friend_id=$1 AND b.user_id=n.from_user_id))))
-          AND (n.feed_post_id IS NULL OR EXISTS(SELECT 1 FROM feed_posts fp JOIN users u ON u.id=fp.author_id
-            WHERE fp.id=n.feed_post_id AND ${feedVisibility}))
+              OR (b.friend_id=$1 AND b.user_id=n.from_user_id)))))
+          AND (
+            n.feed_post_id IS NULL
+            OR n.notification_type = 'round_tag'
+            OR EXISTS(SELECT 1 FROM feed_posts fp JOIN users u ON u.id=fp.author_id
+              WHERE fp.id=n.feed_post_id AND ${feedVisibility})
+          )
           AND (n.activity_id IS NULL OR af.user_id=$1 OR EXISTS(SELECT 1 FROM users author
             WHERE author.id=af.user_id AND COALESCE(author.is_suspended,false)=false
               AND (COALESCE((author.privacy_settings->>'profile_visible')::boolean,true)

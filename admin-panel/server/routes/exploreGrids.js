@@ -254,7 +254,7 @@ export function createExploreGridsRoutes({ sql }) {
   app.put("/reorder", async (c) => {
     const body = await c.req.json().catch(() => null);
     const order = Array.isArray(body?.order) ? body.order : [];
-    const cleaned = order.filter((k) => VALID_KEYS.has(k));
+    const cleaned = [...new Set(order.filter((k) => VALID_KEYS.has(k)))];
     if (!cleaned.length) {
       return c.json(
         { error: "INVALID_INPUT", message: "A valid list of grid keys is required." },

@@ -231,10 +231,39 @@ export async function GET(request) {
     // to keep the map responsive and scannable.
     const communityTopLimit = Math.min(preview, 25);
 
-    const topRated = await sql(
+    const bestPhotoSql = `(SELECT COALESCE(cp.thumbnail_url, cp.image_url)
+       FROM public.course_photos cp
+      WHERE cp.course_id = c.id
+        AND cp.moderation_status = 'approved'
+        AND cp.deleted_at IS NULL
+      ORDER BY cp.is_featured DESC, NULLIF(cp.display_order, 0) ASC NULLS LAST, cp.like_count DESC, cp.uploaded_at DESC
+      LIMIT 1)`;
+
+    const resolveCourseMedia = (row) => {
+      let resolved_thumbnail_url = null;
+      let media_display_type = "placeholder";
+      if (row.official_profile_status === "paid" && row.official_hero_image_url) {
+        resolved_thumbnail_url = row.official_hero_image_url;
+        media_display_type = "official_image";
+      } else if (row.community_thumbnail_url) {
+        resolved_thumbnail_url = row.community_thumbnail_url;
+        media_display_type = "community_photo";
+      } else if (row.course_image_url) {
+        resolved_thumbnail_url = row.course_image_url;
+        media_display_type = "official_image";
+      } else if (row.official_logo_url) {
+        resolved_thumbnail_url = row.official_logo_url;
+        media_display_type = "logo_card";
+      }
+      return { ...row, resolved_thumbnail_url, media_display_type };
+    };
+
+    const topRated = (await sql(
       `SELECT
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
+          c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+          c.official_profile_status, c.official_hero_image_url,
+          ${bestPhotoSql} AS community_thumbnail_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
@@ -246,12 +275,14 @@ export async function GET(request) {
         ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST
         LIMIT $1`,
       [communityTopLimit, userId],
-    );
+    )).map(resolveCourseMedia);
 
-    const mostPlayed = await sql(
+    const mostPlayed = (await sql(
       `SELECT
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
+          c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+          c.official_profile_status, c.official_hero_image_url,
+          ${bestPhotoSql} AS community_thumbnail_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
@@ -263,7 +294,7 @@ export async function GET(request) {
         ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST
         LIMIT $1`,
       [communityTopLimit, userId],
-    );
+    )).map(resolveCourseMedia);
 
     const trendingCountExpr = hasRoundTags
       ? `(COUNT(DISTINCT r.id) + COUNT(DISTINCT crt.id))::int`
@@ -272,10 +303,12 @@ export async function GET(request) {
       ? `LEFT JOIN public.course_round_tags crt ON crt.round_id = r.id AND crt.status = 'accepted'`
       : ``;
 
-    const trending = await sql(
+    const trending = (await sql(
       `SELECT
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
+          c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+          c.official_profile_status, c.official_hero_image_url,
+          ${bestPhotoSql} AS community_thumbnail_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
@@ -293,12 +326,14 @@ export async function GET(request) {
         ORDER BY ${trendingCountExpr} DESC, c.community_rating DESC NULLS LAST, c.id
         LIMIT $1`,
       [communityTopLimit, userId],
-    );
+    )).map(resolveCourseMedia);
 
-    const hiddenGems = await sql(
+    const hiddenGems = (await sql(
       `SELECT
           c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
+          c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+          c.official_profile_status, c.official_hero_image_url,
+          ${bestPhotoSql} AS community_thumbnail_url,
           c.community_rating, c.played_count, c.course_type, c.holes, c.par,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
           ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
@@ -309,7 +344,7 @@ export async function GET(request) {
         ORDER BY c.community_rating DESC NULLS LAST
         LIMIT $1`,
       [preview, userId],
-    );
+    )).map(resolveCourseMedia);
 
     const destinations = await sql(`WITH destinations AS (
       SELECT CASE WHEN LOWER(TRIM(country)) IN ('usa','united states','united states of america') THEN 'USA'

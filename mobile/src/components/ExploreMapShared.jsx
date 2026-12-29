@@ -233,12 +233,14 @@ export const ClusterMarker = React.memo(function ClusterMarker({
   const lng = Number(coords?.[0]);
   const lat = Number(coords?.[1]);
   const pointCount = feature?.properties?.point_count ?? 0;
+  const playedCount = feature?.properties?.played ?? 0;
+  const wishlistedCount = feature?.properties?.wishlisted ?? 0;
 
   useEffect(() => {
     setTracksViewChanges(true);
     const t = setTimeout(() => setTracksViewChanges(false), 450);
     return () => clearTimeout(t);
-  }, [pointCount, lat, lng]);
+  }, [pointCount, lat, lng, playedCount, wishlistedCount]);
 
   if (
     !Number.isFinite(lat) ||

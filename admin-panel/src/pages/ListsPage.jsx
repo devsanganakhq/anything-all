@@ -18,9 +18,13 @@ export function ListsPage({ admin }) {
   const creating = useRef(false);
   const [creatingList, setCreatingList] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [purgeBusy, setPurgeBusy] = useState(false);
+  const [restoringId, setRestoringId] = useState(null);
   const [lists, setLists] = useState([]);
   const [listPage, setListPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
+  const selectedIdRef = useRef(null);
+  selectedIdRef.current = selectedId;
   const [loading, setLoading] = useState(true);
 
   const [title, setTitle] = useState("");
@@ -49,14 +53,15 @@ export function ListsPage({ admin }) {
     );
   }, []);
 
-  const loadLists = useCallback(async () => {
+  const loadLists = useCallback(async (preferredId = null) => {
     setLoading(true);
     try {
       const data = await apiRequest("/api/lists");
       const all = data.lists || [];
       setLists(all);
       if (all.length) {
-        const current = all.find((l) => l.id === selectedId) || all[0];
+        const targetId = preferredId ?? selectedIdRef.current;
+        const current = all.find((l) => l.id === targetId) || all[0];
         selectList(current);
       }
     } catch (err) {
@@ -64,7 +69,7 @@ export function ListsPage({ admin }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedId, selectList, toast]);
+  }, [selectList, toast]);
 
   useEffect(() => {
     loadLists();
@@ -85,24 +90,32 @@ export function ListsPage({ admin }) {
   }, [loadDeleted]);
 
   const handlePurge = async () => {
+    if (!purging || purgeBusy) return;
+    setPurgeBusy(true);
     try {
       await apiRequest(`/api/lists/deleted/${purging.id}`, { method: "DELETE" });
       toast.push(`"${purging.title}" permanently deleted.`);
     } catch (err) {
       toast.push(err.message || "Could not delete the copy", "error");
+    } finally {
+      setPurgeBusy(false);
     }
     setPurging(null);
     loadDeleted();
   };
 
   const handleRestore = async (record) => {
+    if (restoringId) return;
+    setRestoringId(record.id);
     try {
       const { list_id } = await apiRequest(`/api/lists/deleted/${record.id}/restore`, { method: "POST", body: {} });
       toast.push(`"${record.title}" restored.`);
       loadDeleted();
-      setSelectedId(list_id); // reloads the lists and opens it
+      await loadLists(list_id);
     } catch (err) {
       toast.push(err.message || "Could not restore the list", "error");
+    } finally {
+      setRestoringId(null);
     }
   };
 
@@ -510,8 +523,8 @@ export function ListsPage({ admin }) {
             <button type="button" onClick={() => setPurging(null)} className="hl-btn-secondary">
               Cancel
             </button>
-            <button type="button" onClick={handlePurge} className="hl-btn-danger">
-              Delete permanently
+            <button type="button" onClick={handlePurge} disabled={purgeBusy} className="hl-btn-danger">
+              {purgeBusy ? "Deleting..." : "Delete permanently"}
             </button>
           </>
         }
@@ -532,13 +545,13 @@ export function ListsPage({ admin }) {
             <button type="button" onClick={() => setNewModal(false)} className="hl-btn-secondary">
               Cancel
             </button>
-            <button type="button" onClick={handleCreateList} disabled={creatingList} className="hl-btn-primary">
+            <button type="submit" form="new-list-form" disabled={creatingList} className="hl-btn-primary">
               {creatingList ? "Creating..." : "Create List"}
             </button>
           </>
         }
       >
-        <form onSubmit={handleCreateList} className="space-y-4">
+        <form id="new-list-form" onSubmit={handleCreateList} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-hl-secondary mb-1">List Title *</label>
             <input

@@ -5,6 +5,7 @@
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { communityAccess } from "@/app/api/utils/communityAccess";
 
 const VALID_REASONS = [
   "spam",
@@ -23,6 +24,9 @@ export async function POST(request, { params }) {
   }
 
   const communityId = Number((await params)?.id);
+  if (!Number.isSafeInteger(communityId) || communityId <= 0) {
+    return Response.json({ error: "Valid communityId required" }, { status: 400 });
+  }
   let body;
   try {
     body = await request.json();
@@ -43,6 +47,9 @@ export async function POST(request, { params }) {
   }
 
   try {
+    if (!(await communityAccess(communityId, userId))) {
+      return Response.json({ error: "Community not available" }, { status: 403 });
+    }
     const [comment] = await sql(
       `SELECT cpc.id, cpc.user_id
          FROM community_post_comments cpc

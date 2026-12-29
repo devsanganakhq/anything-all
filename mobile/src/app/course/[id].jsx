@@ -367,7 +367,7 @@ export default function CourseDetailScreen() {
   }, [id, data, router]);
 
   // ── Loading / error states ─────────────────────────────────────────────
-  if (isLoading || !data?.course) {
+  if (isLoading) {
     return (
       <View
         style={{
@@ -385,7 +385,7 @@ export default function CourseDetailScreen() {
     );
   }
 
-  if (isError) {
+  if (isError || !data?.course) {
     return (
       <View
         style={{

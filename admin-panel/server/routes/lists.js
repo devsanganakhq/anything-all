@@ -198,7 +198,11 @@ export function createListsRoutes({ sql }) {
     );
   }
   app.post("/", (c) => saveList(c, null));
-  app.put("/:id", (c) => saveList(c, Number(c.req.param("id"))));
+  app.put("/:id", (c) => {
+    const id = listId(c);
+    if (!id) return noList(c);
+    return saveList(c, id);
+  });
 
   // A list's own image. Any admin who can edit lists can change it.
   const listId = (c) => {

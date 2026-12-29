@@ -57,9 +57,16 @@ export function CommentsModal({ post, onClose, queryClient, filter }) {
         setText("");
         invalidateAfter("feed");
         setTimeout(() => flatRef.current?.scrollToEnd({ animated: true }), 300);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        Alert.alert(
+          "Could not post comment",
+          errData?.error || "Please try again.",
+        );
       }
     } catch (e) {
       console.error("Comment error", e);
+      Alert.alert("Could not post comment", "Please check your connection and try again.");
     } finally {
       setSending(false);
     }

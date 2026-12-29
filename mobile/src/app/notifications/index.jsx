@@ -253,7 +253,8 @@ export default function NotificationsScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action }),
       });
-      if (!r.ok) throw new Error("Failed");
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Could not update round tag");
       if (notificationId) {
         await fetch("/api/user/notifications", {
           method: "POST",
@@ -261,10 +262,13 @@ export default function NotificationsScreen() {
           body: JSON.stringify({ notificationId }),
         });
       }
-      return r.json();
+      return data;
     },
     onSuccess: () => {
       invalidateAfter("activity", "notifications", "feed");
+    },
+    onError: (err) => {
+      Alert.alert("Action Failed", err?.message || "Please try again.");
     },
   });
 

@@ -7,6 +7,9 @@
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
+import { activityService } from "@/app/api/utils/activity/service";
+
+const activities = activityService(sql);
 
 export async function GET(request) {
   let userId;
@@ -22,6 +25,10 @@ export async function GET(request) {
   }
 
   try {
+    const [act] = await sql(`SELECT id, user_id FROM activity_feed WHERE id = $1`, [activityId]);
+    if (!act || !(await activities.canViewPassport(userId, act.user_id))) {
+      return Response.json({ error: "Activity not found" }, { status: 404 });
+    }
     const comments = await sql(
       `SELECT ac.id, ac.activity_id, ac.user_id, ac.comment_text,
               ac.created_at, ac.edited_at,
@@ -29,10 +36,18 @@ export async function GET(request) {
               u.profile_photo_url AS author_avatar
          FROM activity_comments ac
          JOIN users u ON u.id = ac.user_id
-        WHERE ac.activity_id = $1 AND ac.deleted_at IS NULL
+        WHERE ac.activity_id = $1
+          AND ac.deleted_at IS NULL
+          AND COALESCE(u.is_suspended, false) = false
+          AND NOT EXISTS (
+            SELECT 1 FROM friendships b
+             WHERE b.status = 'blocked'
+               AND ((b.user_id = $2 AND b.friend_id = ac.user_id)
+                 OR (b.friend_id = $2 AND b.user_id = ac.user_id))
+          )
         ORDER BY ac.created_at ASC
         LIMIT 100`,
-      [activityId],
+      [activityId, userId],
     );
     return Response.json({ comments });
   } catch (error) {
@@ -64,7 +79,9 @@ export async function POST(request) {
 
   try {
     const [act] = await sql(`SELECT id, user_id FROM activity_feed WHERE id = $1`, [activityId]);
-    if (!act) return Response.json({ error: "Activity not found" }, { status: 404 });
+    if (!act || !(await activities.canViewPassport(userId, act.user_id))) {
+      return Response.json({ error: "Activity not found" }, { status: 404 });
+    }
 
     const [created] = await sql(
       `INSERT INTO activity_comments (activity_id, user_id, comment_text)

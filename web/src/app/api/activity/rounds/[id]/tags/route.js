@@ -16,6 +16,9 @@ import {
   tagFriendsOnRound,
   syncCoursePlayedCount,
 } from "@/app/api/utils/roundTags";
+import { activityService } from "@/app/api/utils/activity/service";
+
+const activities = activityService(sql);
 
 function parseRoundId(params) {
   const id = Number(params?.id);
@@ -44,6 +47,18 @@ export async function GET(request, { params }) {
       return Response.json({ error: "Round not found" }, { status: 404 });
 
     const isAuthor = Number(round.user_id) === Number(userId);
+    if (!isAuthor) {
+      const isTaggedOnRound =
+        (
+          await sql(
+            `SELECT 1 FROM course_round_tags WHERE round_id = $1 AND tagged_user_id = $2 LIMIT 1`,
+            [roundId, userId],
+          )
+        ).length > 0;
+      if (!isTaggedOnRound && !(await activities.canViewPassport(userId, round.user_id))) {
+        return Response.json({ error: "Round not found" }, { status: 404 });
+      }
+    }
     const tags = await sql(
       `SELECT crt.id, crt.round_id, crt.tagged_user_id AS user_id,
               crt.tagged_by_user_id, crt.status, crt.responded_at, crt.created_at,
@@ -53,6 +68,12 @@ export async function GET(request, { params }) {
        JOIN users u ON u.id = crt.tagged_user_id
        WHERE crt.round_id = $1
          AND COALESCE(u.is_suspended, false) = false
+         AND NOT EXISTS (
+           SELECT 1 FROM friendships b
+            WHERE b.status = 'blocked'
+              AND ((b.user_id = $3 AND b.friend_id = crt.tagged_user_id)
+                OR (b.friend_id = $3 AND b.user_id = crt.tagged_user_id))
+         )
          AND ($2::boolean OR crt.status = 'accepted' OR crt.tagged_user_id = $3)
        ORDER BY crt.created_at ASC`,
       [roundId, isAuthor, userId],

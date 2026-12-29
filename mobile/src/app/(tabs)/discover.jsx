@@ -196,7 +196,12 @@ export default function DiscoverScreen() {
             borderColor: Colors.border,
             ...Shadow.card,
           }}
-          onPress={() => router.push("/(tabs)/map")}
+          onPress={() =>
+            router.push({
+              pathname: "/(tabs)/explore",
+              params: { view: "MAP", open: String(Date.now()) },
+            })
+          }
         >
           <Search color={Colors.textMuted} size={16} strokeWidth={1.8} />
           <Text

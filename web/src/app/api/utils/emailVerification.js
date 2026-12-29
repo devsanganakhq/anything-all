@@ -44,7 +44,17 @@ export async function issueVerificationEmail({ email, firstName = null }) {
   );
 
   const verifyUrl = buildVerificationUrl(rawToken);
-  const greeting = firstName ? `Hi ${String(firstName).trim()},` : "Welcome,";
+  const safeName = firstName
+    ? String(firstName)
+        .trim()
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;")
+    : "";
+  const greeting = safeName ? `Hi ${safeName},` : "Welcome,";
+  const plainGreeting = firstName ? `Hi ${String(firstName).trim()},` : "Welcome,";
 
   let emailSent = false;
   if (process.env.RESEND_API_KEY) {
@@ -103,7 +113,7 @@ export async function issueVerificationEmail({ email, firstName = null }) {
         </body>
         </html>
       `,
-      text: `Heathland Links — Verify Your Email Address\n\n${greeting}\n\nPlease confirm your email address by visiting the link below (valid for 24 hours):\n\n${verifyUrl}`,
+      text: `Heathland Links — Verify Your Email Address\n\n${plainGreeting}\n\nPlease confirm your email address by visiting the link below (valid for 24 hours):\n\n${verifyUrl}`,
     });
     emailSent = true;
   }

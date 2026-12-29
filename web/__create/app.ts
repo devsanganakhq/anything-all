@@ -101,8 +101,11 @@ export function createApp() {
     // trace. The HTML error page below is a builder-sandbox artefact that
     // answered 200 and exposed internal paths.
     if (c.req.path.startsWith("/api/")) {
-      if ((err as { code?: string })?.code === "UNAUTHENTICATED")
+      const code = (err as { code?: string })?.code;
+      if (code === "UNAUTHENTICATED")
         return c.json({ error: "Sign in required" }, 401);
+      if (code === "ACCOUNT_SUSPENDED")
+        return c.json({ error: "Your account has been suspended." }, 403);
       console.error(`Unhandled API error on ${c.req.method} ${c.req.path}:`, err);
       return c.json({ error: "Something went wrong. Please try again." }, 500);
     }

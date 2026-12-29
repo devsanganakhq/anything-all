@@ -34,6 +34,7 @@ import {
   Star,
   Lock,
   Users,
+  Check,
   CheckCircle,
   Trophy,
   Flag,
@@ -48,6 +49,7 @@ import { Colors, Spacing, Radius, Shadow, TIGHT_FONT_SCALE } from "@/constants/t
 import { HomeClubIcon, MemberClubIcon } from "@/components/ClubIcons";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useOpenUserProfile } from "@/utils/openUserProfile";
+import { useAuth } from "@/utils/auth/useAuth";
 
 export default function GolferProfileScreen() {
   useRefreshKeysOnFocus(["social", "passport-inline", "curated-lists", "passport-favourites", "passport-achievements"]);
@@ -87,10 +89,11 @@ export default function GolferProfileScreen() {
     .filter((m) => m.membership_type === "additional")
     .sort((a, b) => a.display_order - b.display_order);
 
+  const { isAuthenticated } = useAuth();
   const goBackSafe = useCallback(() => {
     if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)/home");
-  }, [router]);
+    else router.replace(isAuthenticated ? "/(tabs)/home" : "/");
+  }, [router, isAuthenticated]);
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const requestMutation = useMutation({
@@ -171,11 +174,18 @@ export default function GolferProfileScreen() {
 
   const removeMutation = useMutation({
     mutationFn: async (friendId) => {
-      await fetch("/api/friends/remove", {
+      const r = await fetch("/api/friends/remove", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ friendId }),
       });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d?.error || "Could not remove friend");
+      }
+    },
+    onError: (err) => {
+      Alert.alert("Error", err?.message || "Could not remove friend.");
     },
     onSuccess: () =>
       invalidateAfter("friendship", "follow"),
@@ -341,7 +351,7 @@ export default function GolferProfileScreen() {
           This profile may be private or the user may have blocked you.
         </Text>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={goBackSafe}
           style={{
             marginTop: 20,
             backgroundColor: Colors.green,

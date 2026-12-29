@@ -12,7 +12,7 @@ export function POST(request) {
     const body = await request.json();
     const round = await activities.create(userId, "round", body);
     let tagged_friends = [];
-    if (!round.replayed && Array.isArray(body?.taggedFriendIds) && body.taggedFriendIds.length) {
+    if (Array.isArray(body?.taggedFriendIds) && body.taggedFriendIds.length) {
       tagged_friends = await tagFriendsOnRound({
         roundId: round.id,
         authorId: userId,

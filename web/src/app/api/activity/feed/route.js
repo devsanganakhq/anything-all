@@ -27,7 +27,7 @@ export async function GET(request) {
           pc.rating,
           mp.photo_url,
           (SELECT COUNT(*) FROM activity_likes WHERE activity_id = af.id) as like_count,
-          (SELECT COUNT(*) FROM activity_comments WHERE activity_id = af.id) as comment_count,
+          (SELECT COUNT(*) FROM activity_comments WHERE activity_id = af.id AND deleted_at IS NULL) as comment_count,
           EXISTS(SELECT 1 FROM activity_likes WHERE activity_id = af.id AND user_id = ${userId}) as user_has_liked,
           CASE 
             WHEN af.created_at > NOW() - INTERVAL '1 hour' THEN EXTRACT(EPOCH FROM (NOW() - af.created_at))/60 || 'm ago'
@@ -63,7 +63,7 @@ export async function GET(request) {
           pc.rating,
           mp.photo_url,
           (SELECT COUNT(*) FROM activity_likes WHERE activity_id = af.id) as like_count,
-          (SELECT COUNT(*) FROM activity_comments WHERE activity_id = af.id) as comment_count,
+          (SELECT COUNT(*) FROM activity_comments WHERE activity_id = af.id AND deleted_at IS NULL) as comment_count,
           EXISTS(SELECT 1 FROM activity_likes WHERE activity_id = af.id AND user_id = ${userId}) as user_has_liked,
           CASE 
             WHEN af.created_at > NOW() - INTERVAL '1 hour' THEN EXTRACT(EPOCH FROM (NOW() - af.created_at))/60 || 'm ago'
@@ -95,7 +95,7 @@ export async function GET(request) {
           pc.rating,
           mp.photo_url,
           (SELECT COUNT(*) FROM activity_likes WHERE activity_id = af.id) as like_count,
-          (SELECT COUNT(*) FROM activity_comments WHERE activity_id = af.id) as comment_count,
+          (SELECT COUNT(*) FROM activity_comments WHERE activity_id = af.id AND deleted_at IS NULL) as comment_count,
           EXISTS(SELECT 1 FROM activity_likes WHERE activity_id = af.id AND user_id = ${userId}) as user_has_liked,
           CASE 
             WHEN af.created_at > NOW() - INTERVAL '1 hour' THEN EXTRACT(EPOCH FROM (NOW() - af.created_at))/60 || 'm ago'

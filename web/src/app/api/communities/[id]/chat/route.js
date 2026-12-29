@@ -31,19 +31,28 @@ export async function GET(request, { params }) {
       return Response.json({ error: "Membership required" }, { status: 403 });
     let messages;
 
+    const notBlockedAndActive = `AND COALESCE(u.is_suspended, false) = false
+          AND NOT EXISTS (
+            SELECT 1 FROM friendships b
+             WHERE b.status = 'blocked'
+               AND ((b.user_id = $4 AND b.friend_id = m.user_id)
+                 OR (b.friend_id = $4 AND b.user_id = m.user_id))
+          )`;
+
     if (since) {
       messages = await sql(
         `SELECT
             m.id, m.community_id, m.user_id, m.message_text, m.image_url, m.image_urls, m.is_deleted, m.created_at,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS sender_name,
             u.profile_photo_url AS sender_avatar,
-            ${visibleHomeClub("u", userId)}    AS sender_club
+            ${visibleHomeClub("u", "$4")}    AS sender_club
           FROM community_chat_messages m
           JOIN users u ON m.user_id=u.id
           WHERE m.community_id=$1 AND m.id > $2 AND m.is_deleted=false
+          ${notBlockedAndActive}
           ORDER BY m.created_at ASC
           LIMIT $3`,
-        [communityId, parseInt(since, 10), limit],
+        [communityId, parseInt(since, 10), limit, userId],
       );
     } else if (before) {
       messages = await sql(
@@ -51,13 +60,14 @@ export async function GET(request, { params }) {
             m.id, m.community_id, m.user_id, m.message_text, m.image_url, m.image_urls, m.is_deleted, m.created_at,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS sender_name,
             u.profile_photo_url AS sender_avatar,
-            ${visibleHomeClub("u", userId)}    AS sender_club
+            ${visibleHomeClub("u", "$4")}    AS sender_club
           FROM community_chat_messages m
           JOIN users u ON m.user_id=u.id
           WHERE m.community_id=$1 AND m.id < $2 AND m.is_deleted=false
+          ${notBlockedAndActive}
           ORDER BY m.created_at DESC
           LIMIT $3`,
-        [communityId, parseInt(before, 10), limit],
+        [communityId, parseInt(before, 10), limit, userId],
       );
     } else {
       messages = await sql(
@@ -65,13 +75,20 @@ export async function GET(request, { params }) {
             m.id, m.community_id, m.user_id, m.message_text, m.image_url, m.image_urls, m.is_deleted, m.created_at,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS sender_name,
             u.profile_photo_url AS sender_avatar,
-            ${visibleHomeClub("u", userId)}    AS sender_club
+            ${visibleHomeClub("u", "$3")}    AS sender_club
           FROM community_chat_messages m
           JOIN users u ON m.user_id=u.id
           WHERE m.community_id=$1 AND m.is_deleted=false
+            AND COALESCE(u.is_suspended, false) = false
+            AND NOT EXISTS (
+              SELECT 1 FROM friendships b
+               WHERE b.status = 'blocked'
+                 AND ((b.user_id = $3 AND b.friend_id = m.user_id)
+                   OR (b.friend_id = $3 AND b.user_id = m.user_id))
+            )
           ORDER BY m.created_at DESC
           LIMIT $2`,
-        [communityId, limit],
+        [communityId, limit, userId],
       );
     }
 
@@ -94,7 +111,11 @@ export async function POST(request, { params }) {
 
   const { id } = params;
   const communityId = parseInt(id, 10);
-  const body = await request.json();
+  if (!Number.isSafeInteger(communityId) || communityId <= 0) {
+    return Response.json({ error: "Invalid community ID" }, { status: 400 });
+  }
+  const body = await request.json().catch(() => null);
+  if (!body) return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   const { text, imageUrl } = body;
   let images;
   try {

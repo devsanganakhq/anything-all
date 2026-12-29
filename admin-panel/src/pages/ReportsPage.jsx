@@ -17,13 +17,13 @@ import { Badge } from "../components/Badge.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
+import { SafeAdminImage, resolveAdminImageUrl } from "../components/SafeAdminImage.jsx";
 
-function resolveAdminImageUrl(url) {
-  if (!url) return url;
-  if (/\.(heic|heif)(\?|#|$)/i.test(url)) {
-    return `/api/moderation/media-proxy?url=${encodeURIComponent(url)}`;
-  }
-  return url;
+function safeHttpHref(url) {
+  const s = String(url || "").trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  return null;
 }
 
 const TYPE_META = {
@@ -52,6 +52,7 @@ export function ReportsPage({ onCountsChanged }) {
   const [submitting, setSubmitting] = useState(false);
   const [previewImg, setPreviewImg] = useState(null);
   const [retryingId, setRetryingId] = useState(null);
+  const [dismissingId, setDismissingId] = useState(null);
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -173,7 +174,10 @@ export function ReportsPage({ onCountsChanged }) {
   };
 
   const handleDismiss = async (report) => {
-    const note = window.prompt("Optional note for dismissing this report (no user notification will be sent):") ?? "";
+    if (dismissingId) return;
+    const note = window.prompt("Optional note for dismissing this report (no user notification will be sent):");
+    if (note === null) return;
+    setDismissingId(report.id);
     try {
       await apiRequest(`/api/reports/${report.id}/dismiss`, {
         method: "POST",
@@ -184,6 +188,8 @@ export function ReportsPage({ onCountsChanged }) {
       onCountsChanged?.();
     } catch (err) {
       toast.push(err.message || "Could not dismiss report", "error");
+    } finally {
+      setDismissingId(null);
     }
   };
 
@@ -364,7 +370,7 @@ export function ReportsPage({ onCountsChanged }) {
                               className="overflow-hidden rounded-lg border border-hl-border hover:opacity-90"
                               title="Click to enlarge screenshot"
                             >
-                              <img src={resolveAdminImageUrl(url)} alt={`Screenshot ${idx + 1}`} className="h-16 w-20 object-cover" />
+                              <SafeAdminImage src={url} alt={`Screenshot ${idx + 1}`} className="h-16 w-20 object-cover" />
                             </button>
                           ))}
                         </div>
@@ -389,9 +395,9 @@ export function ReportsPage({ onCountsChanged }) {
                           {report.reporter_display_email ? ` (${report.reporter_display_email})` : ""}
                         </span>
                         {report.country && <span>Country: {report.country}</span>}
-                        {report.website && (
+                        {safeHttpHref(report.website) && (
                           <a
-                            href={report.website}
+                            href={safeHttpHref(report.website)}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 text-hl-green underline"
@@ -592,10 +598,10 @@ export function ReportsPage({ onCountsChanged }) {
         maxWidth="max-w-3xl"
       >
         {previewImg && (
-          <img
+          <SafeAdminImage
             src={previewImg.url}
             alt="Report screenshot"
-            className="max-h-[70vh] w-full rounded-lg border border-hl-border object-contain bg-black/5"
+            className="max-h-[70vh] w-full rounded-lg border border-hl-border object-contain bg-black/5 min-h-[160px]"
           />
         )}
       </Modal>

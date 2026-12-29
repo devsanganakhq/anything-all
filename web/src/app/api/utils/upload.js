@@ -147,13 +147,49 @@ async function resolvePayload({ url, buffer, base64, contentType }) {
   }
 
   if (url) {
-    const response = await fetch(url);
+    let parsed;
+    try {
+      parsed = new URL(String(url));
+    } catch {
+      const err = new Error("Invalid source URL");
+      err.status = 400;
+      throw err;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isPrivateOrLocal =
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "::1" ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^0\./.test(host);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || isPrivateOrLocal) {
+      const err = new Error("Source URL is not allowed");
+      err.status = 400;
+      throw err;
+    }
+    const response = await fetch(parsed.toString(), { redirect: "error" });
     if (!response.ok) {
       const err = new Error(`Failed to fetch source URL (${response.status})`);
       err.status = 400;
       throw err;
     }
+    const declaredLen = Number(response.headers.get("content-length") || 0);
+    if (declaredLen > 15 * 1024 * 1024) {
+      const err = new Error("Source file is too large (15 MB max)");
+      err.status = 413;
+      throw err;
+    }
     const arrayBuffer = await response.arrayBuffer();
+    if (arrayBuffer.byteLength > 15 * 1024 * 1024) {
+      const err = new Error("Source file is too large (15 MB max)");
+      err.status = 413;
+      throw err;
+    }
     const mime =
       contentType ||
       response.headers.get("content-type") ||

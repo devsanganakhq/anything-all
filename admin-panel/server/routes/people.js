@@ -336,14 +336,19 @@ export function createPeopleRoutes({ sql, mailer = null }) {
         `DELETE FROM passport_favourites WHERE user_id = $1`,
         `UPDATE curated_lists SET created_by = NULL WHERE created_by = $1`,
 
-        // 4. Photos
+        // 4. Detach activity_feed / moderation references before deleting photos
+        `UPDATE activity_feed SET photo_id = NULL WHERE user_id = $1 OR photo_id IN (SELECT id FROM member_photos WHERE user_id = $1)`,
+        `UPDATE activity_feed SET review_id = NULL WHERE user_id = $1 OR review_id IN (SELECT id FROM played_courses WHERE user_id = $1)`,
+        `UPDATE course_photos SET approved_by = NULL WHERE approved_by = $1`,
+        `UPDATE course_photos SET rejected_by = NULL WHERE rejected_by = $1`,
         `DELETE FROM course_photo_reports WHERE reported_by_user_id = $1 OR photo_id IN (SELECT id FROM course_photos WHERE user_id = $1)`,
         `DELETE FROM course_photo_likes WHERE user_id = $1 OR photo_id IN (SELECT id FROM course_photos WHERE user_id = $1)`,
         `DELETE FROM course_photos WHERE user_id = $1`,
         `DELETE FROM member_photos WHERE user_id = $1`,
 
         // 5. Communities (including content in communities owned by this user)
-        `DELETE FROM community_reports WHERE reporter_id = $1 OR reported_user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1) OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1)`,
+        `DELETE FROM community_reports WHERE reported_user_id = $1`,
+        `DELETE FROM community_reports WHERE reporter_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1) OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1)`,
         `DELETE FROM community_chat_messages WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1)`,
         `UPDATE community_chat_messages SET deleted_by = NULL WHERE deleted_by = $1`,
         `DELETE FROM community_reactions WHERE user_id = $1 OR post_id IN (SELECT id FROM community_posts WHERE user_id = $1 OR community_id IN (SELECT id FROM communities WHERE created_by = $1))`,

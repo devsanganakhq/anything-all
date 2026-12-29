@@ -11,6 +11,7 @@
  */
 import sql from "@/app/api/utils/sql";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { hasRoundTagsTable } from "@/app/api/utils/roundTags";
 
 const VERIFIED_STATUSES = ["verified", "manually_verified"];
 
@@ -34,6 +35,10 @@ const TOP_RANKINGS = [
 export async function GET(request) {
   const USER_ID = await getSessionUserId(request);
   try {
+    const hasTags = await hasRoundTagsTable();
+    const roundsCountExpr = hasTags
+      ? `((SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) + (SELECT COUNT(*)::int FROM course_round_tags WHERE tagged_user_id=$1 AND status='accepted'))`
+      : `(SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1)`;
     // ── 1. Core headline stats ──────────────────────────────────────────────
     const [headline] = await sql(
       `SELECT
@@ -52,7 +57,7 @@ export async function GET(request) {
             FROM played_courses pc JOIN courses c ON c.id = pc.course_id
             WHERE pc.user_id = $1 AND c.county IS NOT NULL)                                                AS counties_played,
           (SELECT COUNT(*)::int FROM course_reviews WHERE user_id=$1 AND deleted_at IS NULL) AS reviews_count,
-          (SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) AS rounds_count,
+          ${roundsCountExpr} AS rounds_count,
           (SELECT COUNT(*)::int FROM curated_lists l WHERE is_published AND EXISTS(SELECT 1 FROM curated_list_courses WHERE list_id=l.id AND counts_for_completion)
            AND NOT EXISTS(SELECT 1 FROM curated_list_courses lc WHERE lc.list_id=l.id AND lc.counts_for_completion AND NOT EXISTS(SELECT 1 FROM played_courses p WHERE p.user_id=$1 AND p.course_id=lc.course_id))) AS lists_completed,
           (SELECT COUNT(*)::int FROM curated_lists WHERE is_published) AS lists_total,
@@ -143,7 +148,7 @@ export async function GET(request) {
           club_name: userClub.home_club_name,
           membership_type: "home",
           visibility: "public",
-          verified_status: "unverified",
+          verified_status: false,
           joined_year: null,
         });
       }

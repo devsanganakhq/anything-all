@@ -17,47 +17,54 @@ async function consumeToken(rawToken) {
   const tokenHash = hashVerificationToken(token);
 
   try {
-    const rows = await sql(
-      `SELECT identifier, token, expires
-         FROM auth_verification_token
-        WHERE token = $1 OR token = $2
-        LIMIT 1`,
+    // Atomically consume a non-expired verification token in a single statement
+    const consumed = await sql(
+      `WITH consumed AS (
+         DELETE FROM auth_verification_token
+          WHERE (token = $1 OR token = $2)
+            AND expires > NOW()
+          RETURNING identifier
+       ),
+       updated AS (
+         UPDATE auth_users au
+            SET "emailVerified" = COALESCE(au."emailVerified", NOW())
+           FROM consumed c
+          WHERE LOWER(TRIM(au.email)) = LOWER(TRIM(c.identifier))
+          RETURNING au.email
+       )
+       SELECT identifier FROM consumed`,
       [tokenHash, token],
     );
 
-    if (!rows.length) {
+    if (!consumed.length) {
+      // Distinguish expired tokens so users get a clear message
+      const expired = await sql(
+        `DELETE FROM auth_verification_token
+          WHERE (token = $1 OR token = $2)
+            AND expires <= NOW()
+          RETURNING identifier`,
+        [tokenHash, token],
+      );
+      if (expired.length) {
+        return Response.json(
+          { ok: false, error: "This verification link has expired. Please request a new one from the app." },
+          { status: 400 },
+        );
+      }
       return Response.json(
         { ok: false, error: "This verification link is invalid or has already been used." },
         { status: 400 },
       );
     }
 
-    const record = rows[0];
-    if (new Date(record.expires).getTime() < Date.now()) {
-      await sql(
-        `DELETE FROM auth_verification_token WHERE LOWER(identifier) = LOWER($1)`,
-        [record.identifier],
-      );
-      return Response.json(
-        { ok: false, error: "This verification link has expired. Please request a new one from the app." },
-        { status: 400 },
-      );
-    }
+    const email = consumed[0].identifier;
+    // Remove any other stale tokens for this email
+    await sql(
+      `DELETE FROM auth_verification_token WHERE LOWER(identifier) = LOWER($1)`,
+      [email],
+    );
 
-    await sql.transaction([
-      sql(
-        `UPDATE auth_users
-            SET "emailVerified" = COALESCE("emailVerified", NOW())
-          WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))`,
-        [record.identifier],
-      ),
-      sql(
-        `DELETE FROM auth_verification_token WHERE LOWER(identifier) = LOWER($1)`,
-        [record.identifier],
-      ),
-    ]);
-
-    return Response.json({ ok: true, email: record.identifier });
+    return Response.json({ ok: true, email });
   } catch (error) {
     console.error("[verify-email] error:", error);
     return Response.json(

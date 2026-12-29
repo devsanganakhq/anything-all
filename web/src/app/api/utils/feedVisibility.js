@@ -1,5 +1,6 @@
 import sql from "./sql";
 import { communityVisible } from "./communityVisible";
+import { hasRoundTagsTable, ACCEPTED_TAG_AUDIENCE_SQL } from "./roundTags";
 export const feedVisibility = `fp.deleted_at IS NULL
  AND COALESCE(u.is_suspended,false)=false
  AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$1 AND b.friend_id=fp.author_id) OR (b.friend_id=$1 AND b.user_id=fp.author_id)))
@@ -18,10 +19,14 @@ export const feedVisibility = `fp.deleted_at IS NULL
    ))
  )`;
 export async function visibleFeedPost(userId, postId) {
+  const hasTags = await hasRoundTagsTable();
+  const cond = hasTags
+    ? `(${feedVisibility} OR (fp.deleted_at IS NULL AND COALESCE(u.is_suspended,false)=false AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$1 AND b.friend_id=fp.author_id) OR (b.friend_id=$1 AND b.user_id=fp.author_id))) AND ${ACCEPTED_TAG_AUDIENCE_SQL}))`
+    : feedVisibility;
   return (
     (
       await sql(
-        `SELECT fp.id,fp.author_id FROM feed_posts fp JOIN users u ON u.id=fp.author_id WHERE fp.id=$2 AND ${feedVisibility}`,
+        `SELECT fp.id,fp.author_id FROM feed_posts fp JOIN users u ON u.id=fp.author_id WHERE fp.id=$2 AND ${cond}`,
         [userId, postId],
       )
     )[0] || null

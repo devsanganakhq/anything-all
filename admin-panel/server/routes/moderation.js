@@ -6,6 +6,18 @@ import { formatAdminCourseLabel } from "../utils/formatCourse.js";
 import { csvDownload, toCsv } from "../utils/csv.js";
 
 const ALLOWED_MEDIA_HOST_RE = /^assests-heathland\.s3\.[a-z0-9-]+\.amazonaws\.com$|^assets-heathland\.s3\.[a-z0-9-]+\.amazonaws\.com$/i;
+const SAFE_RASTER_MIME_RE = /^image\/(jpeg|jpg|png|webp|gif)\b/i;
+
+function isAllowedMediaHost(hostname) {
+  if (ALLOWED_MEDIA_HOST_RE.test(hostname)) return true;
+  if (process.env.S3_PUBLIC_BASE_URL) {
+    try {
+      const configured = new URL(process.env.S3_PUBLIC_BASE_URL).hostname;
+      if (configured && hostname.toLowerCase() === configured.toLowerCase()) return true;
+    } catch {}
+  }
+  return false;
+}
 
 function isHeicBuffer(buf) {
   if (!buf || buf.length < 12) return false;
@@ -37,18 +49,28 @@ export function createModerationRoutes({ sql }) {
     } catch {
       return c.json({ error: "INVALID_URL", message: "Malformed image URL." }, 400);
     }
-    if (parsed.protocol !== "https:" || !ALLOWED_MEDIA_HOST_RE.test(parsed.hostname)) {
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      !isAllowedMediaHost(parsed.hostname)
+    ) {
       return c.json({ error: "FORBIDDEN_HOST", message: "Host is not in the Heathland media allowlist." }, 403);
     }
 
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
-      const upstream = await fetch(parsed.toString(), { signal: controller.signal }).finally(() =>
-        clearTimeout(timer),
-      );
+      const upstream = await fetch(parsed.toString(), {
+        signal: controller.signal,
+        redirect: "error",
+      }).finally(() => clearTimeout(timer));
       if (!upstream.ok) {
         return c.json({ error: "UPSTREAM_ERROR", status: upstream.status }, 502);
+      }
+      const declaredLen = Number(upstream.headers.get("content-length") || 0);
+      if (declaredLen > 15 * 1024 * 1024) {
+        return c.json({ error: "IMAGE_TOO_LARGE" }, 413);
       }
       const arr = await upstream.arrayBuffer();
       if (arr.byteLength > 15 * 1024 * 1024) {
@@ -77,10 +99,14 @@ export function createModerationRoutes({ sql }) {
         });
       }
 
+      const safeType = SAFE_RASTER_MIME_RE.test(contentType)
+        ? contentType.split(";")[0].trim()
+        : "application/octet-stream";
       return new Response(buf, {
         status: 200,
         headers: {
-          "Content-Type": contentType || "image/jpeg",
+          "Content-Type": safeType,
+          "X-Content-Type-Options": "nosniff",
           "Cache-Control": "private, max-age=3600",
         },
       });
@@ -950,7 +976,7 @@ export function createModerationRoutes({ sql }) {
           : null;
     const note = String(body.note || "").trim() || null;
 
-    if (!Number.isFinite(reportId) || !action) {
+    if (!Number.isInteger(reportId) || reportId < 1 || !action) {
       return c.json({ error: "INVALID_REQUEST", message: "Valid reportId and action required." }, 400);
     }
 
@@ -970,9 +996,23 @@ export function createModerationRoutes({ sql }) {
       const nextStatus = action === "suspend" ? "resolved_suspended" : "dismissed";
       if (action === "suspend") {
         await tx(
-          `UPDATE users SET is_suspended = true WHERE id = $1`,
-          [report.reported_user_id],
+          `UPDATE users
+              SET is_suspended = true,
+                  suspended_at = NOW(),
+                  suspended_by_admin_id = $2::uuid,
+                  suspension_reason = $3
+            WHERE id = $1`,
+          [report.reported_user_id, admin.id, note || report.reason],
         );
+        // Revoke active app sessions immediately so the suspended user is signed out
+        await tx(
+          `DELETE FROM auth_sessions
+            WHERE "userId" IN (
+              SELECT id FROM auth_users
+               WHERE LOWER(email) = LOWER((SELECT email FROM users WHERE id = $1))
+            )`,
+          [report.reported_user_id],
+        ).catch(() => {});
         await tx(
           `UPDATE user_profile_reports
               SET status = $1, reviewed_by_admin_id = $2, reviewed_at = NOW(), resolution_note = $3

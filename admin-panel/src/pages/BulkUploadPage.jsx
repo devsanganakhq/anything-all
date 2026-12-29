@@ -94,7 +94,20 @@ export function BulkUploadPage() {
         headers: { "X-Admin-Requested-With": "1" },
         body: fd,
       });
+      const ct = res.headers.get("content-type") || "";
+      if (!ct.includes("application/json")) {
+        const msg =
+          res.status === 413
+            ? "File is too large for upload (4.5 MB limit). Save as CSV or split by region."
+            : `Validation request failed (HTTP ${res.status}).`;
+        toast.push(msg, "error");
+        return;
+      }
       const data = await res.json();
+      if (!res.ok && res.status !== 422) {
+        toast.push(data?.message || data?.error || `Validation failed (HTTP ${res.status})`, "error");
+        return;
+      }
       setReport(data);
       setRowFilter("all");
     } catch (err) {
@@ -263,7 +276,11 @@ export function BulkUploadPage() {
             type="file"
             accept=".csv,.xlsx,.xls"
             className="hidden"
-            onChange={(e) => runValidation(e.target.files?.[0] || null)}
+            onChange={(e) => {
+              const picked = e.target.files?.[0] || null;
+              e.target.value = "";
+              runValidation(picked);
+            }}
           />
         </label>
       </div>
@@ -290,6 +307,10 @@ export function BulkUploadPage() {
                       ? `Ready to Update (${report.country})`
                       : "0 Errors — Ready to Publish"}
                   </Badge>
+                ) : mode === "update" &&
+                  !report.headerErrors?.length &&
+                  (report.summary?.errorRows || 0) === 0 ? (
+                  <Badge tone="neutral">No Changes to Apply</Badge>
                 ) : (
                   <Badge tone="danger">
                     <AlertTriangle className="h-3.5 w-3.5" /> Validation Failed — Apply Locked

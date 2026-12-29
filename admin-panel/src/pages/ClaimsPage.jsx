@@ -43,7 +43,14 @@ export function ClaimsPage({ onCountsChanged }) {
     loadClaims();
   }, [loadClaims]);
 
+  const [approvingId, setApprovingId] = useState(null);
+
   const handleApprove = async (claim) => {
+    if (approvingId) return;
+    if (!window.confirm(`Approve club claim #${claim.id} for "${claim.formatted_course_label}"?`)) {
+      return;
+    }
+    setApprovingId(claim.id);
     try {
       await apiRequest(`/api/club-claims/${claim.id}`, {
         method: "PATCH",
@@ -54,6 +61,8 @@ export function ClaimsPage({ onCountsChanged }) {
       onCountsChanged?.();
     } catch (err) {
       toast.push(err.message || "Approval failed", "error");
+    } finally {
+      setApprovingId(null);
     }
   };
 
@@ -175,11 +184,11 @@ export function ClaimsPage({ onCountsChanged }) {
                         Email: <span className="font-mono text-hl-ink">{c.contact_email}</span>
                       </div>
                       {c.contact_phone && <div>Phone: {c.contact_phone}</div>}
-                      {c.club_website && (
+                      {/^https?:\/\//i.test(String(c.club_website || "").trim()) && (
                         <div>
                           Club Site:{" "}
                           <a
-                            href={c.club_website}
+                            href={c.club_website.trim()}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 text-hl-green underline"
@@ -212,10 +221,11 @@ export function ClaimsPage({ onCountsChanged }) {
                       <>
                         <button
                           type="button"
+                          disabled={approvingId === c.id}
                           onClick={() => handleApprove(c)}
                           className="hl-btn-primary text-xs px-3 py-1.5"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                          <CheckCircle2 className="h-3.5 w-3.5" /> {approvingId === c.id ? "Approving..." : "Approve"}
                         </button>
                         <button
                           type="button"

@@ -398,6 +398,8 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
 
     // Formula injection guard on text fields
     for (const textKey of [
+      "hl_course_id",
+      "hl_club_id",
       "club_name",
       "name",
       "display_name",
@@ -405,6 +407,7 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       "county",
       "region",
       "description",
+      "green_fee_currency",
       "min_fee_basis",
       "max_fee_basis",
       "fee_coverage_status",
@@ -487,7 +490,7 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       } else if (col === "min_18h_green_fee" || col === "max_18h_green_fee") {
         const cleaned = raw.replace(/[£$€,\s]/g, "");
         const n = Number(cleaned);
-        if (!Number.isFinite(n) || n < 0 || n > 100000) {
+        if (!cleaned || !Number.isFinite(n) || n < 0 || n > 100000) {
           errors.push(`Invalid numeric value in "${col}".`);
         } else {
           candidate[col] = Math.round(n * 100) / 100;

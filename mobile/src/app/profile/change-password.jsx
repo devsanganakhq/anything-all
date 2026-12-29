@@ -37,8 +37,8 @@ export default function ChangePasswordScreen() {
       const r = await fetch("/api/user/request-password-reset", {
         method: "POST",
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "Failed to send reset email");
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Failed to send reset email");
       return data;
     },
     onSuccess: () => {
@@ -50,7 +50,7 @@ export default function ChangePasswordScreen() {
     },
   });
 
-  const isLoading = sendMutation.isLoading;
+  const isLoading = sendMutation.isPending;
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.ivory }}>

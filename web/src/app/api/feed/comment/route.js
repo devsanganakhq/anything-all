@@ -41,10 +41,19 @@ export async function GET(request) {
           END AS time_ago
         FROM feed_comments fc
         JOIN users u ON fc.user_id = u.id
-        WHERE fc.post_id = $1 AND fc.parent_comment_id IS NULL AND fc.deleted_at IS NULL
+        WHERE fc.post_id = $1
+          AND fc.parent_comment_id IS NULL
+          AND fc.deleted_at IS NULL
+          AND COALESCE(u.is_suspended, false) = false
+          AND NOT EXISTS (
+            SELECT 1 FROM friendships b
+             WHERE b.status = 'blocked'
+               AND ((b.user_id = $2 AND b.friend_id = fc.user_id)
+                 OR (b.friend_id = $2 AND b.user_id = fc.user_id))
+          )
         ORDER BY fc.created_at ASC
         LIMIT 50`,
-      [parseInt(postId, 10)],
+      [parseInt(postId, 10), userId],
     );
 
     return Response.json({ comments });

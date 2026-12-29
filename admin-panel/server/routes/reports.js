@@ -300,10 +300,18 @@ export function createReportsRoutes({ sql, sendPush = expoSend }) {
     }
 
     const body = await c.req.json().catch(() => ({}));
-    const resolvedCourseId =
-      body.resolvedCourseId != null && body.resolvedCourseId !== ""
-        ? Number(body.resolvedCourseId)
-        : report.resolved_course_id || null;
+    let resolvedCourseId = report.resolved_course_id || null;
+    if (body.resolvedCourseId != null && body.resolvedCourseId !== "") {
+      const parsed = Number(body.resolvedCourseId);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return c.json({ error: "INVALID_COURSE_ID", message: "resolvedCourseId must be a valid course ID." }, 400);
+      }
+      const [existsCourse] = await sql(`SELECT id FROM courses WHERE id = $1 LIMIT 1`, [parsed]);
+      if (!existsCourse) {
+        return c.json({ error: "COURSE_NOT_FOUND", message: "Selected course does not exist." }, 404);
+      }
+      resolvedCourseId = parsed;
+    }
 
     const { notification, pushJobs } = await sql.transaction(async (tx) => {
       let notif = null;

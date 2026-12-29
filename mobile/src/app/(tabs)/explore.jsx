@@ -323,7 +323,11 @@ export default function ExploreScreen() {
     userName: paramUserName,
   } = useLocalSearchParams();
   // Another golfer's golf map (#7), opened from their passport.
-  const [mapOwner, setMapOwner] = useState(null);
+  const [mapOwner, setMapOwner] = useState(() =>
+    paramOpen && /^\d+$/.test(String(paramUserId || ""))
+      ? { id: String(paramUserId), name: String(paramUserName || "Golfer") }
+      : null,
+  );
 
   const [viewMode, setViewMode] = useState(
     paramView === "MAP" ? "MAP" : "LIST",
@@ -332,6 +336,8 @@ export default function ExploreScreen() {
     MAP_FILTERS.some((f) => f.key === paramFilter) ? paramFilter : "ALL",
   );
   const [selectedCourse, setSelectedCourse] = useState(null);
+  const selectedCourseIdRef = useRef(null);
+  selectedCourseIdRef.current = selectedCourse?.id ?? null;
   const [mapRegion, setMapRegion] = useState(UK_OVERVIEW_REGION);
   const [mapStyleMode, setMapStyleMode] = useState("standard"); // 'standard' (Heritage Atlas) | 'hybrid' (Satellite)
   const [terrainFilter, setTerrainFilter] = useState(null); // null | 'links' | 'heathland' | 'parkland'
@@ -627,7 +633,8 @@ export default function ExploreScreen() {
       lastMarkerPressAt.current = Date.now();
 
       // Second tap on an already-selected pin navigates straight to the club page (#29).
-      if (selectedCourse?.id === id) {
+      if (selectedCourseIdRef.current === id) {
+        setSelectedCourse(null);
         router.push(`/course/${id}`);
         return;
       }
@@ -641,7 +648,7 @@ export default function ExploreScreen() {
         friction: 11,
       }).start();
     },
-    [router, selectedCourse?.id, slideAnim],
+    [router, slideAnim],
   );
 
   const handleShareGolfMap = useCallback(async () => {
@@ -658,18 +665,20 @@ export default function ExploreScreen() {
     }
   }, [mapOwner, userProfileData, passportMapStats.played, passportMapStats.saved]);
 
-  const handleJumpToRegion = useCallback((preset) => {
-    setActiveRegionKey((prev) => {
-      if (prev === preset.key) {
+  const handleJumpToRegion = useCallback(
+    (preset) => {
+      if (activeRegionKey === preset.key) {
+        setActiveRegionKey(null);
         mapRef.current?.animateToRegion(UK_OVERVIEW_REGION, 550);
         setMapRegion(quantizeMapRegion(UK_OVERVIEW_REGION));
-        return null;
+        return;
       }
+      setActiveRegionKey(preset.key);
       mapRef.current?.animateToRegion(preset.region, 550);
       setMapRegion(quantizeMapRegion(preset.region));
-      return preset.key;
-    });
-  }, []);
+    },
+    [activeRegionKey],
+  );
 
   const closePreview = useCallback(() => {
     // iOS can still deliver MapView.onPress right after a pin tap even with stopPropagation.
@@ -972,8 +981,7 @@ export default function ExploreScreen() {
                     paddingHorizontal: 24,
                   }}
                 >
-                  Couldn't reach the server. Check that the web app is running
-                  and EXPO_PUBLIC_BASE_URL matches your machine IP.
+                  Couldn&apos;t search courses right now. Check your connection and try again.
                 </Text>
               </View>
             ) : (
@@ -1269,8 +1277,11 @@ export default function ExploreScreen() {
                   const ownerId = mapOwner.id;
                   setMapOwner(null);
                   setActiveRegionKey(null);
-                  closePreview();
-                  router.push(`/social/${ownerId}`);
+                  setTerrainFilter(null);
+                  setMapFilter("ALL");
+                  setSelectedCourse(null);
+                  if (router.canGoBack()) router.back();
+                  else router.push(`/social/${ownerId}`);
                 }}
                 style={{
                   width: 34,
@@ -1694,7 +1705,10 @@ export default function ExploreScreen() {
               onClose={closePreview}
               onWishlist={(courseId) => wishlistMutation.mutate(courseId)}
               wishlistPending={wishlistMutation.isPending}
-              onMarkPlayed={(course) => router.push(markPlayedHref(course))}
+              onMarkPlayed={(course) => {
+                setSelectedCourse(null);
+                router.push(markPlayedHref(course));
+              }}
               playedPending={playedMutation.isPending}
               onViewCourse={(course) => {
                 closePreview();

@@ -16,8 +16,14 @@ let started = false;
 let fresh = false;
 
 /** Server paths are relative to the API. */
-export const resolveImageUrl = (path) =>
-  path?.startsWith("/") ? `${process.env.EXPO_PUBLIC_BASE_URL}${path}` : path;
+export const resolveImageUrl = (path) => {
+  if (!path?.startsWith("/")) return path;
+  const base =
+    process.env.EXPO_PUBLIC_BASE_URL ||
+    process.env.EXPO_PUBLIC_PROXY_BASE_URL ||
+    "";
+  return base ? `${base}${path}` : path;
+};
 
 export async function refreshBranding() {
   try {

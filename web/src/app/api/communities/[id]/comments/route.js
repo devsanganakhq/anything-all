@@ -20,12 +20,25 @@ export async function GET(request, { params }) {
     return Response.json({ error: "postId required" }, { status: 400 });
 
   try {
-    const viewer = await getSessionUserIdOrNull(request);
-    if (!(await communityAccess(Number(communityId), viewer)))
+    const cid = Number(communityId);
+    const pid = parseInt(postId, 10);
+    if (!Number.isSafeInteger(cid) || cid <= 0 || !Number.isSafeInteger(pid) || pid <= 0) {
+      return Response.json({ error: "Invalid community or post ID" }, { status: 400 });
+    }
+    const viewer = (await getSessionUserIdOrNull(request)) ?? 0;
+    if (!(await communityAccess(cid, viewer)))
       return Response.json(
         { error: "Community not available" },
         { status: 403 },
       );
+    const isMember =
+      viewer > 0 &&
+      (
+        await sql(
+          `SELECT 1 FROM community_members WHERE community_id=$1 AND user_id=$2 LIMIT 1`,
+          [cid, viewer],
+        )
+      ).length > 0;
     const comments = await sql(
       `SELECT
           cpc.id,
@@ -44,10 +57,27 @@ export async function GET(request, { params }) {
           END AS time_ago
         FROM community_post_comments cpc
         JOIN users u ON cpc.user_id=u.id
-        WHERE cpc.post_id=$1 AND cpc.deleted_at IS NULL AND EXISTS(SELECT 1 FROM community_posts WHERE id=cpc.post_id AND community_id=$2 AND is_deleted=false)
+        WHERE cpc.post_id=$1
+          AND cpc.deleted_at IS NULL
+          AND COALESCE(u.is_suspended, false) = false
+          AND NOT EXISTS (
+            SELECT 1 FROM friendships b
+             WHERE b.status = 'blocked'
+               AND ((b.user_id = $3 AND b.friend_id = cpc.user_id)
+                 OR (b.friend_id = $3 AND b.user_id = cpc.user_id))
+          )
+          AND EXISTS (
+            SELECT 1 FROM community_posts cp
+            JOIN users pa ON pa.id = cp.user_id
+            WHERE cp.id = cpc.post_id
+              AND cp.community_id = $2
+              AND cp.is_deleted = false
+              AND COALESCE(pa.is_suspended, false) = false
+              AND ($4::boolean OR cp.user_id = $3 OR COALESCE((pa.privacy_settings->>'profile_visible')::boolean, true) = true)
+          )
         ORDER BY cpc.created_at ASC
         LIMIT 100`,
-      [parseInt(postId, 10), Number(communityId)],
+      [pid, cid, viewer, isMember],
     );
     return Response.json({ comments });
   } catch (error) {

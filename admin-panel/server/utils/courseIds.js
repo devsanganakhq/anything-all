@@ -132,6 +132,9 @@ export async function resolveCourseAndClubIds(
   const prefix = countryCodePrefix(country);
   const esc = escapeRegex(prefix);
 
+  // Serialize ID allocation per country prefix to avoid concurrent collisions
+  await tx(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`course_ids:${prefix}`]);
+
   // 1. Resolve hl_club_id
   let hlClubId = String(existingHlClubId || "").trim() || null;
   if (!hlClubId && clubName && country) {

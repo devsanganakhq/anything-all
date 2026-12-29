@@ -4,7 +4,7 @@
  * reactionType: 'like' | 'love' | 'insightful' | 'funny' | null (to remove)
  */
 import sql from "@/app/api/utils/sql";
-import { communityVisible } from "@/app/api/utils/communityVisible";
+import { communityAccess } from "@/app/api/utils/communityAccess";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createNotification } from "@/app/api/utils/createNotification";
 
@@ -12,12 +12,19 @@ export async function POST(request, { params }) {
   let userId;
   try {
     userId = await getSessionUserId(request);
-  } catch {
-    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  } catch (err) {
+    return Response.json(
+      { error: err?.code === "ACCOUNT_SUSPENDED" ? "Account suspended" : "Not authenticated" },
+      { status: err?.code === "ACCOUNT_SUSPENDED" ? 403 : 401 },
+    );
   }
 
-  const { id: communityId } = params;
-  const { postId, reactionType } = await request.json();
+  const communityId = Number(params?.id);
+  if (!Number.isSafeInteger(communityId) || communityId <= 0) {
+    return Response.json({ error: "Invalid community ID" }, { status: 400 });
+  }
+  const body = await request.json().catch(() => null);
+  const { postId, reactionType } = body || {};
 
   const valid = ["like", "love", "insightful", "funny"];
   if (!postId)
@@ -27,17 +34,24 @@ export async function POST(request, { params }) {
   }
 
   try {
+    if (!(await communityAccess(communityId, userId, { memberOnly: true }))) {
+      return Response.json({ error: "Post not found" }, { status: 404 });
+    }
     const post = await sql(
-      `SELECT id, user_id, community_id FROM community_posts WHERE id=$1 AND is_deleted=false`,
-      [postId],
+      `SELECT cp.id, cp.user_id, cp.community_id
+         FROM community_posts cp
+        WHERE cp.id = $1
+          AND cp.community_id = $2
+          AND cp.is_deleted = false
+          AND NOT EXISTS (
+            SELECT 1 FROM friendships b
+             WHERE b.status = 'blocked'
+               AND ((b.user_id = $3 AND b.friend_id = cp.user_id)
+                 OR (b.friend_id = $3 AND b.user_id = cp.user_id))
+          )`,
+      [postId, communityId, userId],
     );
     if (!post.length)
-      return Response.json({ error: "Post not found" }, { status: 404 });
-    const visible = await sql(
-      `SELECT 1 FROM communities c WHERE c.id=$1 AND ${communityVisible("c")}`,
-      [post[0].community_id],
-    );
-    if (!visible.length)
       return Response.json({ error: "Post not found" }, { status: 404 });
 
     const existing = await sql(

@@ -1,12 +1,12 @@
 import React from "react";
 import { View, Text, TouchableOpacity } from "react-native";
-import { useRouter } from "expo-router";
 import { Users } from "lucide-react-native";
 import { Colors, Radius } from "@/constants/theme";
 import { SHOW_RANKINGS } from "@/constants/courseConstants";
+import { useOpenUserProfile } from "@/utils/openUserProfile";
 
 export function ActivityHeadline({ post, meta, md }) {
-  const router = useRouter();
+  const openUserProfile = useOpenUserProfile();
   const first =
     post.author_first_name || (post.author_name || "").split(" ")[0];
 
@@ -83,7 +83,7 @@ export function ActivityHeadline({ post, meta, md }) {
             <TouchableOpacity
               key={partner.id || partner.name}
               onPress={() => {
-                if (partner.id) router.push(`/social/${partner.id}`);
+                if (partner.id) openUserProfile(partner.id);
               }}
               style={{
                 backgroundColor: Colors.greenLight,

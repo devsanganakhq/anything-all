@@ -115,10 +115,12 @@ export function createCoursesRoutes({ sql }) {
       return c.json({ ok: false, headerErrors: [extracted.error], rows: [] }, 400);
     }
     const report = await validateBulkCourses(sql, extracted);
-    return c.json(report, report.ok ? 200 : 422);
+    // Strip heavy normalized payloads to stay well below Vercel's 4.5 MB response cap
+    const safeRows = report.rows.map(({ normalized: _omit, ...rest }) => rest);
+    return c.json({ ...report, rows: safeRows }, report.ok ? 200 : 422);
   });
 
-  // POST /api/courses/import/commit — re-validates strictly & inserts atomically
+  // POST /api/courses/import/commit — re-validates strictly & inserts atomically in batched chunks
   app.post("/import/commit", async (c) => {
     const admin = c.get("admin");
     const extracted = await extractImportInput(c);
@@ -135,7 +137,7 @@ export function createCoursesRoutes({ sql }) {
           message: "Import rejected: fix all validation errors before publishing.",
           headerErrors: report.headerErrors,
           summary: report.summary,
-          rows: report.rows.filter((r) => !r.valid),
+          rows: report.rows.filter((r) => !r.valid).map(({ normalized: _omit, ...rest }) => rest),
         },
         422,
       );
@@ -145,7 +147,7 @@ export function createCoursesRoutes({ sql }) {
     const fileSha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
 
     const insertedIds = await sql.transaction(async (tx) => {
-      const ids = [];
+      const prepared = [];
       for (const row of report.rows) {
         const d = row.normalized;
         const { hlCourseId, hlClubId } = await resolveCourseAndClubIds(tx, {
@@ -154,16 +156,18 @@ export function createCoursesRoutes({ sql }) {
           existingHlCourseId: d.hl_course_id,
           existingHlClubId: d.hl_club_id,
         });
-        const [ins] = await tx(
-          `INSERT INTO courses (
-             club_name, name, display_name, city, county, country, region,
-             latitude, longitude, course_type, holes, par, description,
-             website, course_image_url, official_logo_url, hl_course_id, hl_club_id,
-             course_status, is_hidden
-           ) VALUES (
-             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,false
-           ) RETURNING id`,
-          [
+        prepared.push({ ...d, hlCourseId, hlClubId });
+      }
+
+      const ids = [];
+      const CHUNK = 100;
+      for (let start = 0; start < prepared.length; start += CHUNK) {
+        const slice = prepared.slice(start, start + CHUNK);
+        const params = [];
+        const valueGroups = [];
+        for (const d of slice) {
+          const base = params.length;
+          params.push(
             d.club_name,
             d.name,
             d.display_name,
@@ -180,12 +184,26 @@ export function createCoursesRoutes({ sql }) {
             d.website,
             d.course_image_url,
             d.official_logo_url,
-            hlCourseId,
-            hlClubId,
+            d.hlCourseId,
+            d.hlClubId,
             d.course_status,
-          ],
+          );
+          const ph = [];
+          for (let i = 1; i <= 19; i++) ph.push(`$${base + i}`);
+          ph.push("false");
+          valueGroups.push(`(${ph.join(",")})`);
+        }
+        const rows = await tx(
+          `INSERT INTO courses (
+             club_name, name, display_name, city, county, country, region,
+             latitude, longitude, course_type, holes, par, description,
+             website, course_image_url, official_logo_url, hl_course_id, hl_club_id,
+             course_status, is_hidden
+           ) VALUES ${valueGroups.join(", ")}
+           RETURNING id`,
+          params,
         );
-        ids.push(ins.id);
+        for (const r of rows) ids.push(r.id);
       }
 
       await writeAuditLog(tx, {
@@ -225,11 +243,14 @@ export function createCoursesRoutes({ sql }) {
       return c.json({ ok: false, headerErrors: [extracted.error], rows: [] }, 400);
     }
     const report = await validateBulkCourseUpdates(sql, extracted);
-    const safeRows = report.rows.map(({ beforeRow: _omit, ...rest }) => rest);
+    // Strip heavy internal payloads (beforeRow, patch, insertData) so large spreadsheets stay under Vercel's 4.5 MB limit
+    const safeRows = report.rows.map(
+      ({ beforeRow: _b, patch: _p, insertData: _i, ...rest }) => rest,
+    );
     return c.json({ ...report, rows: safeRows }, report.ok ? 200 : 422);
   });
 
-  // POST /api/courses/bulk-update/commit — backup snapshot + single-transaction in-place UPDATE & INSERT new IDs
+  // POST /api/courses/bulk-update/commit — backup snapshot + single-transaction batched UPDATE & INSERT
   app.post("/bulk-update/commit", async (c) => {
     const admin = c.get("admin");
     const extracted = await extractImportInput(c);
@@ -241,7 +262,7 @@ export function createCoursesRoutes({ sql }) {
     if (!report.ok) {
       const safeRows = report.rows
         .filter((r) => r.status === "error")
-        .map(({ beforeRow: _omit, insertData: _ins, ...rest }) => rest);
+        .map(({ beforeRow: _b, patch: _p, insertData: _i, ...rest }) => rest);
       return c.json(
         {
           ok: false,
@@ -261,15 +282,36 @@ export function createCoursesRoutes({ sql }) {
     const fileSha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
     const allowedSet = new Set(UPDATABLE_COLUMNS);
     const insertAllowedCols = new Set(["hl_course_id", "country", ...UPDATABLE_COLUMNS]);
+    const COL_SQL_CAST = {
+      latitude: "numeric",
+      longitude: "numeric",
+      holes: "integer",
+      par: "integer",
+      green_fee_year: "integer",
+      min_18h_green_fee: "numeric",
+      max_18h_green_fee: "numeric",
+      green_fee_verified_at: "timestamptz",
+    };
+
+    const [hasBackupTablePre] = await sql(
+      `SELECT to_regclass('public.course_bulk_update_backups') IS NOT NULL AS exists`,
+    );
+    if (toUpdateRows.length > 0 && !hasBackupTablePre?.exists) {
+      return c.json(
+        {
+          ok: false,
+          error: "MIGRATION_REQUIRED",
+          message: "Bulk update backup table is not initialized. Apply migrations before running bulk update.",
+        },
+        503,
+      );
+    }
 
     const { backupId, updatedIds, addedIds } = await sql.transaction(async (tx) => {
       // 1. Save full pre-update backup snapshot before modifying any row
       const snapshot = toUpdateRows.map((r) => r.beforeRow);
       let bId = null;
-      const [hasBackupTable] = await tx(
-        `SELECT to_regclass('public.course_bulk_update_backups') IS NOT NULL AS exists`,
-      );
-      if (hasBackupTable?.exists) {
+      if (hasBackupTablePre?.exists) {
         const [bRow] = await tx(
           `INSERT INTO course_bulk_update_backups (country, filename, file_sha256, admin_id, admin_email, row_count, snapshot)
            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
@@ -287,54 +329,89 @@ export function createCoursesRoutes({ sql }) {
         bId = bRow?.id ?? null;
       }
 
-      // 2. Apply every row UPDATE in place (preserving internal course.id and all FKs!)
+      // 2. Apply batched in-place UPDATEs (100 rows per query, preserving internal course.id & all FKs!)
       const ids = [];
-      for (const row of toUpdateRows) {
-        const sets = [];
-        const params = [];
-        for (const [col, val] of Object.entries(row.patch)) {
-          if (!allowedSet.has(col)) continue;
-          params.push(val);
-          sets.push(`${col} = $${params.length}`);
+      const CHUNK = 100;
+      for (let start = 0; start < toUpdateRows.length; start += CHUNK) {
+        const slice = toUpdateRows.slice(start, start + CHUNK);
+        const chunkCols = [];
+        const seenCol = new Set();
+        for (const row of slice) {
+          for (const col of Object.keys(row.patch)) {
+            if (allowedSet.has(col) && !seenCol.has(col)) {
+              seenCol.add(col);
+              chunkCols.push(col);
+            }
+          }
         }
-        if (!sets.length) continue;
-        sets.push("updated_at = NOW()");
-        params.push(row.courseId);
-        const idIdx = params.length;
+        if (!chunkCols.length) continue;
+
+        const params = [];
+        const valueRows = [];
+        for (const row of slice) {
+          const rowPh = [];
+          params.push(row.courseId);
+          rowPh.push(`$${params.length}::int`);
+          for (const col of chunkCols) {
+            const val = Object.prototype.hasOwnProperty.call(row.patch, col)
+              ? row.patch[col]
+              : (row.beforeRow?.[col] ?? null);
+            params.push(val);
+            const cast = COL_SQL_CAST[col] || "text";
+            rowPh.push(`$${params.length}::${cast}`);
+          }
+          valueRows.push(`(${rowPh.join(", ")})`);
+        }
         params.push(report.country);
         const countryIdx = params.length;
+        const setClause = chunkCols.map((col) => `${col} = v.${col}`).concat("updated_at = NOW()");
+        const colNames = ["id", ...chunkCols].join(", ");
         const updated = await tx(
-          `UPDATE courses
-              SET ${sets.join(", ")}
-            WHERE id = $${idIdx}
-              AND LOWER(TRIM(COALESCE(country, ''))) = LOWER(TRIM($${countryIdx}))
-            RETURNING id`,
+          `UPDATE courses AS c
+              SET ${setClause.join(", ")}
+             FROM (VALUES ${valueRows.join(", ")}) AS v(${colNames})
+            WHERE c.id = v.id
+              AND LOWER(TRIM(COALESCE(c.country, ''))) = LOWER(TRIM($${countryIdx}))
+            RETURNING c.id`,
           params,
         );
-        if (updated.length) ids.push(updated[0].id);
+        for (const u of updated) ids.push(u.id);
       }
 
-      // 3. Insert any new IDs in the same country transaction
+      // 3. Insert any new IDs in batched multi-row chunks in the same country transaction
       const newIds = [];
-      for (const row of toAddRows) {
+      for (let start = 0; start < toAddRows.length; start += CHUNK) {
+        const slice = toAddRows.slice(start, start + CHUNK);
         const cols = [];
-        const placeholders = [];
-        const params = [];
-        for (const [col, val] of Object.entries(row.insertData)) {
-          if (!insertAllowedCols.has(col) || val === undefined) continue;
-          cols.push(col);
-          params.push(val);
-          placeholders.push(`$${params.length}`);
+        const seenCol = new Set();
+        for (const row of slice) {
+          for (const [col, val] of Object.entries(row.insertData)) {
+            if (insertAllowedCols.has(col) && val !== undefined && !seenCol.has(col)) {
+              seenCol.add(col);
+              cols.push(col);
+            }
+          }
         }
-        cols.push("is_hidden");
-        placeholders.push("false");
+        if (!cols.length) continue;
+
+        const params = [];
+        const valueRows = [];
+        for (const row of slice) {
+          const rowPh = [];
+          for (const col of cols) {
+            params.push(row.insertData[col] ?? null);
+            rowPh.push(`$${params.length}`);
+          }
+          rowPh.push("false");
+          valueRows.push(`(${rowPh.join(", ")})`);
+        }
         const inserted = await tx(
-          `INSERT INTO courses (${cols.join(", ")})
-           VALUES (${placeholders.join(", ")})
+          `INSERT INTO courses (${[...cols, "is_hidden"].join(", ")})
+           VALUES ${valueRows.join(", ")}
            RETURNING id`,
           params,
         );
-        if (inserted.length) newIds.push(inserted[0].id);
+        for (const ins of inserted) newIds.push(ins.id);
       }
 
       await writeAuditLog(tx, {
@@ -595,10 +672,31 @@ export function createCoursesRoutes({ sql }) {
         }
         next[f] = u;
       } else if (["latitude", "longitude", "holes", "par"].includes(f)) {
-        next[f] = body[f] === "" || body[f] == null ? null : Number(body[f]);
+        if (body[f] === "" || body[f] == null) {
+          next[f] = null;
+        } else {
+          const n = Number(body[f]);
+          if (
+            !Number.isFinite(n) ||
+            (f === "latitude" && (n < -90 || n > 90)) ||
+            (f === "longitude" && (n < -180 || n > 180)) ||
+            ((f === "holes" || f === "par") && (!Number.isInteger(n) || n < 1 || n > 200))
+          ) {
+            return c.json({ error: "INVALID_NUMBER", message: `Invalid value for ${f}.` }, 400);
+          }
+          next[f] = n;
+        }
+      } else if (f === "course_type") {
+        next[f] = normalizeCourseType(body[f]);
       } else {
         next[f] = String(body[f] ?? "").trim() || null;
       }
+    }
+    if (!next.club_name || !next.name || !next.country) {
+      return c.json(
+        { error: "MISSING_REQUIRED", message: "Club name, course name, and country are required." },
+        400,
+      );
     }
 
     const displayName = formatAdminCourseLabel(next);
@@ -806,10 +904,17 @@ export function createCoursesRoutes({ sql }) {
   // DELETE /api/courses/:id/photos/:photoId
   app.delete("/:id/photos/:photoId", async (c) => {
     const admin = c.get("admin");
+    const courseId = Number(c.req.param("id"));
     const photoId = Number(c.req.param("photoId"));
+    if (!Number.isInteger(courseId) || courseId < 1 || !Number.isInteger(photoId) || photoId < 1) {
+      return c.json({ error: "INVALID_ID" }, 400);
+    }
     const rows = await sql(
-      `UPDATE course_photos SET deleted_at = NOW(), moderated_by_admin_id = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING id, course_id, image_url`,
-      [admin.id, photoId],
+      `UPDATE course_photos
+          SET deleted_at = NOW(), moderated_by_admin_id = $1
+        WHERE id = $2 AND course_id = $3 AND deleted_at IS NULL
+        RETURNING id, course_id, image_url`,
+      [admin.id, photoId, courseId],
     );
     if (!rows.length) return c.json({ error: "NOT_FOUND" }, 404);
     await writeAuditLog(sql, {

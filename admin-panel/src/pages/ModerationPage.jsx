@@ -6,14 +6,7 @@ import { Badge } from "../components/Badge.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { Pagination, PAGE_SIZE } from "../components/Pagination.jsx";
-
-function resolveAdminImageUrl(url) {
-  if (!url) return url;
-  if (/\.(heic|heif)(\?|#|$)/i.test(url)) {
-    return `/api/moderation/media-proxy?url=${encodeURIComponent(url)}`;
-  }
-  return url;
-}
+import { SafeAdminImage, resolveAdminImageUrl } from "../components/SafeAdminImage.jsx";
 
 export function ModerationPage({ onCountsChanged }) {
   const toast = useToast();
@@ -210,8 +203,8 @@ export function ModerationPage({ onCountsChanged }) {
                           title="Click to enlarge image"
                           className="group relative block overflow-hidden rounded-lg border border-hl-border focus:outline-none focus:ring-2 focus:ring-hl-green"
                         >
-                          <img
-                            src={resolveAdminImageUrl(mediaList[0])}
+                          <SafeAdminImage
+                            src={mediaList[0]}
                             alt="Reported content"
                             className="h-24 w-28 object-cover transition group-hover:scale-105"
                           />
@@ -230,7 +223,7 @@ export function ModerationPage({ onCountsChanged }) {
                                 onClick={() => setPreviewImage({ url: resolveAdminImageUrl(url), caption: item.content_text, title: item.course_label || item.community_name || "Reported Image" })}
                                 className="h-7 w-7 shrink-0 overflow-hidden rounded border border-hl-border"
                               >
-                                <img src={resolveAdminImageUrl(url)} alt="" className="h-full w-full object-cover" />
+                                <SafeAdminImage src={url} alt="" className="h-full w-full object-cover" fallbackLabel="—" />
                               </button>
                             ))}
                           </div>
@@ -402,10 +395,10 @@ export function ModerationPage({ onCountsChanged }) {
       >
         {previewImage && (
           <div className="space-y-3">
-            <img
+            <SafeAdminImage
               src={previewImage.url}
               alt="Full-size reported content"
-              className="max-h-[70vh] w-full rounded-lg border border-hl-border object-contain bg-black/5"
+              className="max-h-[70vh] w-full rounded-lg border border-hl-border object-contain bg-black/5 min-h-[160px]"
             />
             {previewImage.caption && (
               <p className="text-sm text-hl-secondary whitespace-pre-line">{previewImage.caption}</p>

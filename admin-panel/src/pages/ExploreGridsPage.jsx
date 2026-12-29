@@ -28,7 +28,7 @@ export function ExploreGridsPage() {
       const data = await apiRequest("/api/explore-grids");
       setGrids(data.grids || []);
     } catch (err) {
-      toast.error(err.message || "Failed to load Explore browse grids");
+      toast.push(err.message || "Failed to load Explore browse grids", "error");
     } finally {
       setLoading(false);
     }
@@ -47,13 +47,13 @@ export function ExploreGridsPage() {
         body: { is_visible: nextVisible },
       });
       setGrids(data.grids || []);
-      toast.success(
+      toast.push(
         nextVisible
           ? `"${grid.label}" is now visible on the app Explore page.`
           : `"${grid.label}" is now hidden from the app Explore page.`,
       );
     } catch (err) {
-      toast.error(err.message || "Could not update visibility");
+      toast.push(err.message || "Could not update visibility", "error");
     } finally {
       setBusyKey(null);
     }
@@ -73,9 +73,9 @@ export function ExploreGridsPage() {
         body: { order: next.map((g) => g.grid_key) },
       });
       setGrids(data.grids || next);
-      toast.success("Explore grid order updated.");
+      toast.push("Explore grid order updated.");
     } catch (err) {
-      toast.error(err.message || "Could not reorder grids");
+      toast.push(err.message || "Could not reorder grids", "error");
       load();
     } finally {
       setBusyKey(null);
@@ -90,7 +90,7 @@ export function ExploreGridsPage() {
 
   const saveEdit = async (grid) => {
     if (!editLabel.trim() || !editSubtitle.trim()) {
-      toast.error("Both heading and subtitle are required.");
+      toast.push("Both heading and subtitle are required.", "error");
       return;
     }
     setBusyKey(grid.grid_key);
@@ -104,9 +104,9 @@ export function ExploreGridsPage() {
       });
       setGrids(data.grids || []);
       setEditingKey(null);
-      toast.success("Explore grid wording saved.");
+      toast.push("Explore grid wording saved.");
     } catch (err) {
-      toast.error(err.message || "Could not save changes");
+      toast.push(err.message || "Could not save changes", "error");
     } finally {
       setBusyKey(null);
     }

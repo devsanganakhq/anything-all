@@ -29,7 +29,7 @@ export async function GET(request) {
 								window.ReactNativeWebView.postMessage(JSON.stringify(message));
 							}
 							if (window.parent && window.parent !== window) {
-								window.parent.postMessage(message, '*');
+								window.parent.postMessage(message, window.location.origin);
 							}
 						})();
 					</script>
@@ -41,6 +41,8 @@ export async function GET(request) {
 				headers: {
 					'Content-Type': 'text/html',
 					'Cache-Control': 'no-store',
+					'X-Frame-Options': 'DENY',
+					'Content-Security-Policy': "frame-ancestors 'none'",
 				},
 			}
 		);
@@ -80,7 +82,7 @@ export async function GET(request) {
 							return;
 						}
 						if (window.parent && window.parent !== window) {
-							window.parent.postMessage(message, '*');
+							window.parent.postMessage(message, window.location.origin);
 						} else {
 							window.location.replace('/api/auth/token');
 						}
@@ -93,6 +95,8 @@ export async function GET(request) {
 			headers: {
 				'Content-Type': 'text/html',
 				'Cache-Control': 'no-store',
+				'X-Frame-Options': 'DENY',
+				'Content-Security-Policy': "frame-ancestors 'none'",
 			},
 		}
 	);

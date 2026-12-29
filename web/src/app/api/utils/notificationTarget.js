@@ -1,6 +1,7 @@
 export function notificationTarget(n) {
   const type = n.notification_type;
   if (type === 'friend_request') return '/friends';
+  if (type === 'round_tag' && n.round_tag_round_id) return null;
   if (n.community_id) {
     if (type === 'community_message') return `/communities/${n.community_id}?tab=CHAT`;
     if (n.community_post_id) return `/communities/${n.community_id}?postId=${n.community_post_id}${type.endsWith('comment') ? '&openComments=1' : ''}`;

@@ -55,6 +55,7 @@ export function CoursesPage() {
 
   const [hideTarget, setHideTarget] = useState(null);
   const [hideReason, setHideReason] = useState("");
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
 
   const loadCourses = useCallback(async () => {
     const request = ++latest.current;
@@ -103,9 +104,10 @@ export function CoursesPage() {
         country: c.country || "",
         latitude: c.latitude != null ? String(c.latitude) : "",
         longitude: c.longitude != null ? String(c.longitude) : "",
-        course_type: c.course_type
-          ? c.course_type.charAt(0).toUpperCase() + c.course_type.slice(1)
-          : "Links",
+        course_type:
+          ["Links", "Heathland", "Parkland", "Downland", "Moorland", "Desert", "Cliff/Coastal", "Woodland", "Mountain", "Resort", "Other"].find(
+            (opt) => opt.toLowerCase() === String(c.course_type || "").trim().toLowerCase(),
+          ) || "Links",
         holes: c.holes != null ? String(c.holes) : "18",
         par: c.par != null ? String(c.par) : "",
         website: c.website || "",
@@ -148,7 +150,8 @@ export function CoursesPage() {
   };
 
   const handleToggleVisibility = async () => {
-    if (!hideTarget) return;
+    if (!hideTarget || togglingVisibility) return;
+    setTogglingVisibility(true);
     try {
       await apiRequest(`/api/courses/${hideTarget.id}/visibility`, {
         method: "PATCH",
@@ -160,6 +163,8 @@ export function CoursesPage() {
       loadCourses();
     } catch (err) {
       toast.push(err.message || "Failed to update visibility", "error");
+    } finally {
+      setTogglingVisibility(false);
     }
   };
 
@@ -333,13 +338,13 @@ export function CoursesPage() {
             >
               Cancel
             </button>
-            <button type="button" onClick={handleSave} disabled={saving || uploads > 0} className="hl-btn-primary">
+            <button type="submit" form="admin-course-form" disabled={saving || uploads > 0} className="hl-btn-primary">
               {uploads > 0 ? "Uploading..." : saving ? "Saving..." : editingId ? "Save Changes" : "Create Course"}
             </button>
           </>
         }
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form id="admin-course-form" onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-hl-secondary mb-1">Club Name *</label>
@@ -535,10 +540,11 @@ export function CoursesPage() {
             </button>
             <button
               type="button"
+              disabled={togglingVisibility}
               onClick={handleToggleVisibility}
               className={hideTarget?.is_hidden ? "hl-btn-primary" : "hl-btn-danger"}
             >
-              {hideTarget?.is_hidden ? "Make Visible" : "Hide Course"}
+              {togglingVisibility ? "Saving..." : hideTarget?.is_hidden ? "Make Visible" : "Hide Course"}
             </button>
           </>
         }

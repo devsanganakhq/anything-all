@@ -137,26 +137,32 @@ export function createClaimsRoutes({ sql }) {
       );
     }
 
-    const rows = await sql(`SELECT * FROM club_claims WHERE id = $1 LIMIT 1`, [id]);
-    if (!rows.length) return c.json({ error: "NOT_FOUND", message: "Claim not found." }, 404);
-    const existing = rows[0];
-
-    if (action === "approve") {
-      const dup = await sql(
-        `SELECT id FROM club_claims WHERE course_id = $1 AND status = 'approved' AND id <> $2 LIMIT 1`,
-        [existing.course_id, id],
-      );
-      if (dup.length) {
-        return c.json(
-          { error: "ALREADY_CLAIMED", message: "This course already has an approved club claim." },
-          409,
-        );
-      }
-    }
-
     const nextStatus = action === "approve" ? "approved" : action === "reject" ? "rejected" : "revoked";
 
-    const updated = await sql.transaction(async (tx) => {
+    const result = await sql.transaction(async (tx) => {
+      const locked = await tx(`SELECT * FROM club_claims WHERE id = $1 FOR UPDATE`, [id]);
+      if (!locked.length) return { error: "NOT_FOUND", status: 404, message: "Claim not found." };
+      const existing = locked[0];
+
+      if (action === "approve") {
+        if (existing.status === "approved") {
+          return { error: "ALREADY_APPROVED", status: 409, message: "This claim is already approved." };
+        }
+        const dup = await tx(
+          `SELECT id FROM club_claims WHERE course_id = $1 AND status = 'approved' AND id <> $2 LIMIT 1`,
+          [existing.course_id, id],
+        );
+        if (dup.length) {
+          return {
+            error: "ALREADY_CLAIMED",
+            status: 409,
+            message: "This course already has an approved club claim.",
+          };
+        }
+      } else if (action === "revoke" && existing.status !== "approved") {
+        return { error: "NOT_APPROVED", status: 409, message: "Only approved claims can be revoked." };
+      }
+
       const [claim] = await tx(
         `UPDATE club_claims
          SET status = $1,
@@ -181,9 +187,33 @@ export function createClaimsRoutes({ sql }) {
           ]);
         }
       } else if (action === "revoke") {
-        await tx(`UPDATE courses SET is_claimed = false, updated_at = NOW() WHERE id = $1`, [
-          existing.course_id,
-        ]);
+        if (existing.apply_to_all_club_courses && existing.hl_club_id) {
+          await tx(
+            `UPDATE courses c
+                SET is_claimed = false, updated_at = NOW()
+              WHERE (c.hl_club_id = $1 OR c.id = $2)
+                AND NOT EXISTS (
+                  SELECT 1 FROM club_claims oc
+                   WHERE oc.status = 'approved'
+                     AND oc.id <> $3
+                     AND (oc.course_id = c.id OR (oc.apply_to_all_club_courses = true AND oc.hl_club_id = c.hl_club_id))
+                )`,
+            [existing.hl_club_id, existing.course_id, id],
+          );
+        } else {
+          await tx(
+            `UPDATE courses c
+                SET is_claimed = false, updated_at = NOW()
+              WHERE c.id = $1
+                AND NOT EXISTS (
+                  SELECT 1 FROM club_claims oc
+                   WHERE oc.status = 'approved'
+                     AND oc.id <> $2
+                     AND (oc.course_id = c.id OR (oc.apply_to_all_club_courses = true AND oc.hl_club_id = c.hl_club_id))
+                )`,
+            [existing.course_id, id],
+          );
+        }
       }
 
       await writeAuditLog(tx, {
@@ -199,10 +229,14 @@ export function createClaimsRoutes({ sql }) {
         userAgent: getUserAgent(c),
       });
 
-      return claim;
+      return { claim };
     });
 
-    return c.json({ ok: true, claim: updated });
+    if (result.error) {
+      return c.json({ error: result.error, message: result.message }, result.status);
+    }
+
+    return c.json({ ok: true, claim: result.claim });
   });
 
   return app;

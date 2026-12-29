@@ -15,6 +15,9 @@ function useUpload() {
           const proxyBaseUrl =
             process.env.EXPO_PUBLIC_BASE_URL ||
             process.env.EXPO_PUBLIC_PROXY_BASE_URL;
+          if (!proxyBaseUrl) {
+            throw new Error("Upload service URL is not configured");
+          }
           const formData = new FormData();
           formData.append("file", asset.file);
           response = await globalThis.fetch(
@@ -30,6 +33,9 @@ function useUpload() {
           const proxyBaseUrl =
             process.env.EXPO_PUBLIC_BASE_URL ||
             process.env.EXPO_PUBLIC_PROXY_BASE_URL;
+          if (!proxyBaseUrl) {
+            throw new Error("Upload service URL is not configured");
+          }
           // Let the native HTTP client derive Host from the upload URL.
           // Empty or stale proxy host headers can route Vercel to a missing deployment.
           const headers = {};

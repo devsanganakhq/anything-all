@@ -36,10 +36,22 @@ export async function POST(request) {
       firstName: user.first_name,
     });
 
+    if (!result.emailSent) {
+      return Response.json(
+        {
+          ok: false,
+          alreadyVerified: false,
+          emailSent: false,
+          error: "Verification email delivery is temporarily unavailable. Please try again shortly.",
+        },
+        { status: 503 },
+      );
+    }
+
     return Response.json({
       ok: true,
       alreadyVerified: false,
-      emailSent: result.emailSent,
+      emailSent: true,
       expiresAt: result.expiresAt.toISOString(),
     });
   } catch (error) {

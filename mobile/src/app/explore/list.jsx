@@ -219,18 +219,19 @@ export default function ExploreCourseListScreen() {
     mappedCourses,
     mapViewport,
   );
+  const framedKeyRef = useRef("");
+  const currentListKey = `${kind}|${id}|${country}|${filterKey}|${filterValue}|${query}|${viewMode}`;
 
   useEffect(() => {
+    if (viewMode !== "map" || !mappedCourses.length) return;
+    if (framedKeyRef.current === currentListKey) return;
+    framedKeyRef.current = currentListKey;
     setMapViewport(fitRegion);
-  }, [fitRegion]);
-
-  useEffect(() => {
-    if (viewMode !== "map") return;
     const t = setTimeout(() => {
       mapRef.current?.animateToRegion(fitRegion, 350);
     }, 80);
     return () => clearTimeout(t);
-  }, [viewMode, fitRegion]);
+  }, [viewMode, currentListKey, mappedCourses.length, fitRegion]);
 
   const handleRegionChangeComplete = useCallback((region) => {
     setMapViewport((prev) => {

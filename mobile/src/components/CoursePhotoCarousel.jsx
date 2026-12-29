@@ -338,16 +338,18 @@ export function CoursePhotoCarousel({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {current.id && (
             <>
-              <TouchableOpacity
-                onPress={() => openReport(current.id)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Flag
-                  size={13}
-                  color="rgba(255,255,255,0.6)"
-                  strokeWidth={1.8}
-                />
-              </TouchableOpacity>
+              {!current.is_pending && current.moderation_status !== "pending" && (
+                <TouchableOpacity
+                  onPress={() => openReport(current.id)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Flag
+                    size={13}
+                    color="rgba(255,255,255,0.6)"
+                    strokeWidth={1.8}
+                  />
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 onPress={() => handleLike(current.id)}
@@ -492,8 +494,14 @@ function GalleryModal({
 }) {
   const [idx, setIdx] = useState(initialIndex);
 
+  const scrollRef = React.useRef(null);
+  const positionedRef = React.useRef(false);
+
   React.useEffect(() => {
-    if (visible) setIdx(initialIndex);
+    if (visible) {
+      positionedRef.current = false;
+      setIdx(initialIndex);
+    }
   }, [visible, initialIndex]);
 
   // Keep hooks unconditional — derive photo after all hooks
@@ -535,15 +543,26 @@ function GalleryModal({
 
         {/* Image — horizontal pager */}
         <ScrollView
+          ref={scrollRef}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           style={{ flex: 1, flexGrow: 1 }}
+          onContentSizeChange={() => {
+            if (positionedRef.current) return;
+            positionedRef.current = true;
+            if (initialIndex > 0) {
+              scrollRef.current?.scrollTo({
+                x: initialIndex * SCREEN_W,
+                y: 0,
+                animated: false,
+              });
+            }
+          }}
           onMomentumScrollEnd={(e) => {
             const newIdx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_W);
             setIdx(newIdx);
           }}
-          contentOffset={{ x: idx * SCREEN_W, y: 0 }}
           scrollEventThrottle={16}
         >
           {photos.map((p, i) => (

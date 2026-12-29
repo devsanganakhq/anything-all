@@ -6,6 +6,7 @@ import { activities } from "@/app/api/utils/activity/http";
 import sql from "@/app/api/utils/sql";
 import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
 import { visibleHomeClub } from "@/app/api/utils/homeClub";
+import { hasRoundTagsTable } from "@/app/api/utils/roundTags";
 
 export async function GET(request, { params }) {
   const targetId = parseInt(params.userId, 10);
@@ -125,12 +126,16 @@ export async function GET(request, { params }) {
         )
       : [];
     // Passport tab counts for other golfers (#2/#6/#20).
+    const hasTags = canSeeActivity ? await hasRoundTagsTable() : false;
+    const roundsCountSql = hasTags
+      ? `((SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) + (SELECT COUNT(*)::int FROM course_round_tags WHERE tagged_user_id=$1 AND status='accepted'))`
+      : `(SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1)`;
     const [passportCounts] = canSeeActivity
       ? await sql(
           `SELECT
              (SELECT COUNT(*)::int FROM played_courses WHERE user_id=$1) AS played_count,
              (SELECT COUNT(*)::int FROM wishlist WHERE user_id=$1) AS wishlist_count,
-             (SELECT COUNT(*)::int FROM course_rounds WHERE user_id=$1) AS rounds_count,
+             ${roundsCountSql} AS rounds_count,
              (SELECT COUNT(*)::int FROM course_reviews WHERE user_id=$1 AND deleted_at IS NULL) AS reviews_count,
              (SELECT COUNT(*)::int FROM list_completion_awards WHERE user_id=$1 AND active) AS lists_completed,
              (SELECT COUNT(*)::int FROM curated_lists WHERE is_published) AS lists_total`,

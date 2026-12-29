@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity, ActivityIndicator, Alert } from "react-native";
 import { Mail } from "lucide-react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { Colors, Radius } from "@/constants/theme";
 
 /**
@@ -8,6 +9,7 @@ import { Colors, Radius } from "@/constants/theme";
  * is not yet verified (Addition D). Users can still use the full app.
  */
 export function EmailVerificationBanner({ email }) {
+  const queryClient = useQueryClient();
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -22,6 +24,15 @@ export function EmailVerificationBanner({ email }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || "Could not send verification email.");
+      }
+      if (data?.alreadyVerified) {
+        queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+        queryClient.invalidateQueries({ queryKey: ["profile"] });
+        Alert.alert("Email Already Verified", "Your email address is already verified.");
+        return;
+      }
+      if (!data?.emailSent) {
+        throw new Error(data?.error || "Verification email could not be delivered right now.");
       }
       setSent(true);
       Alert.alert(

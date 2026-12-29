@@ -303,6 +303,16 @@ export function createCommunitiesRoutes({ sql }) {
         `UPDATE communities SET post_count = GREATEST(0, COALESCE(post_count, 0) - 1) WHERE id = $1`,
         [communityId],
       );
+      // Also hide the mirrored feed_posts row so it disappears immediately from Home feed
+      await tx(
+        `UPDATE feed_posts
+            SET deleted_at = COALESCE(deleted_at, NOW()),
+                removed_by_admin_id = $1,
+                removal_reason = 'Removed via Communities moderation'
+          WHERE community_id = $2
+            AND metadata->>'community_post_id' = $3`,
+        [admin.id, communityId, String(postId)],
+      );
       // Any open report about it is settled by this removal.
       await tx(
         `UPDATE community_reports

@@ -42,7 +42,7 @@ export default function RootLayout() {
   }, [initiate]);
 
   useEffect(() => {
-    if (!isReady || !isAuthenticated) return;
+    if (!isReady) return;
     let active = true;
     claimInitialDeepLinkTarget().then(({ target, alreadyConsumed }) => {
       if (active && target && !alreadyConsumed) {
@@ -57,7 +57,7 @@ export default function RootLayout() {
       active = false;
       sub.remove();
     };
-  }, [isReady, isAuthenticated, router]);
+  }, [isReady, router]);
 
   // The native splash is hidden by <SplashFade> once it is drawn on top (#1).
   if (!isReady) {
