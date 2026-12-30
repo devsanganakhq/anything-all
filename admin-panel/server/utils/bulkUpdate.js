@@ -18,6 +18,7 @@ import {
   parseSpreadsheetInput,
   MAX_IMPORT_ROWS,
   VALID_COURSE_STATUSES,
+  normalizeCourseStatus,
   isClosedWebsiteMarker,
 } from "./bulkImport.js";
 import { formatAdminCourseLabel } from "./formatCourse.js";
@@ -482,8 +483,8 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
           candidate.course_type = VALID_COURSE_TYPES.has(normType) ? normType : raw.trim();
         }
       } else if (col === "course_status") {
-        const normStatus = raw.toLowerCase();
-        if (!VALID_COURSE_STATUSES.has(normStatus)) {
+        const normStatus = normalizeCourseStatus(raw);
+        if (!normStatus || !VALID_COURSE_STATUSES.has(normStatus)) {
           errors.push(`Invalid course_status "${raw}".`);
         } else {
           candidate.course_status = normStatus;

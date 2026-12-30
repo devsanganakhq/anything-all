@@ -110,6 +110,16 @@ export const VALID_COURSE_STATUSES = new Set([
   "under_construction",
 ]);
 
+export function normalizeCourseStatus(raw) {
+  const s = String(raw ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!s || s === "open" || s === "operating" || s === "live" || s === "active") return "active";
+  if (s === "closed" || s === "closed_permanently") return "closed";
+  if (s === "permanently_closed") return "permanently_closed";
+  if (s === "temporarily_closed" || s === "temp_closed") return "temporarily_closed";
+  if (s === "under_construction" || s === "in_construction" || s === "construction") return "under_construction";
+  return s;
+}
+
 export function isClosedWebsiteMarker(str) {
   return /^\*?\s*closed\s*\*?$/i.test(String(str ?? "").trim());
 }
@@ -196,15 +206,60 @@ export function parseSpreadsheetInput({ filename = "upload.csv", csvText = null,
     }
     try {
       const wb = XLSX.read(fileBuffer, { type: "buffer", raw: false });
-      const targetSheet =
-        wb.SheetNames.find((n) => String(n).trim().toLowerCase() === "master") ||
-        wb.SheetNames[0];
+      const preferredNames = [
+        "master",
+        "course_master",
+        "master_courses",
+        "developer_import",
+        "courses",
+      ];
+      let targetSheet = null;
+      for (const pref of preferredNames) {
+        const hit = wb.SheetNames.find(
+          (n) => String(n).trim().toLowerCase() === pref,
+        );
+        if (hit) {
+          targetSheet = hit;
+          break;
+        }
+      }
+      const hasCourseHeaders = (row) => {
+        if (!Array.isArray(row)) return false;
+        const set = new Set(
+          row.map((c) => String(c ?? "").trim().toLowerCase().replace(/\s+/g, "_")),
+        );
+        return set.has("club_name") && (set.has("country") || set.has("hl_course_id"));
+      };
+      if (!targetSheet) {
+        for (const name of wb.SheetNames) {
+          const preview = XLSX.utils.sheet_to_json(wb.Sheets[name], {
+            header: 1,
+            defval: "",
+            range: 0,
+          }).slice(0, 6);
+          if (preview.some(hasCourseHeaders)) {
+            targetSheet = name;
+            break;
+          }
+        }
+      }
+      targetSheet = targetSheet || wb.SheetNames[0];
       if (!targetSheet) return { parseError: "Spreadsheet contains no worksheets." };
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[targetSheet], {
+      let rows = XLSX.utils.sheet_to_json(wb.Sheets[targetSheet], {
         header: 1,
         defval: "",
         blankrows: true,
       });
+      // If row 0 is a title banner (e.g. "Heathland Links — Canada Master...") and a
+      // real header row appears within rows 1..5, start from that header row.
+      if (rows.length > 1 && !hasCourseHeaders(rows[0])) {
+        for (let r = 1; r < Math.min(rows.length, 6); r++) {
+          if (hasCourseHeaders(rows[r])) {
+            rows = rows.slice(r);
+            break;
+          }
+        }
+      }
       return { rows };
     } catch {
       return { parseError: "Unable to parse Excel file. Ensure it is a valid .xlsx workbook." };
@@ -425,7 +480,7 @@ export async function validateBulkCourses(sql, input) {
       }
     }
 
-    const courseStatus = (record.course_status || "active").toLowerCase();
+    const courseStatus = normalizeCourseStatus(record.course_status || "active");
     if (!VALID_COURSE_STATUSES.has(courseStatus)) {
       errors.push(`Invalid course_status "${record.course_status}".`);
     }
