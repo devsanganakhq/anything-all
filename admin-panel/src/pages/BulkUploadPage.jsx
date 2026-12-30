@@ -244,7 +244,12 @@ export function BulkUploadPage() {
               onChange={(e) => {
                 const next = e.target.value;
                 setSelectedCountry(next);
-                if (file && next) runValidation(file, next);
+                if (!next) {
+                  setReport(null);
+                  setCommitResult(null);
+                  return;
+                }
+                if (file) runValidation(file, next);
               }}
               className="hl-input"
             >
@@ -255,6 +260,9 @@ export function BulkUploadPage() {
                 </option>
               ))}
             </select>
+            <p className="mt-1 text-[11px] text-hl-muted">
+              Adding a brand-new country? Switch to <strong>Bulk Upload (New)</strong> above.
+            </p>
           </div>
         )}
 
@@ -519,7 +527,7 @@ export function BulkUploadPage() {
                         {r.noMapLocation ? (
                           <Badge tone="gold">No map location</Badge>
                         ) : (
-                          `${r.normalized?.latitude ?? "—"}, ${r.normalized?.longitude ?? "—"}`
+                          `${r.latitude ?? r.normalized?.latitude ?? "—"}, ${r.longitude ?? r.normalized?.longitude ?? "—"}`
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-hl-danger">

@@ -20,7 +20,10 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const tab = String(searchParams.get("tab") || "friends").toLowerCase() === "all" ? "all" : "friends";
   const q = String(searchParams.get("q") || "").trim();
-  const like = q ? `%${q}%` : null;
+  const rawLimit = Number(searchParams.get("limit"));
+  const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 100;
+  const escaped = q.replace(/[\\%_]/g, "\\$&");
+  const like = q ? `%${escaped}%` : null;
 
   try {
     if (tab === "friends") {
@@ -31,7 +34,8 @@ export async function GET(request) {
                 u.last_name,
                 u.profile_photo_url AS avatar,
                 u.location,
-                true AS is_friend
+                true AS is_friend,
+                COUNT(*) OVER()::int AS _total
            FROM users u
           WHERE u.id <> $1
             AND COALESCE(u.is_suspended, false) = false
@@ -49,10 +53,12 @@ export async function GET(request) {
             )
             AND ($2::text IS NULL OR CONCAT_WS(' ', u.first_name, u.last_name) ILIKE $2)
           ORDER BY u.first_name ASC NULLS LAST, u.last_name ASC NULLS LAST, u.id ASC
-          LIMIT 50`,
-        [userId, like],
+          LIMIT $3`,
+        [userId, like, limit],
       );
-      return Response.json({ tab, users: rows });
+      const total = rows[0]?._total ?? 0;
+      const users = rows.map(({ _total, ...u }) => u);
+      return Response.json({ tab, total, users });
     }
 
     // tab === "all" — public accounts only (private non-friends strictly excluded!)
@@ -68,7 +74,8 @@ export async function GET(request) {
                  WHERE f.status = 'accepted'
                    AND ((f.user_id = $1 AND f.friend_id = u.id)
                      OR (f.friend_id = $1 AND f.user_id = u.id))
-              ) AS is_friend
+              ) AS is_friend,
+              COUNT(*) OVER()::int AS _total
          FROM users u
         WHERE u.id <> $1
           AND COALESCE(u.is_suspended, false) = false
@@ -81,10 +88,12 @@ export async function GET(request) {
           )
           AND ($2::text IS NULL OR CONCAT_WS(' ', u.first_name, u.last_name) ILIKE $2)
         ORDER BY is_friend DESC, u.first_name ASC NULLS LAST, u.last_name ASC NULLS LAST, u.id ASC
-        LIMIT 50`,
-      [userId, like],
+        LIMIT $3`,
+      [userId, like, limit],
     );
-    return Response.json({ tab, users: rows });
+    const total = rows[0]?._total ?? 0;
+    const users = rows.map(({ _total, ...u }) => u);
+    return Response.json({ tab, total, users });
   } catch (error) {
     console.error("Taggable users GET error:", error);
     return Response.json({ error: "Unable to load golfers" }, { status: 500 });

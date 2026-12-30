@@ -58,6 +58,17 @@ const HEADER_ALIASES = {
   hl_club_id: "hl_club_id",
   course_status: "course_status",
   status: "course_status",
+  // Optional green fee columns (accepted so unified country templates work in both Upload & Update)
+  green_fee_currency: "green_fee_currency",
+  green_fee_year: "green_fee_year",
+  min_18h_green_fee: "min_18h_green_fee",
+  min_fee_basis: "min_fee_basis",
+  max_18h_green_fee: "max_18h_green_fee",
+  max_fee_basis: "max_fee_basis",
+  fee_coverage_status: "fee_coverage_status",
+  green_fee_source_url: "green_fee_source_url",
+  green_fee_verified_at: "green_fee_verified_at",
+  fee_notes: "fee_notes",
 };
 
 // course_name may be blank for single-course clubs (defaults to club_name).
@@ -74,6 +85,17 @@ const VALID_COURSE_TYPES = new Set([
   "Woodland",
   "Mountain",
   "Resort",
+  "Compact",
+  "Inland links",
+  "Pitch and putt",
+  "Forest",
+  "Parkland/forest",
+  "Academy course",
+  "Polder/parkland",
+  "Executive",
+  "Par 3",
+  "Seaside",
+  "Alpine",
   "Other",
 ]);
 const VALID_COURSE_TYPES_MAP = new Map(
@@ -174,9 +196,11 @@ export function parseSpreadsheetInput({ filename = "upload.csv", csvText = null,
     }
     try {
       const wb = XLSX.read(fileBuffer, { type: "buffer", raw: false });
-      const firstSheet = wb.SheetNames[0];
-      if (!firstSheet) return { parseError: "Spreadsheet contains no worksheets." };
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], {
+      const targetSheet =
+        wb.SheetNames.find((n) => String(n).trim().toLowerCase() === "master") ||
+        wb.SheetNames[0];
+      if (!targetSheet) return { parseError: "Spreadsheet contains no worksheets." };
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[targetSheet], {
         header: 1,
         defval: "",
         blankrows: true,
@@ -384,17 +408,19 @@ export async function validateBulkCourses(sql, input) {
     let par = null;
     if (record.par) {
       par = Number(record.par);
-      if (!Number.isInteger(par) || par < 27 || par > 90) {
-        errors.push("Par must be a whole number between 27 and 90.");
+      if (!Number.isInteger(par) || par < 12 || par > 90) {
+        errors.push("Par must be a whole number between 12 and 90.");
       }
     }
 
     if (record.course_type) {
-      const canonicalType = VALID_COURSE_TYPES_MAP.get(record.course_type.toLowerCase());
-      if (!canonicalType) {
-        errors.push(`Unsupported course_type "${record.course_type}".`);
+      if (isFormulaInjection(record.course_type)) {
+        errors.push('Field "course_type" starts with a disallowed spreadsheet formula character.');
+      } else if (record.course_type.length > 60) {
+        errors.push("course_type must be 60 characters or fewer.");
       } else {
-        record.course_type = canonicalType;
+        const canonicalType = VALID_COURSE_TYPES_MAP.get(record.course_type.toLowerCase());
+        record.course_type = canonicalType || record.course_type.trim();
       }
     }
 

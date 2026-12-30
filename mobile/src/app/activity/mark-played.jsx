@@ -118,19 +118,30 @@ export default function MarkPlayedScreen() {
   const [taggedPartners, setTaggedPartners] = useState([]); // [{ id, name }]
   const [tagTab, setTagTab] = useState("friends"); // "friends" | "all"
   const [friendFilter, setFriendFilter] = useState("");
+  const [tagVisibleCount, setTagVisibleCount] = useState(10);
+  useEffect(() => {
+    setTagVisibleCount(10);
+  }, [tagTab, friendFilter]);
   const taggedFriendIds = taggedPartners.map((p) => p.id);
+  const tagFetchLimit = Math.min(200, Math.max(50, tagVisibleCount + 20));
   const { data: taggableData, isFetching: loadingTaggable } = useQuery({
-    queryKey: ["round-taggable", tagTab, friendFilter.trim()],
+    queryKey: ["round-taggable", tagTab, friendFilter.trim(), tagFetchLimit],
     enabled: !isList && !isEdit && mode === "round",
     queryFn: async () => {
-      const qs = new URLSearchParams({ tab: tagTab });
+      const qs = new URLSearchParams({
+        tab: tagTab,
+        limit: String(tagFetchLimit),
+      });
       if (friendFilter.trim()) qs.set("q", friendFilter.trim());
       const r = await fetch(`/api/activity/rounds/taggable?${qs.toString()}`);
-      if (!r.ok) return { users: [] };
+      if (!r.ok) return { users: [], total: 0 };
       return r.json();
     },
   });
   const taggableUsers = taggableData?.users ?? [];
+  const taggableTotal = taggableData?.total ?? taggableUsers.length;
+  const shownTaggableUsers = taggableUsers.slice(0, tagVisibleCount);
+  const remainingTaggable = Math.max(0, taggableTotal - shownTaggableUsers.length);
   const toggleTaggedFriend = useCallback((userObj) => {
     setTaggedPartners((prev) => {
       const exists = prev.some((p) => p.id === userObj.id);
@@ -733,39 +744,71 @@ export default function MarkPlayedScreen() {
                   </Text>
                 </View>
               ) : (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {taggableUsers.slice(0, 20).map((u) => {
-                    const selected = taggedFriendIds.includes(u.id);
-                    return (
-                      <TouchableOpacity
-                        key={u.id}
-                        onPress={() => toggleTaggedFriend(u)}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: selected }}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
-                          borderRadius: Radius.pill,
-                          backgroundColor: selected ? Colors.green : Colors.white,
-                          borderWidth: 1,
-                          borderColor: selected ? Colors.green : Colors.border,
-                        }}
-                      >
-                        <Text
+                <View>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    {shownTaggableUsers.map((u) => {
+                      const selected = taggedFriendIds.includes(u.id);
+                      return (
+                        <TouchableOpacity
+                          key={u.id}
+                          onPress={() => toggleTaggedFriend(u)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selected }}
                           style={{
-                            fontSize: 12,
-                            fontWeight: "600",
-                            color: selected ? Colors.ivory : Colors.textPrimary,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: Radius.pill,
+                            backgroundColor: selected ? Colors.green : Colors.white,
+                            borderWidth: 1,
+                            borderColor: selected ? Colors.green : Colors.border,
                           }}
                         >
-                          {selected ? `✓ ${u.name}` : u.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: selected ? Colors.ivory : Colors.textPrimary,
+                            }}
+                          >
+                            {selected ? `✓ ${u.name}` : u.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  {remainingTaggable > 0 && shownTaggableUsers.length < 200 ? (
+                    <TouchableOpacity
+                      onPress={() => setTagVisibleCount((c) => c + 20)}
+                      accessibilityRole="button"
+                      style={{
+                        marginTop: 10,
+                        alignSelf: "flex-start",
+                        paddingHorizontal: 14,
+                        paddingVertical: 8,
+                        borderRadius: Radius.pill,
+                        backgroundColor: Colors.ivoryDeep,
+                        borderWidth: 1,
+                        borderColor: Colors.border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "700",
+                          color: Colors.green,
+                        }}
+                      >
+                        {remainingTaggable >= 50
+                          ? "Show more (50+)"
+                          : remainingTaggable >= 20
+                            ? "Show more (20+)"
+                            : `Show more (${remainingTaggable})`}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               )}
             </View>

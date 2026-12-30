@@ -104,10 +104,7 @@ export function CoursesPage() {
         country: c.country || "",
         latitude: c.latitude != null ? String(c.latitude) : "",
         longitude: c.longitude != null ? String(c.longitude) : "",
-        course_type:
-          ["Links", "Heathland", "Parkland", "Downland", "Moorland", "Desert", "Clifftop", "Cliff/Coastal", "Woodland", "Mountain", "Resort", "Other"].find(
-            (opt) => opt.toLowerCase() === String(c.course_type || "").trim().toLowerCase(),
-          ) || "",
+        course_type: String(c.course_type || "").trim(),
         holes: c.holes != null ? String(c.holes) : "18",
         par: c.par != null ? String(c.par) : "",
         website: c.website || "",
@@ -450,18 +447,60 @@ export function CoursesPage() {
                 onChange={(e) => setForm({ ...form, course_type: e.target.value })}
                 className="hl-input"
               >
-                <option value="Links">Links</option>
-                <option value="Heathland">Heathland</option>
-                <option value="Parkland">Parkland</option>
-                <option value="Moorland">Moorland</option>
-                <option value="Clifftop">Clifftop</option>
-                <option value="Cliff/Coastal">Cliff/Coastal</option>
-                <option value="Downland">Downland</option>
-                <option value="Woodland">Woodland</option>
-                <option value="Mountain">Mountain</option>
-                <option value="Desert">Desert</option>
-                <option value="Resort">Resort</option>
-                <option value="Other">Other</option>
+                <option value="">— Select —</option>
+                {[
+                  "Links",
+                  "Inland links",
+                  "Heathland",
+                  "Parkland",
+                  "Parkland/forest",
+                  "Polder/parkland",
+                  "Forest",
+                  "Woodland",
+                  "Moorland",
+                  "Downland",
+                  "Clifftop",
+                  "Cliff/Coastal",
+                  "Mountain",
+                  "Desert",
+                  "Resort",
+                  "Compact",
+                  "Pitch and putt",
+                  "Academy course",
+                  "Executive",
+                  "Par 3",
+                  "Other",
+                  ...(form.course_type &&
+                  ![
+                    "Links",
+                    "Inland links",
+                    "Heathland",
+                    "Parkland",
+                    "Parkland/forest",
+                    "Polder/parkland",
+                    "Forest",
+                    "Woodland",
+                    "Moorland",
+                    "Downland",
+                    "Clifftop",
+                    "Cliff/Coastal",
+                    "Mountain",
+                    "Desert",
+                    "Resort",
+                    "Compact",
+                    "Pitch and putt",
+                    "Academy course",
+                    "Executive",
+                    "Par 3",
+                    "Other",
+                  ].includes(form.course_type)
+                    ? [form.course_type]
+                    : []),
+                ].map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
               </select>
             </div>
             <div>

@@ -80,6 +80,17 @@ const VALID_COURSE_TYPES = new Set([
   "Woodland",
   "Mountain",
   "Resort",
+  "Compact",
+  "Inland links",
+  "Pitch and putt",
+  "Forest",
+  "Parkland/forest",
+  "Academy course",
+  "Polder/parkland",
+  "Executive",
+  "Par 3",
+  "Seaside",
+  "Alpine",
   "Other",
 ]);
 
@@ -455,17 +466,19 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
         }
       } else if (col === "par") {
         const n = Number(raw);
-        if (!Number.isInteger(n) || n < 27 || n > 90) {
-          errors.push("Par must be a whole number between 27 and 90.");
+        if (!Number.isInteger(n) || n < 12 || n > 90) {
+          errors.push("Par must be a whole number between 12 and 90.");
         } else {
           candidate.par = n;
         }
       } else if (col === "course_type") {
-        const normType = normalizeCourseType(raw);
-        if (!VALID_COURSE_TYPES.has(normType)) {
-          errors.push(`Unsupported course_type "${raw}".`);
+        if (isFormulaInjection(raw)) {
+          errors.push('Field "course_type" starts with a disallowed spreadsheet formula character.');
+        } else if (raw.length > 60) {
+          errors.push("course_type must be 60 characters or fewer.");
         } else {
-          candidate.course_type = normType;
+          const normType = normalizeCourseType(raw);
+          candidate.course_type = VALID_COURSE_TYPES.has(normType) ? normType : raw.trim();
         }
       } else if (col === "course_status") {
         const normStatus = raw.toLowerCase();

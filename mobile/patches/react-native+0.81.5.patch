@@ -50,3 +50,55 @@ index 0000000..0000000 100644
      if (shouldVoidMethodsExecuteSync_) {
        TurboModulePerfLogger::syncMethodCallExecutionEnd(moduleName, methodName);
      } else {
+diff --git a/node_modules/react-native/Libraries/Text/Text.js b/node_modules/react-native/Libraries/Text/Text.js
+index 0000000..1111111 100644
+--- a/node_modules/react-native/Libraries/Text/Text.js
++++ b/node_modules/react-native/Libraries/Text/Text.js
+@@ -43,6 +43,7 @@ const TextImpl: component(
+   accessibilityLabel,
+   accessibilityState,
+   allowFontScaling,
++  maxFontSizeMultiplier = 1.5,
+   'aria-busy': ariaBusy,
+   'aria-checked': ariaChecked,
+   'aria-disabled': ariaDisabled,
+@@ -250,7 +251,8 @@ const TextImpl: component(
+           accessibilityLabel: _accessibilityLabel,
+           accessibilityState: _accessibilityState,
+           accessible: _accessible,
+           allowFontScaling: allowFontScaling !== false,
++          maxFontSizeMultiplier,
+           disabled: _disabled,
+           ellipsizeMode: ellipsizeMode ?? 'tail',
+           nativeID: _nativeID,
+@@ -283,7 +285,8 @@ const TextImpl: component(
+         accessibilityLabel={_accessibilityLabel}
+         accessibilityState={_accessibilityState}
+         accessible={_accessible}
+         allowFontScaling={allowFontScaling !== false}
++        maxFontSizeMultiplier={maxFontSizeMultiplier}
+         disabled={_disabled}
+         ellipsizeMode={ellipsizeMode ?? 'tail'}
+         nativeID={_nativeID}
+diff --git a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
+index 0000000..1111111 100644
+--- a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
++++ b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
+@@ -884,7 +884,8 @@ const TextInput: component(
+   ...props: React.ElementConfig<typeof InternalTextInput>
+ ) = function TextInput({
+   ref: forwardedRef,
+   allowFontScaling = true,
++  maxFontSizeMultiplier = 1.5,
+   rejectResponderTermination = true,
+   underlineColorAndroid = 'transparent',
+   autoComplete,
+@@ -903,7 +904,8 @@ const TextInput: component(
+ }) {
+   return (
+     <InternalTextInput
+       allowFontScaling={allowFontScaling}
++      maxFontSizeMultiplier={maxFontSizeMultiplier}
+       rejectResponderTermination={rejectResponderTermination}
+       underlineColorAndroid={underlineColorAndroid}
+       editable={readOnly !== undefined ? !readOnly : editable}

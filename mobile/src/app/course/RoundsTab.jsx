@@ -1,13 +1,15 @@
-import React from "react";
+import React, { useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Colors, Radius } from "@/constants/theme";
 import { UserAvatar } from "@/components/UserAvatar";
+import { ReviewPhotoLightbox } from "@/components/PhotoViewer";
 import { useMyProfileId } from "@/utils/useMyProfileId";
 export function RoundsTab({ rounds = [], courseId, courseName, onOpenReview }) {
   const router = useRouter();
   const currentUserId = useMyProfileId();
+  const [lightbox, setLightbox] = useState(null);
   return (
     <View>
       {rounds.map((r) => (
@@ -88,15 +90,25 @@ export function RoundsTab({ rounds = [], courseId, courseName, onOpenReview }) {
               </Text>
             </TouchableOpacity>
           ) : null}
-          <View style={{ flexDirection: "row", gap: 6, marginTop: 8 }}>
-            {(r.photos || []).map((uri) => (
-              <Image
-                key={uri}
-                source={{ uri }}
-                style={{ width: 80, height: 80, borderRadius: 6 }}
-              />
-            ))}
-          </View>
+          {Array.isArray(r.photos) && r.photos.length > 0 ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+              {r.photos.map((uri, i) => (
+                <TouchableOpacity
+                  key={`${uri}-${i}`}
+                  activeOpacity={0.85}
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={`View photo ${i + 1} of ${r.photos.length}`}
+                  onPress={() => setLightbox({ uri, index: i, photos: r.photos })}
+                >
+                  <Image
+                    source={{ uri }}
+                    style={{ width: 80, height: 80, borderRadius: 6 }}
+                    contentFit="cover"
+                  />
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
         </View>
       ))}
       {!rounds.length && (
@@ -122,6 +134,13 @@ export function RoundsTab({ rounds = [], courseId, courseName, onOpenReview }) {
           Record a round
         </Text>
       </TouchableOpacity>
+      {lightbox ? (
+        <ReviewPhotoLightbox
+          lightbox={lightbox}
+          photos={lightbox.photos || []}
+          onClose={() => setLightbox(null)}
+        />
+      ) : null}
     </View>
   );
 }

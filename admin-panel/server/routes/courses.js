@@ -116,7 +116,11 @@ export function createCoursesRoutes({ sql }) {
     }
     const report = await validateBulkCourses(sql, extracted);
     // Strip heavy normalized payloads to stay well below Vercel's 4.5 MB response cap
-    const safeRows = report.rows.map(({ normalized: _omit, ...rest }) => rest);
+    const safeRows = report.rows.map(({ normalized, ...rest }) => ({
+      ...rest,
+      latitude: normalized?.latitude ?? null,
+      longitude: normalized?.longitude ?? null,
+    }));
     return c.json({ ...report, rows: safeRows }, report.ok ? 200 : 422);
   });
 
