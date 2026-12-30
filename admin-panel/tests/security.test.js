@@ -420,15 +420,15 @@ describe("Heathland Links Standalone Admin Panel — Security, Penetration & Wor
     // Malformed CSV: unknown column, empty row, duplicate row, DB duplicate, (0,0) coords, formula injection -> 422 & 0 rows added
     const [{ count: countBefore }] = await sql(`SELECT COUNT(*)::int AS count FROM courses`);
 
-    const badUnknownCol = await req("/api/courses/import/commit", {
+    const badMissingCol = await req("/api/courses/import/commit", {
       method: "POST",
       cookie: editorCookie,
       body: {
         filename: "bad-cols.csv",
-        csv: "club_name,course_name,country,latitude,longitude,injected_col\nTest,Course,Scotland,56.3,-2.8,oops",
+        csv: "course_name,country,latitude,longitude,extra_notes\nCourse,Scotland,56.3,-2.8,ignored",
       },
     });
-    expect(badUnknownCol.status).toBe(422);
+    expect(badMissingCol.status).toBe(422);
 
     const badRowsCsv = [
       "club_name,course_name,city,county,country,latitude,longitude,course_type,holes,par",

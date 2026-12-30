@@ -275,6 +275,7 @@ export async function validateBulkCourses(sql, input) {
   }
 
   const headerErrors = [];
+  const ignoredColumns = [];
   const columnMap = []; // index -> canonical key
   const seenCanonical = new Set();
 
@@ -282,13 +283,12 @@ export async function validateBulkCourses(sql, input) {
     const raw = rawHeaders[i];
     const norm = raw.toLowerCase().replace(/\s+/g, "_");
     if (!norm) {
-      headerErrors.push(`Column ${i + 1} has an empty header.`);
       columnMap.push(null);
       continue;
     }
     const canonical = HEADER_ALIASES[norm];
     if (!canonical) {
-      headerErrors.push(`Unknown column header "${raw}" (not in approved template).`);
+      ignoredColumns.push(raw);
       columnMap.push(null);
       continue;
     }
@@ -311,6 +311,7 @@ export async function validateBulkCourses(sql, input) {
     return {
       ok: false,
       headerErrors,
+      ignoredColumns,
       rows: [],
       summary: { totalRows: nonEmptyCount, validRows: 0, errorRows: nonEmptyCount, skippedEmptyRows: 0, newCountries: [] },
     };
@@ -517,6 +518,7 @@ export async function validateBulkCourses(sql, input) {
   return {
     ok: errorRows === 0 && validRows > 0,
     headerErrors: [],
+    ignoredColumns,
     rows: validatedRows,
     summary: {
       totalRows: validatedRows.length,

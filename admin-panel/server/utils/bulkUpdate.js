@@ -223,6 +223,7 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
   }
 
   const headerErrors = [];
+  const ignoredColumns = [];
   const columnMap = [];
   const seenCanonical = new Set();
 
@@ -230,13 +231,12 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
     const raw = rawHeaders[i];
     const norm = raw.toLowerCase().replace(/\s+/g, "_");
     if (!norm) {
-      headerErrors.push(`Column ${i + 1} has an empty header.`);
       columnMap.push(null);
       continue;
     }
     const canonical = UPDATE_HEADER_ALIASES[norm];
     if (!canonical) {
-      headerErrors.push(`Unknown column header "${raw}".`);
+      ignoredColumns.push(raw);
       columnMap.push(null);
       continue;
     }
@@ -258,6 +258,7 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
       ok: false,
       country: targetCountry,
       headerErrors,
+      ignoredColumns,
       rows: [],
       summary: { ...emptySummary, totalRows: nonEmptyCount, errorRows: nonEmptyCount },
     };
@@ -631,6 +632,7 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
     ok: errorRows === 0 && (toUpdate > 0 || toAdd > 0),
     country: targetCountry,
     headerErrors: [],
+    ignoredColumns,
     summary: {
       totalRows: previewRows.length,
       toUpdate,

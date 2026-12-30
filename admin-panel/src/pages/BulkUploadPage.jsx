@@ -344,6 +344,18 @@ export function BulkUploadPage() {
                   </span>
                 ) : null}
               </div>
+              {report.ignoredColumns?.length > 0 && (
+                <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-900">
+                  Ignored {report.ignoredColumns.length} extra column
+                  {report.ignoredColumns.length === 1 ? "" : "s"} not used by Heathland Links:{" "}
+                  <span className="font-mono">
+                    {report.ignoredColumns.slice(0, 8).join(", ")}
+                    {report.ignoredColumns.length > 8
+                      ? ` (+${report.ignoredColumns.length - 8} more)`
+                      : ""}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
