@@ -1302,8 +1302,7 @@ export default function ExploreScreen() {
                   setTerrainFilter(null);
                   setMapFilter("ALL");
                   setSelectedCourse(null);
-                  if (router.canGoBack()) router.back();
-                  else router.push(`/social/${ownerId}`);
+                  router.push(`/social/${ownerId}`);
                 }}
                 style={{
                   width: 34,

@@ -15,7 +15,13 @@ export function CommunityBlock({ post, md }) {
   const communityId = Number(post.community_id);
   const canOpen = Number.isSafeInteger(communityId) && communityId > 0;
   const openCommunity = () => {
-    if (canOpen) router.push(`/communities/${communityId}`);
+    if (!canOpen) return;
+    const postId = Number(md?.community_post_id);
+    if (Number.isSafeInteger(postId) && postId > 0) {
+      router.push(`/communities/${communityId}?postId=${postId}`);
+    } else {
+      router.push(`/communities/${communityId}`);
+    }
   };
 
   // Render the community name inside the caption as a link.

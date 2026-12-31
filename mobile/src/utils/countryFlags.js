@@ -12,7 +12,7 @@ export const COUNTRY_FLAGS = Object.freeze({
   "isle of man": "🇮🇲", uae: "🇦🇪", "united arab emirates": "🇦🇪", dubai: "🇦🇪",
   italy: "🇮🇹", "south korea": "🇰🇷", "republic of korea": "🇰🇷", korea: "🇰🇷",
   mexico: "🇲🇽", norway: "🇳🇴", sweden: "🇸🇪", morocco: "🇲🇦", china: "🇨🇳",
-  malaysia: "🇲🇾", india: "🇮🇳",
+  malaysia: "🇲🇾", india: "🇮🇳", belgium: "🇧🇪", egypt: "🇪🇬",
   // There is no Channel Islands flag emoji; Jersey's stands in for the group.
   "channel islands": "🇯🇪", jersey: "🇯🇪", guernsey: "🇬🇬",
 });

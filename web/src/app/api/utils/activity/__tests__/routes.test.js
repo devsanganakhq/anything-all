@@ -225,7 +225,7 @@ test("passport data endpoints deny strangers and permit accepted friends", async
   ]);
   await sql("DELETE FROM course_reviews WHERE id=$1", [photoReview.id]);
 });
-test("course gallery hides private member photos from strangers and blocked viewers", async () => {
+test("course gallery shows private member photos on club page while hiding from blocked viewers", async () => {
   const [photo] = await sql(
     `INSERT INTO course_photos(course_id,user_id,image_url,moderation_status)
      VALUES(3,1,'https://images.example.test/private.jpg','approved') RETURNING id`,
@@ -234,11 +234,8 @@ test("course gallery hides private member photos from strangers and blocked view
   state.viewer = 3;
   let response = await gallery(req("courses/3/photos"), { params: { id: "3" } });
   expect(response.status).toBe(200);
-  expect((await response.json()).photos).toHaveLength(0);
-  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES(1,3,'accepted')");
-  response = await gallery(req("courses/3/photos"), { params: { id: "3" } });
   expect((await response.json()).photos).toHaveLength(1);
-  await sql("UPDATE friendships SET status='blocked' WHERE user_id=1 AND friend_id=3");
+  await sql("INSERT INTO friendships(user_id,friend_id,status) VALUES(1,3,'blocked')");
   response = await gallery(req("courses/3/photos"), { params: { id: "3" } });
   expect((await response.json()).photos).toHaveLength(0);
   await sql("DELETE FROM friendships WHERE user_id=1 AND friend_id=3");

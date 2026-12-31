@@ -136,7 +136,7 @@ export default function EditMembershipsScreen() {
           hlClubId: hlClubId || null,
           clubName,
           membershipType,
-          visibility: "private",
+          visibility: "public",
         }),
       });
       const data = await r.json().catch(() => ({}));
@@ -773,7 +773,7 @@ export default function EditMembershipsScreen() {
                 lineHeight: 18,
               }}
             >
-              New memberships are private by default. Tap the visibility bar on
+              New memberships are public by default. Tap the visibility bar on
               each club to choose who can see it. Membership is not officially
               verified unless the Verified badge is shown.
             </Text>

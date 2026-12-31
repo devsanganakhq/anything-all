@@ -34,15 +34,26 @@ export function FeedCard({
   const md = post.metadata || {};
   const isClub = post.post_type === "club_update";
   const isActivity = post.post_type === "review" || post.post_type === "played_course";
+  const isCommunity = post.post_type === "community_discussion";
   // The golfer's own photos. Posts that have them run edge to edge.
   const userPhotos = (
-    isActivity || post.post_type === "photos"
+    isActivity || isCommunity || post.post_type === "photos"
       ? post.photo_urls?.length
         ? post.photo_urls
         : [post.primary_photo]
       : []
   ).filter(Boolean);
   const fullBleed = userPhotos.length > 0;
+  const openCommunityPost = () => {
+    const cid = Number(post.community_id);
+    if (!Number.isSafeInteger(cid) || cid <= 0) return;
+    const postId = Number(md.community_post_id);
+    if (Number.isSafeInteger(postId) && postId > 0) {
+      router.push(`/communities/${cid}?postId=${postId}`);
+    } else {
+      router.push(`/communities/${cid}`);
+    }
+  };
 
   if (
     !SHOW_RANKINGS &&
@@ -108,7 +119,16 @@ export function FeedCard({
         <ClubUpdateBlock post={post} md={md} />
       )}
       {post.post_type === "community_discussion" && (
-        <CommunityBlock post={post} md={md} />
+        <>
+          <CommunityBlock post={post} md={md} />
+          {fullBleed && (
+            <PhotoCarousel
+              urls={userPhotos}
+              style={{ marginBottom: 8 }}
+              onPhotoPress={openCommunityPost}
+            />
+          )}
+        </>
       )}
       {post.post_type === "golf_trip" && <GolfTripBlock post={post} md={md} />}
 
@@ -140,7 +160,7 @@ export function FeedCard({
 
       {/* Primary photo (for other non-photo types that have one) */}
       {post.primary_photo &&
-        !["photos", "golf_trip", "review", "played_course"].includes(
+        !["photos", "golf_trip", "review", "played_course", "community_discussion"].includes(
           post.post_type,
         ) && <CardPhoto url={post.primary_photo} count={post.photo_count} />}
 

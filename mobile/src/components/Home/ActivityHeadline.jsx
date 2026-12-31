@@ -101,7 +101,7 @@ export function ActivityHeadline({ post, meta, md }) {
                   color: Colors.green,
                 }}
               >
-                With {partner.name || partner.first_name}
+                {partner.name || partner.first_name}
               </Text>
             </TouchableOpacity>
           ))}

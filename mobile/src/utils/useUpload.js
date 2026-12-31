@@ -45,9 +45,10 @@ function useUpload() {
             if (auth?.jwt) headers.authorization = `Bearer ${auth.jwt}`;
           } catch {}
 
-          // Convert iPhone HEIC/HEIF or oversized photos to compressed JPEG so they
-          // stay well under Vercel's 4.5 MB limit and render in all browsers/Admin Panel.
+          // Convert iPhone HEIC/HEIF or ultra-high-res photos to crisp JPEG so they
+          // render everywhere (iOS, Android, Web, Admin Panel) at high visual quality.
           let uploadUri = asset.uri;
+          let uploadMime = asset.mimeType || "image/jpeg";
           try {
             const ImageManipulator = require("expo-image-manipulator");
             const lowerUri = String(asset.uri || "").toLowerCase();
@@ -57,25 +58,93 @@ function useUpload() {
               lowerUri.endsWith(".heif") ||
               lowerMime.includes("heic") ||
               lowerMime.includes("heif");
-            const isLarge =
-              (asset.fileSize && asset.fileSize > 2.5 * 1024 * 1024) ||
-              (asset.width && asset.width > 2048);
-            if ((isHeic || isLarge) && ImageManipulator?.manipulateAsync) {
+            const isHuge =
+              (asset.fileSize && asset.fileSize > 6 * 1024 * 1024) ||
+              (asset.width && asset.width > 2400);
+            if ((isHeic || isHuge) && ImageManipulator?.manipulateAsync) {
               const actions =
-                asset.width && asset.width > 1920
-                  ? [{ resize: { width: 1920 } }]
+                asset.width && asset.width > 2400
+                  ? [{ resize: { width: 2400 } }]
                   : [];
               const manipulated = await ImageManipulator.manipulateAsync(
                 asset.uri,
                 actions,
                 {
-                  compress: 0.82,
+                  compress: 0.88,
                   format: ImageManipulator.SaveFormat.JPEG,
                 },
               );
-              if (manipulated?.uri) uploadUri = manipulated.uri;
+              if (manipulated?.uri) {
+                uploadUri = manipulated.uri;
+                uploadMime = "image/jpeg";
+              }
             }
           } catch {}
+
+          // Prefer direct-to-S3 presigned PUT upload so high-quality photos up to 15 MB
+          // bypass Vercel's 4.5 MB serverless function request body limit completely.
+          let fileSize = null;
+          try {
+            const info = await FileSystem.getInfoAsync(uploadUri);
+            if (info?.exists && typeof info.size === "number") fileSize = info.size;
+          } catch {}
+
+          try {
+            const presignRes = await globalThis.fetch(
+              `${proxyBaseUrl}/api/upload/presign`,
+              {
+                method: "POST",
+                headers: {
+                  ...headers,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  contentType: uploadMime,
+                  fileSize,
+                }),
+              },
+            );
+            if (presignRes.ok) {
+              const presign = await presignRes.json();
+              if (presign?.uploadUrl && presign?.url) {
+                const putResult = await FileSystem.uploadAsync(
+                  presign.uploadUrl,
+                  uploadUri,
+                  {
+                    httpMethod: "PUT",
+                    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+                    headers: {
+                      "Content-Type": presign.contentType || uploadMime,
+                    },
+                  },
+                );
+                if (putResult.status >= 200 && putResult.status < 300) {
+                  return {
+                    url: presign.url,
+                    mimeType: presign.contentType || uploadMime,
+                  };
+                }
+              }
+            }
+          } catch {}
+
+          // Fallback to /api/upload: compress down if near Vercel's 4.5 MB cap
+          if (!fileSize || fileSize > 3.5 * 1024 * 1024) {
+            try {
+              const ImageManipulator = require("expo-image-manipulator");
+              if (ImageManipulator?.manipulateAsync) {
+                const fallback = await ImageManipulator.manipulateAsync(
+                  uploadUri,
+                  [{ resize: { width: 1600 } }],
+                  {
+                    compress: 0.78,
+                    format: ImageManipulator.SaveFormat.JPEG,
+                  },
+                );
+                if (fallback?.uri) uploadUri = fallback.uri;
+              }
+            } catch {}
+          }
 
           const uploadResult = await FileSystem.uploadAsync(
             `${proxyBaseUrl}/api/upload`,

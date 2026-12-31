@@ -64,7 +64,7 @@ function Slide({ uri, width, height, ratio, onRatio, onPress, label }) {
   );
 }
 
-export function PhotoCarousel({ urls = [], captions, style }) {
+export function PhotoCarousel({ urls = [], captions, style, onPhotoPress }) {
   const photos = (urls || []).filter(Boolean);
   const [width, setWidth] = useState(SCREEN_W);
   const [index, setIndex] = useState(0);
@@ -128,7 +128,11 @@ export function PhotoCarousel({ urls = [], captions, style }) {
               ratio={knownRatios.get(uri)}
               onRatio={onRatio}
               label={photos.length > 1 ? `Open photo ${i + 1} of ${photos.length}` : "Open photo"}
-              onPress={() => setLightbox({ uri, index: i, captions })}
+              onPress={() =>
+                onPhotoPress
+                  ? onPhotoPress(uri, i)
+                  : setLightbox({ uri, index: i, captions })
+              }
             />
           ) : (
             <View key={`${uri}-${i}`} style={{ width, height }} />

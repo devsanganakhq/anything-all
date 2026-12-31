@@ -72,10 +72,7 @@ export async function GET(request, { params }) {
         WHERE  mp.course_id = ${id} AND (mp.user_id IS NULL OR
           (COALESCE(u.is_suspended,false)=false
            AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND
-             ((b.user_id=${userId} AND b.friend_id=mp.user_id) OR (b.friend_id=${userId} AND b.user_id=mp.user_id)))
-           AND (mp.user_id=${userId} OR COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-            OR EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted' AND
-              ((f.user_id=${userId} AND f.friend_id=mp.user_id) OR (f.friend_id=${userId} AND f.user_id=mp.user_id))))))
+             ((b.user_id=${userId} AND b.friend_id=mp.user_id) OR (b.friend_id=${userId} AND b.user_id=mp.user_id)))))
         ORDER BY mp.created_at DESC
         LIMIT 18
       `,
@@ -97,7 +94,6 @@ export async function GET(request, { params }) {
         `SELECT r.*,u.first_name,u.last_name,u.profile_photo_url FROM course_rounds r JOIN users u ON u.id=r.user_id
         WHERE r.course_id=$1 AND COALESCE(u.is_suspended,false)=false
         AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$2 AND b.friend_id=r.user_id) OR (b.friend_id=$2 AND b.user_id=r.user_id)))
-        AND (r.user_id=$2 OR COALESCE((u.privacy_settings->>'profile_visible')::boolean,true) OR EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted' AND ((f.user_id=$2 AND f.friend_id=r.user_id) OR (f.friend_id=$2 AND f.user_id=r.user_id))))
         ORDER BY r.date_played DESC,r.id DESC LIMIT 100`,
         [id, userId],
       ),
@@ -130,9 +126,6 @@ export async function GET(request, { params }) {
         FROM   activity_feed af
         JOIN   users u ON u.id = af.user_id
         WHERE  af.course_id = ${id} AND COALESCE(u.is_suspended,false)=false
-          AND (af.user_id=${userId} OR COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-            OR EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted' AND
-              ((f.user_id=${userId} AND f.friend_id=af.user_id) OR (f.friend_id=${userId} AND f.user_id=af.user_id))))
           AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND
             ((b.user_id=${userId} AND b.friend_id=af.user_id) OR (b.friend_id=${userId} AND b.user_id=af.user_id)))
         ORDER  BY af.created_at DESC

@@ -167,15 +167,26 @@ export default function CommunityDetailScreen() {
     enabled: tab === "DISCUSSION" || tab === "DISCUSSION",
   });
 
-  // Deep-link from community post notifications
+  // Deep-link from community post notifications or News Feed
+  const discussionListRef = useRef(null);
   useEffect(() => {
     if (focusedPostOnce.current) return;
     if (!Number.isFinite(focusPostIdNum) || focusPostIdNum <= 0) return;
-    const posts = postsData?.posts ?? [];
-    if (!posts.some((p) => p.id === focusPostIdNum)) return;
+    const list = postsData?.posts ?? [];
+    const idx = list.findIndex((p) => p.id === focusPostIdNum);
+    if (idx < 0) return;
     focusedPostOnce.current = true;
     setTab("DISCUSSION");
     if (shouldOpenComments) setExpandedPost(focusPostIdNum);
+    setTimeout(() => {
+      try {
+        discussionListRef.current?.scrollToIndex?.({
+          index: idx,
+          animated: true,
+          viewPosition: 0.1,
+        });
+      } catch {}
+    }, 180);
   }, [postsData, focusPostIdNum, shouldOpenComments]);
 
   const { data: chatData } = useQuery({
@@ -758,8 +769,19 @@ export default function CommunityDetailScreen() {
   // ── Tab content ───────────────────────────────────────────────────────────
   const renderDiscussion = () => (
     <FlatList
+      ref={discussionListRef}
       data={posts}
       keyExtractor={(p) => `post-${p.id}`}
+      onScrollToIndexFailed={({ index }) => {
+        setTimeout(() => {
+          try {
+            discussionListRef.current?.scrollToOffset?.({
+              offset: Math.max(0, index * 320),
+              animated: true,
+            });
+          } catch {}
+        }, 200);
+      }}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
         paddingHorizontal: Spacing.screenH,

@@ -62,7 +62,7 @@ export async function POST(request) {
     hlClubId,
     clubName,
     membershipType = "additional",
-    visibility = "private",
+    visibility = "public",
     joinedYear,
   } = await request.json();
 

@@ -7,7 +7,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { randomUUID } from "crypto";
+import { createHash, createHmac, randomUUID } from "crypto";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
 
 const MAX_ATTEMPTS = 3;
@@ -130,6 +130,107 @@ async function putObjectWithRetry({ key, body, contentType }) {
 }
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const ALLOWED_PRESIGN_MIMES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+]);
+
+function hmacSha256(key, data) {
+  return createHmac("sha256", key).update(data, "utf8").digest();
+}
+
+function sha256Hex(data) {
+  return createHash("sha256").update(data, "utf8").digest("hex");
+}
+
+function encodeS3Key(key) {
+  return key.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+}
+
+/**
+ * Generates an AWS Signature Version 4 presigned PUT URL so mobile clients can
+ * upload high-resolution photos directly to S3 (bypassing Vercel's 4.5 MB body cap).
+ */
+export function createPresignedImageUpload({
+  contentType = "image/jpeg",
+  fileSize = null,
+  expiresIn = 300,
+} = {}) {
+  const rawMime = String(contentType || "image/jpeg").trim().toLowerCase();
+  const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  if (!ALLOWED_PRESIGN_MIMES.has(mime)) {
+    const err = new Error("Only JPEG, PNG, WebP, GIF, and HEIC/HEIF images are supported.");
+    err.status = 400;
+    throw err;
+  }
+  if (fileSize != null) {
+    const size = Number(fileSize);
+    if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_BYTES) {
+      const err = new Error("Upload failed: File too large (max 15 MB).");
+      err.status = 413;
+      throw err;
+    }
+  }
+
+  const { bucket, region, accessKeyId, secretAccessKey, publicBase } = getS3Config();
+  const ext = extForMime(mime);
+  const key = `uploads/${randomUUID()}.${ext}`;
+
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const host = `${bucket}.s3.${region}.amazonaws.com`;
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const canonicalUri = `/${encodeS3Key(key)}`;
+
+  const queryParams = [
+    ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
+    ["X-Amz-Credential", `${accessKeyId}/${credentialScope}`],
+    ["X-Amz-Date", amzDate],
+    ["X-Amz-Expires", String(Math.min(900, Math.max(60, Number(expiresIn) || 300)))],
+    ["X-Amz-SignedHeaders", "content-type;host"],
+  ];
+  const canonicalQuery = queryParams
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .sort()
+    .join("&");
+
+  const canonicalHeaders = `content-type:${mime}\nhost:${host}\n`;
+  const canonicalRequest = [
+    "PUT",
+    canonicalUri,
+    canonicalQuery,
+    canonicalHeaders,
+    "content-type;host",
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join("\n");
+
+  const kDate = hmacSha256(`AWS4${secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, region);
+  const kService = hmacSha256(kRegion, "s3");
+  const kSigning = hmacSha256(kService, "aws4_request");
+  const signature = createHmac("sha256", kSigning).update(stringToSign, "utf8").digest("hex");
+
+  return {
+    uploadUrl: `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`,
+    url: `${publicBase}/${key}`,
+    key,
+    contentType: mime,
+    expiresIn: Math.min(900, Math.max(60, Number(expiresIn) || 300)),
+  };
+}
 
 function detectImageMime(buf) {
   if (!buf || buf.length < 12) return null;
@@ -351,7 +452,7 @@ async function deleteUploadedObjects(urls = []) {
     const keys = [...new Set(urls)]
       .filter((u) => typeof u === "string" && u.startsWith(prefix))
       .map((u) => u.slice(prefix.length))
-      .filter((key) => /^uploads\/[A-Za-z0-9-]+\.[a-z]+$/.test(key));
+      .filter((key) => /^uploads\/(?:\d{4}-\d{2}-\d{2}\/)?[A-Za-z0-9-]+\.[a-z]+$/.test(key));
     if (!keys.length) return 0;
     await getS3Client().send(
       new DeleteObjectsCommand({
