@@ -19,6 +19,7 @@ import {
   MAX_IMPORT_ROWS,
   VALID_COURSE_STATUSES,
   normalizeCourseStatus,
+  normalizeRegionForCountry,
   isClosedWebsiteMarker,
 } from "./bulkImport.js";
 import { formatAdminCourseLabel } from "./formatCourse.js";
@@ -519,6 +520,8 @@ export async function validateBulkCourseUpdates(sql, { filename, csvText, fileBu
         }
       } else if (col === "green_fee_currency") {
         candidate.green_fee_currency = raw.toUpperCase().slice(0, 10);
+      } else if (col === "region") {
+        candidate.region = normalizeRegionForCountry(raw, targetCountry);
       } else {
         candidate[col] = raw;
       }

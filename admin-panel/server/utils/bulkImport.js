@@ -120,6 +120,27 @@ export function normalizeCourseStatus(raw) {
   return s;
 }
 
+const AUSTRALIA_REGION_MAP = {
+  nsw: "New South Wales",
+  vic: "Victoria",
+  qld: "Queensland",
+  sa: "South Australia",
+  wa: "Western Australia",
+  tas: "Tasmania",
+  nt: "Northern Territory",
+  act: "Australian Capital Territory",
+};
+
+export function normalizeRegionForCountry(rawRegion, country) {
+  const s = String(rawRegion ?? "").trim();
+  if (!s) return null;
+  if (String(country ?? "").trim().toLowerCase() === "australia") {
+    const mapped = AUSTRALIA_REGION_MAP[s.toLowerCase()];
+    if (mapped) return mapped;
+  }
+  return s;
+}
+
 export function isClosedWebsiteMarker(str) {
   return /^\*?\s*closed\s*\*?$/i.test(String(str ?? "").trim());
 }
@@ -538,7 +559,7 @@ export async function validateBulkCourses(sql, input) {
       city: record.city || null,
       county: record.county || null,
       country: record.country,
-      region: record.region || null,
+      region: normalizeRegionForCountry(record.region, record.country),
       latitude: Number.isFinite(lat) ? lat : null,
       longitude: Number.isFinite(lng) ? lng : null,
       course_type: record.course_type || null,
