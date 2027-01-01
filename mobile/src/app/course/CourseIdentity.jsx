@@ -19,15 +19,22 @@ export function StatStrip({ label, value, noBorder, onPress }) {
     <TouchableOpacity
       disabled={!onPress}
       onPress={onPress}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={`${label}: ${value}`}
       style={{
         flex: 1,
+        minWidth: 0,
         alignItems: "center",
         paddingVertical: 14,
+        paddingHorizontal: 2,
         borderLeftWidth: noBorder ? 0 : 1,
         borderLeftColor: "rgba(245,241,235,0.15)",
       }}
     >
       <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
         style={{
           fontSize: 20,
           fontWeight: "800",
@@ -38,11 +45,14 @@ export function StatStrip({ label, value, noBorder, onPress }) {
         {typeof value === "number" ? value.toLocaleString() : value}
       </Text>
       <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
         style={{
-          fontSize: 7,
+          fontSize: 9,
           fontWeight: "700",
-          letterSpacing: 0.8,
-          color: "rgba(245,241,235,0.5)",
+          letterSpacing: 0.6,
+          color: "rgba(245,241,235,0.6)",
           marginTop: 3,
         }}
       >
@@ -206,7 +216,13 @@ export function CourseIdentity({
           marginBottom: 20,
         }}
       >
-        <StatStrip label="ROUNDS" value={course.played_count ?? 0} noBorder />
+        {/* #13: a review counts as a round, so ROUNDS includes reviewed rounds. */}
+        <StatStrip label="ROUNDS" value={Number(course.played_count) || 0} noBorder />
+        <StatStrip
+          label="REVIEWS"
+          value={Number(reviewCount ?? reviews?.length) || 0}
+          onPress={onPressReviews}
+        />
         <StatStrip label="ON LISTS" value={onLists} onPress={onPressLists} />
         <StatStrip label="PAR" value={par} />
         <StatStrip label="HOLES" value={holes} />

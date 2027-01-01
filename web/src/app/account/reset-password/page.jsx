@@ -1,4 +1,9 @@
 import { useState, useEffect } from "react";
+import {
+  APP_SCHEME_URL,
+  IOS_APP_STORE_URL,
+  ANDROID_PLAY_STORE_URL,
+} from "@/components/share/storeLinks";
 
 function checkRequirements(pw) {
   return {
@@ -210,12 +215,55 @@ export default function ResetPasswordPage() {
                 marginBottom: 28,
               }}
             >
-              You can now sign in with your new password. All your profile,
-              Passport, and course data remains intact.
+              Open the Heathland Links app to sign in with your new password.
+              All your profile, Passport, and course data remains intact.
             </p>
-            <a href="/account/signin" style={greenBtn}>
-              GO TO LOGIN
+            <a href={APP_SCHEME_URL} style={greenBtn}>
+              OPEN HEATHLAND LINKS APP
             </a>
+            <div
+              style={{
+                marginTop: 28,
+                paddingTop: 20,
+                borderTop: "1px solid #E3DED5",
+              }}
+            >
+              <p
+                style={{
+                  fontSize: 12,
+                  color: "#5a6e61",
+                  marginBottom: 12,
+                  marginTop: 0,
+                }}
+              >
+                Don&apos;t have the app installed?
+              </p>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <a
+                  href={IOS_APP_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={storeBtn}
+                >
+                  App Store
+                </a>
+                <a
+                  href={ANDROID_PLAY_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={storeBtn}
+                >
+                  Google Play
+                </a>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -463,7 +511,7 @@ const labelStyle = {
 
 const inputRow = (isError) => ({
   display: "flex",
-  alignItems: "center",
+  alignItems: "stretch",
   background: "#fff",
   border: `1px solid ${isError ? "#c0392b" : "#c8d5cb"}`,
   borderRadius: 6,
@@ -472,7 +520,8 @@ const inputRow = (isError) => ({
 });
 
 const innerInput = {
-  flex: 1,
+  flex: "1 1 0%",
+  minWidth: 0, // let the input shrink so the Show/Hide button always fits
   padding: "12px 14px",
   fontSize: 15,
   color: "#1B3828",
@@ -490,6 +539,10 @@ const eyeBtn = {
   color: "#5a6e61",
   padding: "0 14px",
   letterSpacing: 0.5,
+  // Without these the input's flex:1 pushed the button off the row and the
+  // parent overflow:hidden clipped the "Show" / "Hide" label (#2, #3).
+  flex: "0 0 auto",
+  whiteSpace: "nowrap",
 };
 
 const reqBox = {
@@ -541,6 +594,18 @@ const greenBtn = {
   fontSize: 11,
   fontWeight: 700,
   letterSpacing: 2,
+  textDecoration: "none",
+};
+
+const storeBtn = {
+  display: "inline-block",
+  background: "transparent",
+  color: "#1B3828",
+  border: "1.5px solid #1B3828",
+  padding: "10px 20px",
+  borderRadius: 50,
+  fontSize: 12,
+  fontWeight: 600,
   textDecoration: "none",
 };
 

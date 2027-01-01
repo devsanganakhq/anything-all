@@ -3,6 +3,7 @@ export async function fetchCoursePages(path, signal) {
   const courses = [],
     seen = new Set();
   let offset = 0;
+  let summary;
   for (;;) {
     const response = await fetch(
       `${path}${path.includes("?") ? "&" : "?"}offset=${offset}`,
@@ -17,8 +18,9 @@ export async function fetchCoursePages(path, signal) {
         seen.add(course.id);
         courses.push(course);
       }
+    summary ??= page.summary;
     if (Array.isArray(page) || !page.hasMore)
-      return { courses, total: page.total ?? courses.length };
+      return { courses, total: page.total ?? courses.length, summary };
     if (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset)
       throw new Error("Unable to load the next course page");
     offset = page.nextOffset;

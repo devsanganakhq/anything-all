@@ -1,4 +1,5 @@
 import sql from "./sql";
+import { communityVisible } from "./communityVisible";
 export async function communityAccess(
   communityId,
   userId,
@@ -8,7 +9,7 @@ export async function communityAccess(
     return false;
   const rows = await sql(
     `SELECT (c.community_type='private') AS is_private, EXISTS(SELECT 1 FROM community_members WHERE community_id=c.id AND user_id=$2) AS member
-  FROM communities c WHERE c.id=$1`,
+  FROM communities c WHERE c.id=$1 AND ${communityVisible("c")}`,
     [communityId, userId],
   );
   return (

@@ -1,3 +1,4 @@
+import { invalidateAfter, useRefreshKeysOnFocus } from "@/utils/queryInvalidation";
 /**
  * Communities Tab — MY GROUPS + DISCOVER
  * Premium Heathland Links visual system
@@ -27,6 +28,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Colors, Spacing, Radius, Shadow } from "@/constants/theme";
+import { communityCategoryLabel } from "@/utils/communityCategory";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const CATEGORIES = [
@@ -38,7 +40,7 @@ const CATEGORIES = [
   { key: "Course Recommendations", label: "Courses", emoji: "⭐" },
   { key: "Golf Photography", label: "Photography", emoji: "📸" },
   { key: "Golf Architecture", label: "Architecture", emoji: "🏗️" },
-  { key: "Club Communities", label: "Clubs", emoji: "🏌️" },
+  { key: "Club Communities", label: "Find A Game", emoji: "🏌️" },
 ];
 
 const ROLE_CONFIG = {
@@ -50,6 +52,7 @@ const ROLE_CONFIG = {
 const EMPTY_FILTERS = { query: "", debouncedQuery: "", category: "" };
 
 export default function CommunitiesScreen() {
+  useRefreshKeysOnFocus(["communities"]);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
@@ -101,9 +104,31 @@ export default function CommunitiesScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
+    // Always refetch on mount so returning here after joining a community
+    // (#8) or posting inside one (#11) shows the updated My Groups list and
+    // the fresh "X this week" post count — the default stale-while-revalidate
+    // behaviour sometimes left the previous snapshot visible for seconds.
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 
   const communities = data?.communities ?? [];
+
+  // Chips for categories that still have a visible community. The list is kept
+  // between tabs and refreshes so the chips don't jump while loading; an older
+  // server that doesn't send it shows them all.
+  const [visibleCategories, setVisibleCategories] = useState(null);
+  useEffect(() => {
+    if (Array.isArray(data?.categories)) setVisibleCategories(data.categories);
+  }, [data?.categories]);
+  const chips = visibleCategories
+    ? CATEGORIES.filter((c) => c.key === "" || visibleCategories.includes(c.key))
+    : CATEGORIES;
+  useEffect(() => {
+    // A filter whose category was just hidden would otherwise show nothing.
+    if (category && visibleCategories && !visibleCategories.includes(category))
+      patchFilters(tab, { category: "" });
+  }, [category, visibleCategories, tab, patchFilters]);
 
   const joinMutation = useMutation({
     mutationFn: async ({ communityId, communityType }) => {
@@ -117,7 +142,12 @@ export default function CommunitiesScreen() {
       if (!r.ok) throw new Error("Failed");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["communities"] }),
+    onSuccess: async () => {
+      // Force an immediate refetch of both tabs (My Groups + Discover) so the
+      // newly-joined community lands in My Groups without a tab switch (#8).
+      await invalidateAfter("community");
+      qc.refetchQueries({ queryKey: ["communities"], type: "active" });
+    },
   });
 
   // ── Render card ───────────────────────────────────────────────────────────
@@ -134,7 +164,7 @@ export default function CommunitiesScreen() {
         activeOpacity={0.9}
       >
         {/* Cover image + gradient */}
-        <View style={{ height: 130, backgroundColor: Colors.green }}>
+        <View style={{ minHeight: 130, backgroundColor: Colors.green }}>
           {c.cover_photo_url ? (
             <Image
               source={{ uri: c.cover_photo_url }}
@@ -159,7 +189,7 @@ export default function CommunitiesScreen() {
               bottom: 0,
               left: 0,
               right: 0,
-              height: 80,
+              height: "75%",
               background: undefined,
               backgroundColor: "transparent",
             }}
@@ -200,7 +230,7 @@ export default function CommunitiesScreen() {
                     color: Colors.ivory,
                     lineHeight: 20,
                   }}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {c.name}
                 </Text>
@@ -213,7 +243,7 @@ export default function CommunitiesScreen() {
                       marginTop: 2,
                     }}
                   >
-                    {c.category.toUpperCase()}
+                    {communityCategoryLabel(c.category).toUpperCase()}
                   </Text>
                 )}
               </View>
@@ -473,7 +503,15 @@ export default function CommunitiesScreen() {
             Communities
           </Text>
           <TouchableOpacity
-            onPress={() => router.push("/communities/create")}
+            // The server enforces this too; here it just saves filling in a
+            // form that would be refused.
+            onPress={() =>
+              router.push(
+                data?.can_create === false
+                  ? "/communities/premium"
+                  : "/communities/create",
+              )
+            }
             style={{
               width: 36,
               height: 36,
@@ -567,7 +605,7 @@ export default function CommunitiesScreen() {
             gap: 6,
           }}
         >
-          {CATEGORIES.map((cat) => {
+          {chips.map((cat) => {
             const active = category === cat.key;
             return (
               <TouchableOpacity

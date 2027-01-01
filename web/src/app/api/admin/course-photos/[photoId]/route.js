@@ -105,6 +105,11 @@ export async function PATCH(request, { params }) {
            WHERE id = $3`,
           [adminUserId, reason || "Removed by admin", photoId],
         );
+        if (photo.image_url) {
+          await sql(`DELETE FROM feed_post_media WHERE media_url = $1`, [
+            photo.image_url,
+          ]).catch(() => {});
+        }
         auditAction = "course_photo_removed";
         auditNote = `Photo #${photoId} removed from course "${photo.course_name}"`;
         break;

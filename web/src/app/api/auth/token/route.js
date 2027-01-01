@@ -17,16 +17,15 @@ export async function GET(request) {
 		}),
 	]);
 
-	if (!jwt) {
+	if (!jwt || (await ensureAppUserFromJwt(jwt))?.revoked) {
 		return new Response(JSON.stringify({ error: 'Unauthorized' }), {
 			status: 401,
 			headers: {
 				'Content-Type': 'application/json',
+				'Cache-Control': 'no-store',
 			},
 		});
 	}
-
-	await ensureAppUserFromJwt(jwt);
 
 	return new Response(
 		JSON.stringify({
@@ -40,6 +39,7 @@ export async function GET(request) {
 		{
 			headers: {
 				'Content-Type': 'application/json',
+				'Cache-Control': 'no-store',
 			},
 		}
 	);

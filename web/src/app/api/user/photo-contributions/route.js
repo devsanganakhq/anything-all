@@ -9,7 +9,7 @@ import { getSessionUserId } from "@/app/api/utils/getUserId";
 export async function GET(request) {
   let userId;
   try {
-    userId = await getSessionUserId();
+    userId = await getSessionUserId(request);
   } catch {
     return Response.json({ error: "Authentication required" }, { status: 401 });
   }
@@ -37,10 +37,11 @@ export async function GET(request) {
     const stats = statsRows[0];
 
     // ── Photo list ────────────────────────────────────────────────────────────
-    const statusFilter =
-      !status || status === "all"
-        ? ""
-        : `AND cp.moderation_status = '${status.replace(/[^a-z_]/g, "")}'`;
+    const ALLOWED_STATUSES = new Set(["pending", "approved", "rejected", "removed"]);
+    const normalizedStatus = status && status !== "all" ? status.toLowerCase() : null;
+    if (normalizedStatus && !ALLOWED_STATUSES.has(normalizedStatus)) {
+      return Response.json({ error: "Invalid status filter" }, { status: 400 });
+    }
 
     const rows = await sql(
       `SELECT cp.id, cp.image_url, cp.thumbnail_url, cp.caption,
@@ -52,18 +53,19 @@ export async function GET(request) {
        JOIN   courses c ON c.id = cp.course_id
        WHERE  cp.user_id = $1
          AND  cp.deleted_at IS NULL
-         ${statusFilter}
+         AND  ($4::text IS NULL OR cp.moderation_status = $4)
        ORDER  BY cp.uploaded_at DESC
        LIMIT  $2 OFFSET $3`,
-      [userId, limit, offset],
+      [userId, limit, offset, normalizedStatus],
     );
 
     const countRows = await sql(
       `SELECT COUNT(*)::int AS total
-       FROM   course_photos
-       WHERE  user_id = $1 AND deleted_at IS NULL
-       ${statusFilter}`,
-      [userId],
+       FROM   course_photos cp
+       WHERE  cp.user_id = $1
+         AND  cp.deleted_at IS NULL
+         AND  ($2::text IS NULL OR cp.moderation_status = $2)`,
+      [userId, normalizedStatus],
     );
 
     return Response.json({

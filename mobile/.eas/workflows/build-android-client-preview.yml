@@ -1,0 +1,11 @@
+name: Build Android client-preview APK
+
+# Paused on push while monthly Android build quota is exhausted; run manually when quota resets.
+jobs:
+  build_android_preview:
+    name: Build Android client-preview APK
+    type: build
+    environment: preview
+    params:
+      platform: android
+      profile: client-preview

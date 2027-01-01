@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 /**
  * Invite members to a private community — search golfers and send invites
  */
@@ -80,7 +81,7 @@ export default function CommunityInviteScreen() {
       return r.json();
     },
     onSuccess: (result) => {
-      qc.invalidateQueries({ queryKey: ["community-invites", commId] });
+      invalidateAfter("community");
       if (result.action !== "already_invited") {
         Alert.alert("Invite sent", "They will be notified to join your community.");
       }

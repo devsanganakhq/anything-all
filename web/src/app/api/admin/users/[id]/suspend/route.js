@@ -102,7 +102,7 @@ export async function POST(request, { params }) {
       await sql`
         DELETE FROM auth_sessions
         WHERE "userId" IN (
-          SELECT id FROM auth_users WHERE email = ${target.email}
+          SELECT id FROM auth_users WHERE LOWER(TRIM(email)) = LOWER(TRIM(${target.email}))
         )
       `;
 

@@ -2,14 +2,27 @@
  * GET /api/communities/:id  — community detail + membership status + moderators
  */
 import sql from "@/app/api/utils/sql";
+import { communityVisible } from "@/app/api/utils/communityVisible";
 import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
 import { ensureCommunityJoinRequestsTable } from "@/app/api/utils/ensureCommunityJoinRequestsTable";
 import { ensureCommunityInvitesTable } from "@/app/api/utils/ensureCommunityInvitesTable";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
-  const userId = (await getSessionUserIdOrNull(request)) ?? 0;
+  let userId = 0;
+  try {
+    userId = (await getSessionUserIdOrNull(request)) ?? 0;
+  } catch (err) {
+    if (err.code === "ACCOUNT_SUSPENDED") {
+      return Response.json({ error: err.message }, { status: 403 });
+    }
+    return Response.json({ error: "Auth error" }, { status: 401 });
+  }
   const { id } = params;
-  const communityId = parseInt(id, 10);
+  const communityId = Number(id);
+  if (!Number.isSafeInteger(communityId) || communityId <= 0) {
+    return Response.json({ error: "Invalid community id" }, { status: 400 });
+  }
 
   try {
     await ensureCommunityJoinRequestsTable();
@@ -38,7 +51,7 @@ export async function GET(request, { params }) {
           ou.profile_photo_url AS owner_photo
         FROM communities c
         JOIN users ou ON c.created_by=ou.id
-        WHERE c.id=$1`,
+        WHERE c.id=$1 AND ${communityVisible("c")}`,
       [communityId, userId],
     );
 
@@ -72,7 +85,7 @@ export async function GET(request, { params }) {
           u.id,
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS name,
           u.profile_photo_url AS avatar,
-          u.home_club_name AS home_club,
+          ${visibleHomeClub("u", userId)} AS home_club,
           cm.role,
           cm.joined_at
         FROM community_members cm

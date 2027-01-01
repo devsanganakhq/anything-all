@@ -9,16 +9,18 @@ import {
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { Colors } from "@/constants/theme";
+import { useAuth } from "@/utils/auth/useAuth";
 
 export default function IntroScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { signIn } = useAuth();
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.green }}>
-      <StatusBar style="light" />
+      <ScreenStatusBar style="light" />
       <ImageBackground
         source={{
           uri: "https://images.unsplash.com/photo-1590732503206-89686008b49e?q=80&w=1200&auto=format&fit=crop",
@@ -119,7 +121,7 @@ export default function IntroScreen() {
               borderRadius: 6,
               alignItems: "center",
             }}
-            onPress={() => router.replace("/(tabs)/home")}
+            onPress={() => signIn()}
           >
             <Text
               style={{

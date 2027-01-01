@@ -181,6 +181,15 @@ export async function getCurrentProfileUser(request = null) {
   return rows[0] ?? null;
 }
 
+/** True while the sign-in record behind this email still exists. */
+export async function authAccountExists(email) {
+  const rows = await sql(
+    `SELECT 1 FROM auth_users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
+    [email],
+  );
+  return rows.length > 0;
+}
+
 /**
  * Creates a users profile row for a newly registered account.
  *
@@ -201,10 +210,11 @@ export async function createUserOnSignup({
   photoUrl,
 }) {
   if (!email) throw new Error("createUserOnSignup: email is required");
+  const normalised = String(email).trim().toLowerCase();
 
   const existing = await sql(
-    `SELECT id, is_suspended FROM users WHERE email = $1 LIMIT 1`,
-    [email],
+    `SELECT id, is_suspended FROM users WHERE LOWER(TRIM(email)) = $1 LIMIT 1`,
+    [normalised],
   );
 
   if (existing.length > 0) {
@@ -224,14 +234,15 @@ export async function createUserOnSignup({
      VALUES ($1, 'auth-managed', $2, $3, $4)
      ON CONFLICT (email) DO NOTHING
      RETURNING id`,
-    [email, firstName || null, lastName || null, photoUrl || null],
+    [normalised, firstName || null, lastName || null, photoUrl || null],
   );
 
   if (!created.length) {
     // A concurrent request inserted the row between our SELECT and INSERT
-    const refetch = await sql(`SELECT id FROM users WHERE email = $1 LIMIT 1`, [
-      email,
-    ]);
+    const refetch = await sql(
+      `SELECT id FROM users WHERE LOWER(TRIM(email)) = $1 LIMIT 1`,
+      [normalised],
+    );
     return { id: refetch[0].id, isNew: false };
   }
 
@@ -254,7 +265,7 @@ async function _resolveUser(email) {
   const normalised = email.trim().toLowerCase();
 
   const anyRow = await sql(
-    `SELECT id, is_suspended FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+    `SELECT id, is_suspended FROM users WHERE LOWER(TRIM(email)) = $1 LIMIT 1`,
     [normalised],
   );
 
@@ -269,7 +280,16 @@ async function _resolveUser(email) {
     return anyRow[0];
   }
 
-  // No row found — first login for a new account
+  // A signed token (cookie or Bearer) outlives a permanently deleted account.
+  // Only bootstrap a profile while the sign-in record still exists, otherwise
+  // reject the token (401) instead of resurrecting the account.
+  if (!(await authAccountExists(normalised))) {
+    const err = new Error("Not authenticated");
+    err.code = "UNAUTHENTICATED";
+    throw err;
+  }
+
+  // First login: the user has signed in but has no users row yet.
   const session = await auth().catch(() => null);
   const displayName = session?.user?.name ?? "";
   const parts = displayName.trim().split(/\s+/);
@@ -281,7 +301,7 @@ async function _resolveUser(email) {
      VALUES ($1, 'auth-managed', $2, $3)
      ON CONFLICT (email) DO NOTHING
      RETURNING id`,
-    [email, first, last],
+    [normalised, first, last],
   );
 
   if (created.length > 0) {
@@ -289,7 +309,7 @@ async function _resolveUser(email) {
   }
 
   const refetch = await sql(
-    `SELECT id, is_suspended FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+    `SELECT id, is_suspended FROM users WHERE LOWER(TRIM(email)) = $1 LIMIT 1`,
     [normalised],
   );
   return refetch.length ? refetch[0] : null;

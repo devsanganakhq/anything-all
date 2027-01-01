@@ -10,7 +10,7 @@ const FAKE_AVATAR_HOSTS = [
   "images.unsplash.com/photo-1500648767791",
 ];
 
-function isRealPhotoUrl(uri) {
+export function isRealPhotoUrl(uri) {
   if (!uri || typeof uri !== "string") return false;
   const trimmed = uri.trim();
   if (!trimmed) return false;

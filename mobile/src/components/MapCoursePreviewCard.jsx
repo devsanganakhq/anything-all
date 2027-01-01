@@ -1,5 +1,7 @@
 /**
- * Map course preview card — shared by Explore map and filtered list maps.
+ * Option C — Compact Editorial Floating Course Card
+ * Shared by Explore Map and filtered list maps.
+ * Preserves Heathland Links Ivory / Deep Forest / Heritage Gold / Italic Serif identity.
  */
 import React from "react";
 import {
@@ -11,7 +13,6 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import {
-  MapPin,
   Star,
   Heart,
   CheckCircle,
@@ -27,7 +28,6 @@ import {
   formatCourseLocation,
   formatCourseShareLabel,
 } from "@/utils/courseDisplayName";
-import { SHOW_RANKINGS } from "@/constants/courseConstants";
 
 export function MapCoursePreviewCard({
   course,
@@ -43,362 +43,328 @@ export function MapCoursePreviewCard({
 
   const identity = courseDisplayName(course);
   const location = formatCourseLocation(course);
+  const holesPar = formatCourseHolesPar(course, { compact: true });
+  const isPlayed = !!course.user_played;
+  const isSaved = !isPlayed && !!course.user_wishlisted;
+
+  const subtitleParts = [
+    location,
+    course.course_type
+      ? course.course_type.charAt(0).toUpperCase() +
+        course.course_type.slice(1).toLowerCase()
+      : null,
+    holesPar,
+  ].filter(Boolean);
 
   return (
-    <View
+    <TouchableOpacity
+      activeOpacity={0.95}
+      onPress={() => onViewCourse?.(course)}
       style={[
         {
           backgroundColor: Colors.white,
-          borderRadius: Radius.lg,
-          overflow: "hidden",
+          borderRadius: Radius.xl,
+          borderWidth: 1,
+          borderColor: Colors.border,
+          padding: 12,
           ...Shadow.float,
         },
         style,
       ]}
     >
-      <View style={{ height: 110, backgroundColor: Colors.ivoryDeep }}>
-        {course.resolved_thumbnail_url ? (
-          <Image
-            source={{ uri: course.resolved_thumbnail_url }}
-            style={{ width: "100%", height: "100%" }}
-            contentFit={
-              course.media_display_type === "club_logo" ? "contain" : "cover"
-            }
-          />
-        ) : (
-          <CourseImagePlaceholder
-            courseName={identity.title}
-            county={course.county}
-            country={course.country}
-            height={110}
-            compact
-          />
-        )}
-
-        {course.user_played ? (
-          <View
-            style={{
-              position: "absolute",
-              top: 10,
-              left: 10,
-              backgroundColor: MARKER.played.bg,
-              borderRadius: Radius.pill,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-            }}
-          >
-            <CheckCircle size={11} color="#fff" strokeWidth={2.5} />
-            <Text
-              style={{
-                fontSize: 9,
-                fontWeight: "800",
-                color: "#fff",
-                letterSpacing: 0.5,
-              }}
-            >
-              PLAYED
-            </Text>
-          </View>
-        ) : null}
-
-        {!course.user_played && course.user_wishlisted ? (
-          <View
-            style={{
-              position: "absolute",
-              top: 10,
-              left: 10,
-              backgroundColor: MARKER.wishlisted.bg,
-              borderRadius: Radius.pill,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-            }}
-          >
-            <Heart size={11} color="#fff" fill="#fff" strokeWidth={2} />
-            <Text
-              style={{
-                fontSize: 9,
-                fontWeight: "800",
-                color: "#fff",
-                letterSpacing: 0.5,
-              }}
-            >
-              SAVED
-            </Text>
-          </View>
-        ) : null}
-
-        <TouchableOpacity
-          onPress={onClose}
-          style={{
-            position: "absolute",
-            top: 10,
-            right: 10,
-            width: 28,
-            height: 28,
-            borderRadius: 14,
-            backgroundColor: "rgba(0,0,0,0.4)",
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-        >
-          <X size={14} color="#fff" strokeWidth={2.5} />
-        </TouchableOpacity>
-
-        {SHOW_RANKINGS && course.rankings?.[0] ? (
-          <View
-            style={{
-              position: "absolute",
-              bottom: 10,
-              right: 10,
-              backgroundColor: "rgba(0,0,0,0.56)",
-              borderRadius: Radius.sm,
-              paddingHorizontal: 8,
-              paddingVertical: 3,
-            }}
-          >
-            <Text style={{ fontSize: 9, fontWeight: "700", color: "#fff" }}>
-              #{course.rankings[0].position} {course.rankings[0].ranking_name}
-            </Text>
-          </View>
-        ) : SHOW_RANKINGS && course.position ? (
-          <View
-            style={{
-              position: "absolute",
-              bottom: 10,
-              right: 10,
-              backgroundColor: "rgba(0,0,0,0.56)",
-              borderRadius: Radius.sm,
-              paddingHorizontal: 8,
-              paddingVertical: 3,
-            }}
-          >
-            <Text style={{ fontSize: 9, fontWeight: "700", color: "#fff" }}>
-              #{course.position}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-
-      <View style={{ padding: 14 }}>
-        <Text
-          style={{
-            fontSize: 17,
-            fontWeight: "700",
-            color: Colors.textPrimary,
-            marginBottom: 2,
-          }}
-          numberOfLines={1}
-        >
-          {identity.title}
-        </Text>
-        {identity.subtitle ? (
-          <Text
-            style={{
-              fontSize: 13,
-              color: Colors.textSecondary,
-              marginBottom: 4,
-            }}
-            numberOfLines={1}
-          >
-            {identity.subtitle}
-          </Text>
-        ) : null}
-
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        {/* Left square heritage thumbnail */}
         <View
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            marginBottom: 12,
+            width: 78,
+            height: 78,
+            borderRadius: 14,
+            overflow: "hidden",
+            backgroundColor: Colors.ivoryDeep,
+            borderWidth: 1,
+            borderColor: Colors.borderLight,
           }}
         >
-          {location ? (
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 3 }}
-            >
-              <MapPin
-                color={Colors.textSecondary}
-                size={11}
-                strokeWidth={1.8}
-              />
-              <Text style={{ fontSize: 11, color: Colors.textSecondary }}>
-                {location}
-              </Text>
-            </View>
-          ) : null}
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: "600",
-              color: Colors.textMuted,
-            }}
-          >
-            {formatCourseHolesPar(course, { compact: true })}
-          </Text>
-          {course.community_rating > 0 ? (
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 3 }}
-            >
-              <Star size={10} color={Colors.gold} fill={Colors.gold} />
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: "700",
-                  color: Colors.textPrimary,
-                }}
-              >
-                {Number(course.community_rating).toFixed(1)}
-              </Text>
-            </View>
-          ) : null}
-          {course.course_type ? (
-            <View
-              style={{
-                backgroundColor: Colors.ivoryDeep,
-                borderRadius: Radius.sm,
-                paddingHorizontal: 6,
-                paddingVertical: 2,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 8,
-                  fontWeight: "700",
-                  letterSpacing: 0.5,
-                  color: Colors.textMuted,
-                }}
-              >
-                {course.course_type.toUpperCase()}
-              </Text>
-            </View>
-          ) : null}
+          {course.resolved_thumbnail_url ? (
+            <Image
+              source={{ uri: course.resolved_thumbnail_url }}
+              style={{ width: "100%", height: "100%" }}
+              contentFit={
+                course.media_display_type === "club_logo" ? "contain" : "cover"
+              }
+            />
+          ) : (
+            <CourseImagePlaceholder
+              courseName={identity.title}
+              county={course.county}
+              country={course.country}
+              height={78}
+              compact
+              logoOnly
+            />
+          )}
         </View>
 
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <TouchableOpacity
-            onPress={() => {
-              if (course.user_played) return;
-              onWishlist?.(course.id);
-            }}
-            disabled={course.user_played || wishlistPending}
+        {/* Middle/Right editorial content */}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {/* Top badge row + close */}
+          <View
             style={{
-              flex: 1,
-              paddingVertical: 11,
-              borderRadius: 6,
-              alignItems: "center",
-              justifyContent: "center",
               flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
               gap: 6,
-              backgroundColor: course.user_played
-                ? Colors.ivoryDeep
-                : course.user_wishlisted
-                  ? MARKER.wishlisted.bg
-                  : Colors.purpleLight,
-              borderWidth: 1,
-              borderColor: course.user_played
-                ? Colors.border
-                : course.user_wishlisted
-                  ? MARKER.wishlisted.border
-                  : Colors.purpleBorder,
-              opacity: course.user_played ? 0.4 : wishlistPending ? 0.6 : 1,
+              marginBottom: 4,
             }}
           >
-            {wishlistPending ? (
-              <ActivityIndicator
-                size="small"
-                color={course.user_wishlisted ? "#fff" : Colors.purple}
-              />
-            ) : (
-              <>
-                <Heart
-                  size={13}
-                  color={course.user_wishlisted ? "#fff" : Colors.purple}
-                  fill={course.user_wishlisted ? "#fff" : "transparent"}
-                  strokeWidth={2}
-                />
-                <Text
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                flexShrink: 1,
+              }}
+            >
+              {isPlayed ? (
+                <View
                   style={{
-                    fontSize: 9,
-                    fontWeight: "800",
-                    letterSpacing: 1,
-                    color: course.user_wishlisted ? "#fff" : Colors.purple,
+                    backgroundColor: MARKER.played.bg,
+                    borderRadius: Radius.pill,
+                    paddingHorizontal: 9,
+                    paddingVertical: 3,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
                   }}
                 >
-                  {course.user_wishlisted ? "SAVED" : "SAVE"}
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
+                  <CheckCircle size={10} color={Colors.ivory} strokeWidth={2.5} />
+                  <Text
+                    style={{
+                      fontSize: 9,
+                      fontWeight: "800",
+                      color: Colors.ivory,
+                      letterSpacing: 0.7,
+                    }}
+                  >
+                    PLAYED
+                  </Text>
+                </View>
+              ) : isSaved ? (
+                <View
+                  style={{
+                    backgroundColor: MARKER.wishlisted.bg,
+                    borderRadius: Radius.pill,
+                    paddingHorizontal: 9,
+                    paddingVertical: 3,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  <Heart
+                    size={10}
+                    color={Colors.ivory}
+                    fill={Colors.ivory}
+                    strokeWidth={2}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 9,
+                      fontWeight: "800",
+                      color: Colors.ivory,
+                      letterSpacing: 0.7,
+                    }}
+                  >
+                    SAVED
+                  </Text>
+                </View>
+              ) : course.course_type ? (
+                <View
+                  style={{
+                    backgroundColor: Colors.ivoryDeep,
+                    borderRadius: Radius.pill,
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 9,
+                      fontWeight: "700",
+                      color: Colors.textSecondary,
+                      letterSpacing: 0.6,
+                    }}
+                  >
+                    {course.course_type.toUpperCase()}
+                  </Text>
+                </View>
+              ) : null}
 
-          <TouchableOpacity
-            onPress={() => {
-              if (course.user_played) {
-                Alert.alert(
-                  "Already Played",
-                  "You've already recorded a round at this course. You can update your review from the course page.",
-                );
-                return;
-              }
-              onMarkPlayed?.(course);
-            }}
-            disabled={playedPending}
-            style={{
-              flex: 1,
-              paddingVertical: 11,
-              borderRadius: 6,
-              alignItems: "center",
-              justifyContent: "center",
-              flexDirection: "row",
-              gap: 6,
-              backgroundColor: course.user_played
-                ? MARKER.played.bg
-                : Colors.green,
-              opacity: playedPending ? 0.6 : 1,
-            }}
-          >
-            {course.user_played ? (
-              <CheckCircle size={13} color="#fff" strokeWidth={2.5} />
-            ) : null}
-            <Text
+              {Number(course.community_rating) > 0 ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 3,
+                    backgroundColor: Colors.goldLight,
+                    borderRadius: Radius.pill,
+                    paddingHorizontal: 7,
+                    paddingVertical: 2.5,
+                  }}
+                >
+                  <Star size={10} color={Colors.gold} fill={Colors.gold} />
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      fontWeight: "700",
+                      color: Colors.textPrimary,
+                    }}
+                  >
+                    {Number(course.community_rating).toFixed(1)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            <TouchableOpacity
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                onClose?.();
+              }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Close course preview"
               style={{
-                fontSize: 9,
-                fontWeight: "800",
-                letterSpacing: 1,
-                color: Colors.ivory,
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                backgroundColor: Colors.ivory,
+                justifyContent: "center",
+                alignItems: "center",
               }}
             >
-              {course.user_played ? "PLAYED" : "MARK PLAYED"}
-            </Text>
-          </TouchableOpacity>
+              <X size={13} color={Colors.textSecondary} strokeWidth={2.2} />
+            </TouchableOpacity>
+          </View>
 
-          <TouchableOpacity
-            onPress={() => onViewCourse?.(course)}
+          {/* Editorial Italic Serif Course Title */}
+          <Text
             style={{
-              paddingHorizontal: 14,
-              paddingVertical: 11,
-              borderRadius: 6,
+              fontSize: 18,
+              fontWeight: "400",
+              fontStyle: "italic",
+              color: Colors.textPrimary,
+              lineHeight: 22,
+            }}
+            numberOfLines={2}
+            ellipsizeMode="tail"
+          >
+            {identity.subtitle
+              ? `${identity.title} — ${identity.subtitle}`
+              : identity.title}
+          </Text>
+
+          {/* Clean Sage Subtitle + Inline CTA Row */}
+          <View
+            style={{
+              flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: Colors.ivoryDeep,
-              borderWidth: 1,
-              borderColor: Colors.border,
+              justifyContent: "space-between",
+              gap: 8,
+              marginTop: 6,
             }}
           >
-            <ChevronRight
-              color={Colors.textSecondary}
-              size={16}
-              strokeWidth={2}
-            />
-          </TouchableOpacity>
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 11.5,
+                color: Colors.textSecondary,
+              }}
+              numberOfLines={2}
+              ellipsizeMode="tail"
+            >
+              {subtitleParts.join(" · ") || "View club details"}
+            </Text>
+
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              {!isPlayed && (
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e?.stopPropagation?.();
+                    onWishlist?.(course.id);
+                  }}
+                  disabled={wishlistPending}
+                  accessibilityRole="button"
+                  accessibilityLabel={isSaved ? "Remove from saved" : "Save course"}
+                  style={{
+                    width: 32,
+                    height: 30,
+                    borderRadius: Radius.pill,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: isSaved
+                      ? Colors.goldLight
+                      : Colors.purpleLight,
+                    borderWidth: 1,
+                    borderColor: isSaved ? Colors.gold : Colors.purpleBorder,
+                  }}
+                >
+                  {wishlistPending ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={isSaved ? Colors.gold : Colors.purple}
+                    />
+                  ) : (
+                    <Heart
+                      size={13}
+                      color={isSaved ? Colors.gold : Colors.purple}
+                      fill={isSaved ? Colors.gold : "transparent"}
+                      strokeWidth={2}
+                    />
+                  )}
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  if (isPlayed) {
+                    onViewCourse?.(course);
+                    return;
+                  }
+                  onMarkPlayed?.(course);
+                }}
+                disabled={playedPending}
+                accessibilityRole="button"
+                style={{
+                  paddingHorizontal: 13,
+                  minHeight: 30,
+                  borderRadius: Radius.pill,
+                  backgroundColor: Colors.green,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                  opacity: playedPending ? 0.6 : 1,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "700",
+                    color: Colors.ivory,
+                    letterSpacing: 0.3,
+                  }}
+                >
+                  {isPlayed ? "View Club" : "Log Round"}
+                </Text>
+                <ChevronRight size={13} color={Colors.ivory} strokeWidth={2.2} />
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 

@@ -104,3 +104,13 @@ export const ALL_TABS = [
 export const TABS = SHOW_RANKINGS
   ? ALL_TABS
   : ALL_TABS.filter((t) => t !== "RANKINGS");
+
+/**
+ * Left-to-right order of the two activity actions everywhere they appear
+ * together (course action bar, mark-played toggle) — #11: tapping
+ * "Review course" (left) must not land on a screen where Review is on the right.
+ */
+export const ACTIVITY_ACTIONS = [
+  { mode: "review", label: "Leave a review" },
+  { mode: "round", label: "Record a round" },
+];

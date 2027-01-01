@@ -44,10 +44,15 @@ export async function POST(request) {
       return Response.json({ liked: false });
     } else {
       // Like
-      await sql`
+      const ins = await sql`
         INSERT INTO activity_likes (activity_id, user_id)
         VALUES (${activityId}, ${userId})
+        ON CONFLICT (activity_id, user_id) DO NOTHING
+        RETURNING id
       `;
+      if (!ins.length) {
+        return Response.json({ liked: true });
+      }
 
       // Create notification for activity owner
       const activity = await sql`
@@ -61,6 +66,8 @@ export async function POST(request) {
           fromUserId: userId,
           activityId,
           message: "liked your activity",
+          // one alert per liker per activity, even after unlike/re-like
+          eventKey: `activity-like:${activityId}:${userId}`,
         });
       }
 

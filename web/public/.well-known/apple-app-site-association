@@ -1,0 +1,26 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [
+          "G76V639A9J.com.heathlandlinks.app"
+        ],
+        "components": [
+          {
+            "/": "/course/*"
+          },
+          {
+            "/": "/feed/*"
+          },
+          {
+            "/": "/lists/*"
+          },
+          {
+            "/": "/passport/*"
+          }
+        ]
+      }
+    ]
+  }
+}

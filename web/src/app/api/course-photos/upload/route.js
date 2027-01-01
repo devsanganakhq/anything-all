@@ -178,6 +178,7 @@ async function attachPhotosToFeedPost({
       posts = await sql(
         `SELECT id, post_type FROM feed_posts
           WHERE author_id = $1 AND course_id = $2
+            AND deleted_at IS NULL
             AND post_type IN ('review', 'played_course', 'photos')
             AND (
               (metadata->>'review_id')::int = $3
@@ -198,6 +199,7 @@ async function attachPhotosToFeedPost({
       posts = await sql(
         `SELECT id, post_type FROM feed_posts
           WHERE author_id = $1 AND course_id = $2
+            AND deleted_at IS NULL
             AND post_type IN ('review', 'played_course', 'photos')
           ORDER BY
             CASE post_type

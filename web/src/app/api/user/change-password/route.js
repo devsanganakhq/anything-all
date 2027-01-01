@@ -1,14 +1,23 @@
-import { auth } from "@/auth";
 import sql from "@/app/api/utils/sql";
+import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { hash, verify } from "argon2";
 
 export async function POST(request) {
   try {
-    const session = await auth();
-    const email = session?.user?.email;
+    let userId;
+    try {
+      userId = await getSessionUserId(request);
+    } catch (err) {
+      return Response.json(
+        { error: err?.code === "ACCOUNT_SUSPENDED" ? "Account suspended" : "Not authenticated" },
+        { status: err?.code === "ACCOUNT_SUSPENDED" ? 403 : 401 },
+      );
+    }
 
+    const [userRow] = await sql(`SELECT email FROM users WHERE id = $1 LIMIT 1`, [userId]);
+    const email = userRow?.email;
     if (!email) {
-      return Response.json({ error: "Not authenticated" }, { status: 401 });
+      return Response.json({ error: "User account not found" }, { status: 404 });
     }
 
     const { currentPassword, newPassword } = await request.json();
@@ -56,9 +65,14 @@ export async function POST(request) {
       );
     }
 
-    // ── Look up auth_users row ───────────────────────────────────────────────
+    // ── Look up auth_users row (case-insensitive, prefer credentials account) ─
     const authUser = await sql(
-      `SELECT id FROM auth_users WHERE email = $1 LIMIT 1`,
+      `SELECT u.id
+         FROM auth_users u
+         LEFT JOIN auth_accounts a ON a."userId" = u.id AND a.provider = 'credentials'
+        WHERE LOWER(TRIM(u.email)) = LOWER(TRIM($1))
+        ORDER BY (a.id IS NOT NULL) DESC, u.id ASC
+        LIMIT 1`,
       [email],
     );
 

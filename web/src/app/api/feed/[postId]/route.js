@@ -4,7 +4,16 @@ import { feedVisibility } from "@/app/api/utils/feedVisibility";
  * DELETE /api/feed/:postId  — delete the current user's own feed post
  */
 import sql from "@/app/api/utils/sql";
-import { getSessionUserId } from "@/app/api/utils/getUserId";
+import {
+  getSessionUserId,
+  getSessionUserIdOrNull,
+} from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
+import {
+  hasRoundTagsTable,
+  TAGGED_FRIENDS_JSON_SQL,
+  ACCEPTED_TAG_AUDIENCE_SQL,
+} from "@/app/api/utils/roundTags";
 
 function mapFeedPost(p) {
   let meta = p.metadata || {};
@@ -25,10 +34,21 @@ function mapFeedPost(p) {
     } catch {}
   }
 
+  let taggedFriends = [];
+  if (p.tagged_friends) {
+    try {
+      taggedFriends =
+        typeof p.tagged_friends === "string"
+          ? JSON.parse(p.tagged_friends)
+          : p.tagged_friends;
+    } catch {}
+  }
+
   return {
     ...p,
     metadata: meta,
     photo_urls: photoUrls.filter(Boolean),
+    tagged_friends: Array.isArray(taggedFriends) ? taggedFriends : [],
     rating: p.rating
       ? Number(p.rating)
       : meta.rating
@@ -44,13 +64,20 @@ function mapFeedPost(p) {
 }
 
 export async function GET(request, { params }) {
-  const userId = await getSessionUserId(request);
+  const userId = (await getSessionUserIdOrNull(request)) ?? 0;
   const postId = parseInt(params.postId, 10);
 
   if (!postId)
     return Response.json({ error: "postId required" }, { status: 400 });
 
   try {
+    const hasTags = await hasRoundTagsTable();
+    const taggedFriendsCol = hasTags
+      ? `${TAGGED_FRIENDS_JSON_SQL} AS tagged_friends,`
+      : `'[]'::json AS tagged_friends,`;
+    const visibility = hasTags
+      ? `(${feedVisibility} OR (fp.deleted_at IS NULL AND COALESCE(u.is_suspended,false)=false AND NOT EXISTS(SELECT 1 FROM friendships b WHERE b.status='blocked' AND ((b.user_id=$1 AND b.friend_id=fp.author_id) OR (b.friend_id=$1 AND b.user_id=fp.author_id))) AND ${ACCEPTED_TAG_AUDIENCE_SQL}))`
+      : feedVisibility;
     const rows = await sql(
       `SELECT
           fp.id, fp.author_id, fp.post_type, fp.course_id, fp.community_id,
@@ -61,7 +88,7 @@ export async function GET(request, { params }) {
           u.profile_photo_url                  AS author_avatar,
           u.location                           AS author_location,
           CASE WHEN COALESCE((u.privacy_settings->>'profile_visible')::boolean,true)
-               THEN u.home_club_name ELSE NULL END AS author_home_club,
+               THEN ${visibleHomeClub("u", "$1")} ELSE NULL END AS author_home_club,
 
           CASE WHEN NULLIF(TRIM(c.club_name), '') IS NOT NULL AND LOWER(TRIM(c.club_name)) <> LOWER(TRIM(c.name)) THEN c.club_name || ', ' || c.name ELSE c.name END AS course_name,
           c.city             AS course_city,
@@ -86,7 +113,9 @@ export async function GET(request, { params }) {
           (SELECT COUNT(*)::int FROM feed_reactions WHERE post_id = fp.id AND reaction_type='celebrate') AS celebrate_count,
           (SELECT reaction_type FROM feed_reactions WHERE post_id = fp.id AND user_id = $1 LIMIT 1)    AS user_reaction,
 
-          (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id) AS comment_count,
+          (SELECT COUNT(*)::int FROM feed_comments WHERE post_id = fp.id AND deleted_at IS NULL) AS comment_count,
+
+          ${taggedFriendsCol}
 
           COALESCE(
             (SELECT media_url FROM feed_post_media WHERE post_id = fp.id AND media_type='photo' ORDER BY display_order LIMIT 1),
@@ -166,7 +195,7 @@ export async function GET(request, { params }) {
         LEFT JOIN course_rounds rd ON rd.id=(fp.metadata->>'round_id')::int
 
         WHERE fp.id = $2
-          AND ${feedVisibility}
+          AND ${visibility}
           AND fp.id NOT IN (SELECT post_id FROM feed_hidden_posts WHERE user_id = $1)`,
       [userId, postId],
     );
@@ -182,23 +211,35 @@ export async function GET(request, { params }) {
 }
 
 export async function DELETE(request, { params }) {
-  const userId = await getSessionUserId(request);
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
   const postId = parseInt(params.postId, 10);
 
   if (!postId)
     return Response.json({ error: "postId required" }, { status: 400 });
 
   try {
+    // Only touch posts that still exist and belong to the caller. The rest of
+    // the app treats `deleted_at IS NOT NULL` as gone (see feedVisibility), so
+    // the delete is a soft-delete; a hard DELETE used to wipe moderation
+    // history too.
     const post = await sql(
-      `SELECT id, author_id FROM feed_posts WHERE id = $1`,
+      `SELECT id, author_id, deleted_at FROM feed_posts WHERE id = $1`,
       [postId],
     );
-    if (!post.length)
+    if (!post.length || post[0].deleted_at)
       return Response.json({ error: "Post not found" }, { status: 404 });
     if (post[0].author_id !== userId)
       return Response.json({ error: "Not authorised" }, { status: 403 });
 
-    await sql(`DELETE FROM feed_posts WHERE id = $1`, [postId]);
+    await sql(
+      `UPDATE feed_posts SET deleted_at = NOW() WHERE id = $1`,
+      [postId],
+    );
     return Response.json({ success: true });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

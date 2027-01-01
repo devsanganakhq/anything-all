@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    background-color: #f5f1eb;
+    color: #1b2e22;
+  }
+
+  h1,
+  h2,
+  .font-editorial {
+    font-family: "Cormorant Garamond", Georgia, serif;
+  }
+}
+
+@layer components {
+  .hl-card {
+    @apply bg-white border border-hl-border rounded-xl shadow-card;
+  }
+
+  .hl-input {
+    @apply w-full rounded-lg border border-hl-border bg-white px-3 py-2 text-sm text-hl-ink placeholder:text-hl-muted focus:border-hl-green focus:outline-none focus:ring-2 focus:ring-hl-green/15 transition;
+  }
+
+  .hl-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-hl-green px-4 py-2 text-sm font-medium text-white hover:bg-hl-green-mid disabled:opacity-50 disabled:cursor-not-allowed transition;
+  }
+
+  .hl-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-hl-border bg-white px-4 py-2 text-sm font-medium text-hl-ink hover:bg-hl-ivory disabled:opacity-50 disabled:cursor-not-allowed transition;
+  }
+
+  .hl-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-hl-danger px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50 disabled:cursor-not-allowed transition;
+  }
+
+  .hl-btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-hl-secondary hover:bg-hl-ivory-deep hover:text-hl-ink transition;
+  }
+}

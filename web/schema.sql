@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS users (
   bio TEXT,
   handicap NUMERIC,
   home_club_id INTEGER,
+  home_hl_club_id TEXT,
   home_club_name TEXT,
   member_since TEXT,
   privacy_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -101,6 +102,7 @@ CREATE TABLE IF NOT EXISTS courses (
   website TEXT,
   course_image_url TEXT,
   course_status TEXT NOT NULL DEFAULT 'active',
+  is_hidden BOOLEAN NOT NULL DEFAULT false,
   is_claimed BOOLEAN NOT NULL DEFAULT false,
   community_rating NUMERIC,
   played_count INTEGER NOT NULL DEFAULT 0,
@@ -176,6 +178,7 @@ CREATE TABLE IF NOT EXISTS user_club_memberships (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
   club_id INTEGER REFERENCES courses(id),
+  hl_club_id TEXT,
   club_name TEXT NOT NULL,
   membership_type TEXT NOT NULL,
   display_order INTEGER NOT NULL DEFAULT 0,
@@ -236,6 +239,10 @@ CREATE TABLE IF NOT EXISTS activity_comments (
   activity_id INTEGER NOT NULL REFERENCES activity_feed(id) ON DELETE CASCADE,
   user_id INTEGER REFERENCES users(id),
   comment_text TEXT,
+  edited_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -269,7 +276,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   community_id INTEGER REFERENCES communities(id),
   feed_post_id INTEGER,
   community_post_id INTEGER,
+  course_id INTEGER,
   message TEXT,
+  cta_label TEXT,
   read_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -287,6 +296,9 @@ CREATE TABLE IF NOT EXISTS feed_posts (
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   is_private BOOLEAN NOT NULL DEFAULT false,
   is_sponsored BOOLEAN NOT NULL DEFAULT false,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ
 );
@@ -314,6 +326,10 @@ CREATE TABLE IF NOT EXISTS feed_comments (
   user_id INTEGER NOT NULL REFERENCES users(id),
   comment_text TEXT NOT NULL,
   parent_comment_id INTEGER REFERENCES feed_comments(id),
+  edited_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -409,7 +425,26 @@ CREATE TABLE IF NOT EXISTS community_post_comments (
   post_id INTEGER NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id),
   comment_text TEXT NOT NULL,
+  edited_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  removed_by_admin_id UUID,
+  removal_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS comment_reports (
+  id SERIAL PRIMARY KEY,
+  comment_table TEXT NOT NULL CHECK (comment_table IN ('feed_comments', 'community_post_comments', 'activity_comments')),
+  comment_id INTEGER NOT NULL,
+  reporter_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL CHECK (reason IN ('spam', 'inappropriate', 'misinformation', 'harassment', 'other')),
+  details TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved_removed', 'dismissed')),
+  reviewed_by_admin_id UUID,
+  reviewed_at TIMESTAMPTZ,
+  resolution_note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (comment_table, comment_id, reporter_id)
 );
 
 CREATE TABLE IF NOT EXISTS community_reactions (

@@ -81,6 +81,12 @@ export function CoursePhotoCarousel({
   }, [galleryRequest]);
   const [reportModal, setReportModal] = useState(false);
   const [reportPhotoId, setReportPhotoId] = useState(null);
+  // Pending hand-off from the full-screen gallery to the report sheet. Kept
+  // in a ref so if the user leaves the screen before it fires, we cancel it.
+  const reportOpenTimer = useRef(null);
+  useEffect(() => () => {
+    if (reportOpenTimer.current) clearTimeout(reportOpenTimer.current);
+  }, []);
 
   // Optimistic like state per photo (keys are numeric photo ids as strings)
   const [likeState, setLikeState] = useState({}); // { [photoId]: { liked, count } }
@@ -247,6 +253,7 @@ export function CoursePhotoCarousel({
     return (
       <View style={{ height }}>
         <CourseImagePlaceholder
+          slot="club_header"
           courseName={course.name}
           county={course.county}
           country={course.country}
@@ -331,16 +338,18 @@ export function CoursePhotoCarousel({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {current.id && (
             <>
-              <TouchableOpacity
-                onPress={() => openReport(current.id)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Flag
-                  size={13}
-                  color="rgba(255,255,255,0.6)"
-                  strokeWidth={1.8}
-                />
-              </TouchableOpacity>
+              {!current.is_pending && current.moderation_status !== "pending" && (
+                <TouchableOpacity
+                  onPress={() => openReport(current.id)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Flag
+                    size={13}
+                    color="rgba(255,255,255,0.6)"
+                    strokeWidth={1.8}
+                  />
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 onPress={() => handleLike(current.id)}
@@ -407,7 +416,17 @@ export function CoursePhotoCarousel({
         getLiked={getLiked}
         getLikeCount={getLikeCount}
         onLike={handleLike}
-        onReport={openReport}
+        onReport={(photoId) => {
+          // The report sheet is its own Modal. A second Modal cannot open on
+          // top of the full-screen gallery (iOS ignores it, Android hides it
+          // behind), so close the gallery first, then show the sheet.
+          setGalleryOpen(false);
+          if (reportOpenTimer.current) clearTimeout(reportOpenTimer.current);
+          reportOpenTimer.current = setTimeout(() => {
+            reportOpenTimer.current = null;
+            openReport(photoId);
+          }, 400);
+        }}
       />
 
       {/* ── Report reason picker ──────────────────────────────────────────── */}
@@ -475,8 +494,14 @@ function GalleryModal({
 }) {
   const [idx, setIdx] = useState(initialIndex);
 
+  const scrollRef = React.useRef(null);
+  const positionedRef = React.useRef(false);
+
   React.useEffect(() => {
-    if (visible) setIdx(initialIndex);
+    if (visible) {
+      positionedRef.current = false;
+      setIdx(initialIndex);
+    }
   }, [visible, initialIndex]);
 
   // Keep hooks unconditional — derive photo after all hooks
@@ -518,15 +543,26 @@ function GalleryModal({
 
         {/* Image — horizontal pager */}
         <ScrollView
+          ref={scrollRef}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           style={{ flex: 1, flexGrow: 1 }}
+          onContentSizeChange={() => {
+            if (positionedRef.current) return;
+            positionedRef.current = true;
+            if (initialIndex > 0) {
+              scrollRef.current?.scrollTo({
+                x: initialIndex * SCREEN_W,
+                y: 0,
+                animated: false,
+              });
+            }
+          }}
           onMomentumScrollEnd={(e) => {
             const newIdx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_W);
             setIdx(newIdx);
           }}
-          contentOffset={{ x: idx * SCREEN_W, y: 0 }}
           scrollEventThrottle={16}
         >
           {photos.map((p, i) => (

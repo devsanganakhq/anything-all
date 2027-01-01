@@ -1,3 +1,4 @@
+import { invalidateAfter } from "@/utils/queryInvalidation";
 import React, { useState, useCallback, useEffect } from "react";
 import {
   View,
@@ -151,7 +152,7 @@ export default function EditProfileScreen() {
       return json;
     },
     onSuccess: (_, overridePhotoUrl) => {
-      qc.invalidateQueries({ queryKey: ["user-profile"] });
+      invalidateAfter("profile");
       // Only navigate back when saving the full form (not photo-only saves)
       if (overridePhotoUrl === undefined) router.back();
     },
@@ -241,6 +242,9 @@ export default function EditProfileScreen() {
       aspect: [1, 1], // square crop
       quality: 0.85, // 85% quality — good balance for avatars
       allowsMultipleSelection: false,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode?.Compatible ??
+        "compatible",
     });
 
     if (!result.canceled && result.assets?.length > 0) {
@@ -563,7 +567,7 @@ export default function EditProfileScreen() {
           {/* ── Bio ── */}
           <Field label="BIO">
             <TextInput
-              style={[inputStyle, { height: 100, textAlignVertical: "top" }]}
+              style={[inputStyle, { minHeight: 100, textAlignVertical: "top" }]}
               placeholder="A little about your golf…"
               placeholderTextColor={Colors.textMuted}
               value={bio}

@@ -110,6 +110,10 @@ export const Shadow = {
 };
 
 // Floating bottom tab bar geometry (iOS + Android identical).
+// Largest font scale for places that cannot grow (tab bar, map controls,
+// small badges). Everything else follows the device setting in full.
+export const TIGHT_FONT_SCALE = 1.2;
+
 export const TabBar = {
   height: 62,
   radius: 26,

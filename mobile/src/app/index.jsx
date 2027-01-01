@@ -1,10 +1,12 @@
 import React, { useEffect } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
+import { useRouter, usePathname } from "expo-router";
+import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import { ScreenStatusBar } from "@/components/ScreenStatusBar";
 import { useAuth } from "@/utils/auth/useAuth";
+import { claimInitialDeepLinkTarget } from "@/utils/pendingDeepLink";
 
 // ── Official Welcome Screen artwork — do NOT regenerate or replace ──
 const ARTWORK = require("../../assets/images/welcome-original.png");
@@ -13,13 +15,26 @@ export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isAuthenticated, isReady, signUp, signIn } = useAuth();
+  const pathname = usePathname();
+  const isFocused = useIsFocused();
 
-  // Authenticated users bypass this screen entirely
+  // Authenticated users bypass this screen entirely — but only when it is the
+  // screen being shown. When the app is opened from a shared link
+  // (/course/12, /feed/34, /passport/5) this screen is mounted *underneath*
+  // the linked screen as the stack's initial route; replacing here used to
+  // throw the golfer onto Home instead of the shared content (#17, #18).
   useEffect(() => {
-    if (isReady && isAuthenticated) {
-      router.replace("/(tabs)/home");
-    }
-  }, [isReady, isAuthenticated, router]);
+    if (!isReady || !isAuthenticated || !isFocused || pathname !== "/") return;
+    let active = true;
+    claimInitialDeepLinkTarget().then(({ target, alreadyConsumed }) => {
+      if (!active) return;
+      if (target && alreadyConsumed) return;
+      router.replace(target ? target : "/(tabs)/home");
+    });
+    return () => {
+      active = false;
+    };
+  }, [isReady, isAuthenticated, isFocused, pathname, router]);
 
   if (!isReady || isAuthenticated) return null;
 
@@ -29,7 +44,7 @@ export default function WelcomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: "#0e1e15" }}>
-      <StatusBar style="light" />
+      <ScreenStatusBar style="light" />
 
       {/* Production artwork — fills screen edge-to-edge, nothing cropped */}
       <Image

@@ -21,6 +21,7 @@ import NeonAdapter from "./adapter";
 import { getHTMLForErrorPage } from "./get-html-for-error-page";
 import { isAuthAction } from "./is-auth-action";
 import { API_BASENAME, api } from "./route-builder";
+import { issueVerificationEmail } from "../src/app/api/utils/emailVerification";
 
 neonConfig.webSocketConstructor = ws;
 
@@ -88,7 +89,7 @@ export function createApp() {
         details: [
           {
             appID: `${team}.com.heathlandlinks.app`,
-            paths: ["/course/*", "/feed/*", "/lists/*"],
+            paths: ["/course/*", "/feed/*", "/lists/*", "/passport/*"],
           },
         ],
       },
@@ -96,6 +97,18 @@ export function createApp() {
   });
 
   app.onError((err, c) => {
+    // API callers (the mobile app) need a real status code and never a stack
+    // trace. The HTML error page below is a builder-sandbox artefact that
+    // answered 200 and exposed internal paths.
+    if (c.req.path.startsWith("/api/")) {
+      const code = (err as { code?: string })?.code;
+      if (code === "UNAUTHENTICATED")
+        return c.json({ error: "Sign in required" }, 401);
+      if (code === "ACCOUNT_SUSPENDED")
+        return c.json({ error: "Your account has been suspended." }, 403);
+      console.error(`Unhandled API error on ${c.req.method} ${c.req.path}:`, err);
+      return c.json({ error: "Something went wrong. Please try again." }, 500);
+    }
     if (c.req.method !== "GET") {
       return c.json(
         {
@@ -242,9 +255,13 @@ export function createApp() {
               },
             },
             authorize: async (credentials) => {
-              const { email, password } = credentials;
+              const { password } = credentials;
+              const email =
+                typeof credentials.email === "string"
+                  ? credentials.email.trim().toLowerCase()
+                  : "";
               if (!email || !password) return null;
-              if (typeof email !== "string" || typeof password !== "string") {
+              if (typeof password !== "string") {
                 return null;
               }
 
@@ -308,6 +325,18 @@ export function createApp() {
                   providerAccountId: newUser.id,
                   provider: "credentials",
                 });
+                // Await 24h verification email dispatch (Addition D) with a short
+                // timeout so Vercel Serverless doesn't freeze before Resend completes,
+                // while never blocking or failing signup if Resend is slow/unavailable.
+                await Promise.race([
+                  issueVerificationEmail({
+                    email,
+                    firstName: typeof name === "string" ? name : null,
+                  }).catch((err) => {
+                    console.error("[verify-email] signup email dispatch failed:", err?.message || err);
+                  }),
+                  new Promise((resolve) => setTimeout(resolve, 4000)),
+                ]);
                 return newUser;
               }
               return null;
@@ -319,6 +348,9 @@ export function createApp() {
   }
 
   app.all("/integrations/:path{.+}", async (c) => {
+    if (process.env.NODE_ENV !== "development") {
+      return c.json({ error: "Not found" }, 404);
+    }
     const queryParams = c.req.query();
     const url = `${process.env.NEXT_PUBLIC_CREATE_BASE_URL ?? "https://www.create.xyz"}/integrations/${c.req.param("path")}${Object.keys(queryParams).length > 0 ? `?${new URLSearchParams(queryParams).toString()}` : ""}`;
 

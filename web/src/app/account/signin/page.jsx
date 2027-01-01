@@ -51,10 +51,18 @@ export default function SignInPage() {
     }, 15000);
 
     try {
+      const requestedCb =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("callbackUrl")
+          : null;
+      const safeCallback =
+        requestedCb && requestedCb.startsWith("/") && !requestedCb.startsWith("//")
+          ? requestedCb
+          : "/";
       const result = await signInWithCredentials({
-        email,
+        email: email.trim().toLowerCase(),
         password,
-        callbackUrl: "/api/auth/token",
+        callbackUrl: isNativeApp ? "/api/auth/expo-web-success" : safeCallback,
         redirect: false,
       });
       clearTimeout(timer);

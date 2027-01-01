@@ -87,7 +87,7 @@ export default function DiscoverScreen() {
       <View style={{ paddingTop: 10, paddingHorizontal: 2 }}>
         <Text
           style={{ fontSize: 14, fontWeight: "700", color: Colors.textPrimary }}
-          numberOfLines={1}
+          numberOfLines={2}
         >
           {item.name}
         </Text>
@@ -186,7 +186,7 @@ export default function DiscoverScreen() {
           style={{
             marginHorizontal: Spacing.screenH,
             backgroundColor: Colors.white,
-            height: 46,
+            minHeight: 46,
             borderRadius: Radius.md,
             flexDirection: "row",
             alignItems: "center",
@@ -196,7 +196,12 @@ export default function DiscoverScreen() {
             borderColor: Colors.border,
             ...Shadow.card,
           }}
-          onPress={() => router.push("/(tabs)/map")}
+          onPress={() =>
+            router.push({
+              pathname: "/(tabs)/explore",
+              params: { view: "MAP", open: String(Date.now()) },
+            })
+          }
         >
           <Search color={Colors.textMuted} size={16} strokeWidth={1.8} />
           <Text

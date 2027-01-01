@@ -1,11 +1,25 @@
 import React from "react";
-import { View, Text, TouchableOpacity } from "react-native";
+import { View, Text, TouchableOpacity, Linking, Alert } from "react-native";
 import { Megaphone } from "lucide-react-native";
 import { Colors, Radius } from "@/constants/theme";
 
 export function ClubUpdateBlock({ post, md }) {
+  const openCta = async () => {
+    const raw = String(md?.cta_url || "").trim();
+    if (!raw) return;
+    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert(
+        "Unable to open link",
+        "Could not open this club link right now.",
+      );
+    }
+  };
+
   return (
-    <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+    <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>
       <View
         style={{
           flexDirection: "row",
@@ -46,8 +60,9 @@ export function ClubUpdateBlock({ post, md }) {
       {md.title && (
         <Text
           style={{
-            fontSize: 17,
-            fontWeight: "800",
+            fontSize: 18,
+            fontWeight: "400",
+            fontStyle: "italic",
             color: Colors.textPrimary,
             lineHeight: 24,
             marginBottom: 6,
@@ -65,11 +80,15 @@ export function ClubUpdateBlock({ post, md }) {
       )}
       {md.cta_label && md.cta_url && (
         <TouchableOpacity
+          onPress={openCta}
+          activeOpacity={0.8}
+          accessibilityRole="link"
+          accessibilityLabel={md.cta_label}
           style={{
             marginTop: 12,
             backgroundColor: Colors.green,
             borderRadius: Radius.md,
-            paddingVertical: 10,
+            paddingVertical: 11,
             alignItems: "center",
           }}
         >

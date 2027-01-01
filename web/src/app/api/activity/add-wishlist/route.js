@@ -3,11 +3,20 @@ import { getSessionUserId } from "@/app/api/utils/getUserId";
 import { createFeedPost, buildCaption } from "@/app/api/utils/createFeedPost";
 
 export async function POST(request) {
-  const userId = await getSessionUserId(request);
-  const { courseId } = await request.json();
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch (err) {
+    return Response.json(
+      { error: err.message || "Not authenticated" },
+      { status: err.code === "ACCOUNT_SUSPENDED" ? 403 : 401 },
+    );
+  }
+  const { courseId: rawCourseId } = await request.json();
+  const courseId = Number(rawCourseId);
 
-  if (!courseId)
-    return Response.json({ error: "Course ID is required" }, { status: 400 });
+  if (!Number.isSafeInteger(courseId) || courseId <= 0)
+    return Response.json({ error: "Valid Course ID is required" }, { status: 400 });
 
   try {
     const existing = await sql(
@@ -21,21 +30,31 @@ export async function POST(request) {
         courseId,
       ]);
       await sql(
-        `UPDATE courses SET wishlist_count = GREATEST(0, wishlist_count - 1) WHERE id = $1`,
+        `UPDATE courses SET wishlist_count = (SELECT COUNT(*)::int FROM wishlist WHERE course_id = $1) WHERE id = $1`,
         [courseId],
+      );
+      // Remove the matching "saved" feed post(s); otherwise friends keep seeing
+      // the saved-course entry in Home even after the user un-saves it.
+      await sql(
+        `DELETE FROM feed_posts
+          WHERE author_id = $1 AND course_id = $2 AND post_type = 'wishlist'`,
+        [userId, courseId],
       );
       return Response.json({ success: true, wishlisted: false });
     }
 
     // Add to wishlist
-    await sql(
-      `INSERT INTO wishlist (user_id, course_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    const added = await sql(
+      `INSERT INTO wishlist (user_id, course_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`,
       [userId, courseId],
     );
     await sql(
-      `UPDATE courses SET wishlist_count = wishlist_count + 1 WHERE id = $1`,
+      `UPDATE courses SET wishlist_count = (SELECT COUNT(*)::int FROM wishlist WHERE course_id = $1) WHERE id = $1`,
       [courseId],
     );
+    if (!added.length) {
+      return Response.json({ success: true, wishlisted: true });
+    }
 
     // Activity log — only once per user+course (avoid spam on re-save)
     const priorActivity = await sql(

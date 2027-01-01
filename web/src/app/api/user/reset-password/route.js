@@ -79,9 +79,14 @@ export async function POST(request) {
 
     const { id: tokenId, email } = tokenRows[0];
 
-    // ── Find the auth_users row for this email ─────────────────────────────
+    // ── Find the auth_users row for this email (prefer row with credentials account) ─
     const authUserRows = await sql(
-      `SELECT id FROM auth_users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      `SELECT u.id
+         FROM auth_users u
+         LEFT JOIN auth_accounts a ON a."userId" = u.id AND a.provider = 'credentials'
+        WHERE LOWER(TRIM(u.email)) = LOWER(TRIM($1))
+        ORDER BY (a.id IS NOT NULL) DESC, u.id ASC
+        LIMIT 1`,
       [email],
     );
 

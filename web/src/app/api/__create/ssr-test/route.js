@@ -31,6 +31,9 @@ const getHTMLOrError = (component) => {
 	}
 };
 export async function GET(request) {
+	if (process.env.NODE_ENV !== 'development') {
+		return new Response(null, { status: 404 });
+	}
 	const results = await Promise.allSettled(
 		routes.map(async (route) => {
 			let component = null;

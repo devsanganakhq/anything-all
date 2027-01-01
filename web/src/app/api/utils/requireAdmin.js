@@ -66,7 +66,7 @@ export async function requireAdmin() {
   let rows;
   try {
     rows = await sql(
-      `SELECT id, is_admin, is_suspended FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT id, is_admin, is_suspended FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1`,
       [email],
     );
   } catch (err) {

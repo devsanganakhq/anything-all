@@ -17,7 +17,9 @@ export async function POST(request) {
     !["like", "love", "celebrate"].includes(requestedReaction)
   )
     return Response.json({ error: "Invalid reaction" }, { status: 400 });
-  const reaction = requestedReaction == null ? null : "like";
+  // Keep the picked reaction (bug fix): the long-press picker needs love and
+  // celebrate to persist in feed_reactions, not collapse to like.
+  const reaction = requestedReaction == null ? null : requestedReaction;
   const userId = await getSessionUserId(request);
 
   if (!postId)
@@ -36,15 +38,18 @@ export async function POST(request) {
     );
 
     let userReaction = null;
+    const sameAsExisting =
+      existing.length > 0 && existing[0].reaction_type === reaction;
 
-    if (!reaction || (existing.length && !!reaction)) {
-      // Remove reaction (toggle off or explicit null)
+    if (!reaction || sameAsExisting) {
+      // Remove reaction (explicit null, or tapping the same reaction again)
       await sql(
         `DELETE FROM feed_reactions WHERE post_id = $1 AND user_id = $2`,
         [postId, userId],
       );
     } else {
-      // Upsert reaction
+      // Upsert reaction — supports first add and switching between like/love/
+      // celebrate without the user having to clear the old one.
       await sql(
         `INSERT INTO feed_reactions (post_id, user_id, reaction_type)
          VALUES ($1, $2, $3)

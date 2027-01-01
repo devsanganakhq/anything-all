@@ -10,6 +10,8 @@
  * padded with unverified data to reach expected_size.
  */
 import sql from "@/app/api/utils/sql";
+import { getSessionUserIdOrNull } from "@/app/api/utils/getUserId";
+import { hasRoundTagsTable } from "@/app/api/utils/roundTags";
 
 // ── Central collection configuration ─────────────────────────────────────────
 export const COLLECTION_CONFIG = [
@@ -95,6 +97,11 @@ const VERIFIED_STATUSES = ["verified", "manually_verified"];
 
 export async function GET(request) {
   try {
+    const t0 = Date.now();
+    const [userId, hasRoundTags] = await Promise.all([
+      getSessionUserIdOrNull(request),
+      hasRoundTagsTable(),
+    ]);
     const { searchParams } = new URL(request.url);
     const collectionId = searchParams.get("id");
     const preview = Math.min(
@@ -108,62 +115,215 @@ export async function GET(request) {
       ),
     );
 
-    // ── 1. Named ranking collections — VERIFIED ROWS ONLY ────────────────────
-    // Group by ranking_name only so split source/region rows still count as one list.
-    // course_count is the unique course total; preview only slices the card payload.
     const courseLimit = collectionId ? 200 : preview;
-    const namedRows = await sql(
-      `SELECT
-          r.ranking_name,
-          COUNT(DISTINCT r.id)::int AS verified_count,
-          json_agg(
-            json_build_object(
-              'position',          r.position,
-              'id',                c.id,
-              'name',              c.name,
-              'club_name',         c.club_name,
-              'display_name',      c.display_name,
-              'is_claimed',        c.is_claimed,
-              'city',              c.city,
-              'county',            c.county,
-              'country',           c.country,
-              'latitude',          c.latitude,
-              'longitude',         c.longitude,
-              'community_rating',  c.community_rating,
-              'played_count',      c.played_count,
-              'course_type',       c.course_type,
-              'holes',             c.holes,
-              'par',               c.par,
-              'official_logo_url', c.official_logo_url,
-              'verification_status', r.verification_status,
-              'research_batch',    r.research_batch
-            )
-            ORDER BY r.position NULLS LAST, c.name
-          ) AS all_courses,
+    const communityTopLimit = Math.min(preview, 25);
 
-          -- Quarantined rows at this collection+year (admin info only)
-          (SELECT COUNT(*)::int
-           FROM public.rankings rq
-           WHERE rq.ranking_name = r.ranking_name
-             AND rq.ranking_year = ANY($2)
-             AND rq.is_active = false
-             AND rq.verification_status = 'unverified'
-          ) AS unverified_count
+    const bestPhotoSql = `(SELECT COALESCE(cp.thumbnail_url, cp.image_url)
+       FROM public.course_photos cp
+      WHERE cp.course_id = c.id
+        AND cp.moderation_status = 'approved'
+        AND cp.deleted_at IS NULL
+      ORDER BY cp.is_featured DESC, NULLIF(cp.display_order, 0) ASC NULLS LAST, cp.like_count DESC, cp.uploaded_at DESC
+      LIMIT 1)`;
 
-        FROM public.rankings r
-        JOIN public.courses  c ON c.id = r.course_id
-        WHERE r.ranking_name = ANY($1)
-          AND r.ranking_year = ANY($2)
-          AND r.is_active = true
-          AND r.verification_status = ANY($3)
-        GROUP BY r.ranking_name
-        ORDER BY ARRAY_POSITION($1, r.ranking_name)`,
-      [
-        CANONICAL_NAMES,
-        COLLECTION_CONFIG.map((c) => c.ranking_year),
-        VERIFIED_STATUSES,
-      ],
-    );
+    const resolveCourseMedia = (row) => {
+      let resolved_thumbnail_url = null;
+      let media_display_type = "placeholder";
+      if (row.official_profile_status === "paid" && row.official_hero_image_url) {
+        resolved_thumbnail_url = row.official_hero_image_url;
+        media_display_type = "official_image";
+      } else if (row.community_thumbnail_url) {
+        resolved_thumbnail_url = row.community_thumbnail_url;
+        media_display_type = "community_photo";
+      } else if (row.course_image_url) {
+        resolved_thumbnail_url = row.course_image_url;
+        media_display_type = "official_image";
+      } else if (row.official_logo_url) {
+        resolved_thumbnail_url = row.official_logo_url;
+        media_display_type = "logo_card";
+      }
+      return { ...row, resolved_thumbnail_url, media_display_type };
+    };
+
+    const trendingCountExpr = hasRoundTags
+      ? `(COUNT(DISTINCT r.id) + COUNT(DISTINCT crt.id))::int`
+      : `COUNT(r.id)::int`;
+    const trendingTagsJoin = hasRoundTags
+      ? `LEFT JOIN public.course_round_tags crt ON crt.round_id = r.id AND crt.status = 'accepted'`
+      : ``;
+
+    // If a specific collectionId is requested, run ONLY that query; otherwise run all 6 in parallel
+    const needNamed = !collectionId || COLLECTION_CONFIG.some((c) => c.id === collectionId);
+    const needTopRated = !collectionId || collectionId === "community-top-rated";
+    const needMostPlayed = !collectionId || collectionId === "most-played";
+    const needTrending = !collectionId || collectionId === "trending";
+    const needHiddenGems = !collectionId || collectionId === "hidden-gems";
+    const needDestinations = !collectionId || collectionId === "golf-destinations";
+
+    const [
+      namedRows,
+      topRatedRows,
+      mostPlayedRows,
+      trendingRows,
+      hiddenGemsRows,
+      destinations,
+    ] = await Promise.all([
+      needNamed
+        ? sql(
+            `SELECT
+                r.ranking_name,
+                COUNT(DISTINCT r.id)::int AS verified_count,
+                json_agg(
+                  json_build_object(
+                    'position',          r.position,
+                    'id',                c.id,
+                    'name',              c.name,
+                    'club_name',         c.club_name,
+                    'display_name',      c.display_name,
+                    'is_claimed',        c.is_claimed,
+                    'city',              c.city,
+                    'county',            c.county,
+                    'country',           c.country,
+                    'latitude',          c.latitude,
+                    'longitude',         c.longitude,
+                    'community_rating',  c.community_rating,
+                    'played_count',      c.played_count,
+                    'course_type',       c.course_type,
+                    'holes',             c.holes,
+                    'par',               c.par,
+                    'official_logo_url', c.official_logo_url,
+                    'verification_status', r.verification_status,
+                    'research_batch',    r.research_batch,
+                    'user_played',       ($4::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $4 AND pc.course_id = c.id)),
+                    'user_wishlisted',   ($4::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $4 AND wl.course_id = c.id))
+                  )
+                  ORDER BY r.position NULLS LAST, c.name
+                ) AS all_courses,
+                (SELECT COUNT(*)::int
+                 FROM public.rankings rq
+                 WHERE rq.ranking_name = r.ranking_name
+                   AND rq.ranking_year = ANY($2)
+                   AND rq.is_active = false
+                   AND rq.verification_status = 'unverified'
+                ) AS unverified_count
+              FROM public.rankings r
+              JOIN public.courses  c ON c.id = r.course_id
+              WHERE r.ranking_name = ANY($1)
+                AND r.ranking_year = ANY($2)
+                AND r.is_active = true
+                AND r.verification_status = ANY($3)
+                AND COALESCE(c.is_hidden, false) = false
+              GROUP BY r.ranking_name
+              ORDER BY ARRAY_POSITION($1, r.ranking_name)`,
+            [
+              CANONICAL_NAMES,
+              COLLECTION_CONFIG.map((c) => c.ranking_year),
+              VERIFIED_STATUSES,
+              userId,
+            ],
+          )
+        : Promise.resolve([]),
+      needTopRated
+        ? sql(
+            `SELECT
+                c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
+                c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+                c.official_profile_status, c.official_hero_image_url,
+                ${bestPhotoSql} AS community_thumbnail_url,
+                c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
+                'rating' AS rank_metric, ROUND(c.community_rating::numeric, 1) AS rank_value,
+                ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST) AS position
+              FROM public.courses c
+              WHERE c.community_rating > 0
+                AND COALESCE(c.is_hidden, false) = false
+              ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST
+              LIMIT $1`,
+            [communityTopLimit, userId],
+          )
+        : Promise.resolve([]),
+      needMostPlayed
+        ? sql(
+            `SELECT
+                c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
+                c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+                c.official_profile_status, c.official_hero_image_url,
+                ${bestPhotoSql} AS community_thumbnail_url,
+                c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
+                'rounds' AS rank_metric, c.played_count AS rank_value,
+                ROW_NUMBER() OVER (ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST) AS position
+              FROM public.courses c
+              WHERE c.played_count > 0
+                AND COALESCE(c.is_hidden, false) = false
+              ORDER BY c.played_count DESC NULLS LAST, c.community_rating DESC NULLS LAST
+              LIMIT $1`,
+            [communityTopLimit, userId],
+          )
+        : Promise.resolve([]),
+      needTrending
+        ? sql(
+            `SELECT
+                c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
+                c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+                c.official_profile_status, c.official_hero_image_url,
+                ${bestPhotoSql} AS community_thumbnail_url,
+                c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
+                ${trendingCountExpr} AS recent_plays,
+                'recent_rounds' AS rank_metric, ${trendingCountExpr} AS rank_value,
+                ROW_NUMBER() OVER (ORDER BY ${trendingCountExpr} DESC, c.community_rating DESC NULLS LAST, c.id) AS position
+              FROM public.courses c
+              INNER JOIN public.course_rounds r
+                ON r.course_id = c.id
+               AND r.date_played >= (CURRENT_DATE - INTERVAL '7 days')
+               AND r.date_played <= CURRENT_DATE
+              ${trendingTagsJoin}
+              WHERE COALESCE(c.is_hidden, false) = false
+              GROUP BY c.id
+              ORDER BY ${trendingCountExpr} DESC, c.community_rating DESC NULLS LAST, c.id
+              LIMIT $1`,
+            [communityTopLimit, userId],
+          )
+        : Promise.resolve([]),
+      needHiddenGems
+        ? sql(
+            `SELECT
+                c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
+                c.latitude, c.longitude, c.official_logo_url, c.course_image_url,
+                c.official_profile_status, c.official_hero_image_url,
+                ${bestPhotoSql} AS community_thumbnail_url,
+                c.community_rating, c.played_count, c.course_type, c.holes, c.par,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.played_courses pc WHERE pc.user_id = $2 AND pc.course_id = c.id)) AS user_played,
+                ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM public.wishlist wl WHERE wl.user_id = $2 AND wl.course_id = c.id)) AS user_wishlisted,
+                ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST) AS position
+              FROM public.courses c
+              WHERE (c.played_count < 3 OR c.played_count IS NULL)
+                AND COALESCE(c.is_hidden, false) = false
+              ORDER BY c.community_rating DESC NULLS LAST
+              LIMIT $1`,
+            [preview, userId],
+          )
+        : Promise.resolve([]),
+      needDestinations
+        ? sql(`WITH destinations AS (
+            SELECT CASE WHEN LOWER(TRIM(country)) IN ('usa','united states','united states of america') THEN 'USA'
+              WHEN LOWER(TRIM(country)) IN ('uae','united arab emirates') THEN 'UAE' ELSE TRIM(country) END AS country,
+              community_rating,latitude,longitude FROM courses WHERE country IS NOT NULL AND TRIM(country)<>'' AND COALESCE(is_hidden, false) = false
+            UNION ALL SELECT 'Hawaii',community_rating,latitude,longitude FROM courses
+            WHERE LOWER(TRIM(country)) IN ('usa','united states','united states of america') AND LOWER(TRIM(region))='hawaii' AND COALESCE(is_hidden, false) = false
+          ) SELECT country,COUNT(*)::int AS course_count,ROUND(AVG(community_rating)::numeric,2) AS avg_rating,
+           MIN(latitude) AS lat,MIN(longitude) AS lng FROM destinations GROUP BY country ORDER BY course_count DESC,country`)
+        : Promise.resolve([]),
+    ]);
+
+    const topRated = topRatedRows.map(resolveCourseMedia);
+    const mostPlayed = mostPlayedRows.map(resolveCourseMedia);
+    const trending = trendingRows.map(resolveCourseMedia);
+    const hiddenGems = hiddenGemsRows.map(resolveCourseMedia);
 
     const dbByName = Object.fromEntries(
       namedRows.map((r) => [r.ranking_name, r]),
@@ -199,14 +359,13 @@ export async function GET(request) {
         ranking_region: cfg.ranking_region,
         ranking_year: cfg.ranking_year,
         is_active: cfg.is_active,
-        is_sample_data: false, // quarantined rows are never served
+        is_sample_data: false,
         expected_size: cfg.expected_size,
         verified_count: verifiedCount,
         course_count: verifiedCount,
         unverified_count: unverifiedCount,
         missing_count: missingCount,
         is_complete: isComplete,
-        // Shown in admin panel only; public UI ignores this field
         admin_warning:
           !isComplete && cfg.is_active
             ? `INCOMPLETE: ${verifiedCount} verified / ${cfg.expected_size} expected — ${missingCount} positions awaiting verified source data`
@@ -217,71 +376,6 @@ export async function GET(request) {
         courses: uniqueCourses.slice(0, courseLimit),
       };
     });
-
-    // ── 2. Community-computed lists ───────────────────────────────────────────
-    const topRated = await sql(
-      `SELECT
-          c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
-          c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST) AS position
-        FROM public.courses c
-        ORDER BY c.community_rating DESC NULLS LAST, c.played_count DESC NULLS LAST
-        LIMIT $1`,
-      [preview],
-    );
-
-    const mostPlayed = await sql(
-      `SELECT
-          c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
-          c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          ROW_NUMBER() OVER (ORDER BY c.played_count DESC NULLS LAST) AS position
-        FROM public.courses c
-        ORDER BY c.played_count DESC NULLS LAST
-        LIMIT $1`,
-      [preview],
-    );
-
-    const trending = await sql(
-      `SELECT
-          c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
-          c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          COUNT(pc.id)::int AS recent_plays,
-          ROW_NUMBER() OVER (ORDER BY COUNT(pc.id) DESC) AS position
-        FROM public.courses c
-        INNER JOIN public.played_courses pc
-          ON pc.course_id = c.id
-         AND COALESCE(pc.date_played, pc.created_at::date)
-               >= (CURRENT_DATE - INTERVAL '7 days')
-        GROUP BY c.id
-        ORDER BY COUNT(pc.id) DESC
-        LIMIT $1`,
-      [preview],
-    );
-
-    const hiddenGems = await sql(
-      `SELECT
-          c.id, c.name, c.club_name, c.display_name, c.is_claimed, c.city, c.county, c.country,
-          c.latitude, c.longitude, c.official_logo_url,
-          c.community_rating, c.played_count, c.course_type, c.holes, c.par,
-          ROW_NUMBER() OVER (ORDER BY c.community_rating DESC NULLS LAST) AS position
-        FROM public.courses c
-        WHERE c.played_count < 3 OR c.played_count IS NULL
-        ORDER BY c.community_rating DESC NULLS LAST
-        LIMIT $1`,
-      [preview],
-    );
-
-    const destinations = await sql(`WITH destinations AS (
-      SELECT CASE WHEN LOWER(TRIM(country)) IN ('usa','united states','united states of america') THEN 'USA'
-        WHEN LOWER(TRIM(country)) IN ('uae','united arab emirates') THEN 'UAE' ELSE TRIM(country) END AS country,
-        community_rating,latitude,longitude FROM courses WHERE country IS NOT NULL AND TRIM(country)<>''
-      UNION ALL SELECT 'Hawaii',community_rating,latitude,longitude FROM courses
-      WHERE LOWER(TRIM(country)) IN ('usa','united states','united states of america') AND LOWER(TRIM(region))='hawaii'
-    ) SELECT country,COUNT(*)::int AS course_count,ROUND(AVG(community_rating)::numeric,2) AS avg_rating,
-     MIN(latitude) AS lat,MIN(longitude) AS lng FROM destinations GROUP BY country ORDER BY course_count DESC,country`);
 
     // ── 3. Assemble response ─────────────────────────────────────────────────
     const collections = [
@@ -339,12 +433,13 @@ export async function GET(request) {
       },
     ];
 
+    const headers = { "Server-Timing": `api;dur=${Date.now() - t0}` };
     if (collectionId) {
       const match = collections.find((c) => c.id === collectionId);
-      return Response.json({ collections: match ? [match] : [] });
+      return Response.json({ collections: match ? [match] : [] }, { headers });
     }
 
-    return Response.json({ collections });
+    return Response.json({ collections }, { headers });
   } catch (error) {
     console.error("Rankings collections error:", error);
     return Response.json({ error: error.message }, { status: 500 });

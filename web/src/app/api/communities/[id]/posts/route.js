@@ -1,3 +1,4 @@
+import { deleteUploadedObjects } from "@/app/api/utils/upload";
 import { photoUrls as validatePhotos } from "@/app/api/utils/activity/validation";
 import { notifyCommunity } from "@/app/api/utils/createNotification";
 import { communityAccess } from "@/app/api/utils/communityAccess";
@@ -10,11 +11,15 @@ import {
   getSessionUserId,
   getSessionUserIdOrNull,
 } from "@/app/api/utils/getUserId";
+import { visibleHomeClub } from "@/app/api/utils/homeClub";
 
 export async function GET(request, { params }) {
   const userId = (await getSessionUserIdOrNull(request)) ?? 0;
   const { id } = params;
   const communityId = parseInt(id, 10);
+  if (!Number.isSafeInteger(communityId) || communityId <= 0) {
+    return Response.json({ error: "Invalid community ID" }, { status: 400 });
+  }
 
   try {
     if (!(await communityAccess(communityId, userId)))
@@ -22,6 +27,14 @@ export async function GET(request, { params }) {
         { error: "Community not available" },
         { status: 403 },
       );
+    const isMember =
+      userId > 0 &&
+      (
+        await sql(
+          `SELECT 1 FROM community_members WHERE community_id=$1 AND user_id=$2 LIMIT 1`,
+          [communityId, userId],
+        )
+      ).length > 0;
     const posts = await sql(
       `SELECT
           cp.id,
@@ -36,11 +49,11 @@ export async function GET(request, { params }) {
 
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'Golfer') AS author_name,
           u.profile_photo_url            AS author_photo,
-          u.home_club_name               AS author_club,
+          ${visibleHomeClub("u", "$1")}               AS author_club,
 
           COALESCE(co.name,'') AS course_name,
 
-          (SELECT COUNT(*)::int FROM community_post_comments WHERE post_id=cp.id) AS comment_count,
+          (SELECT COUNT(*)::int FROM community_post_comments WHERE post_id=cp.id AND deleted_at IS NULL) AS comment_count,
 
           -- Reactions grouped
           (SELECT json_agg(json_build_object('type',reaction_type,'count',cnt))
@@ -60,10 +73,19 @@ export async function GET(request, { params }) {
         FROM community_posts cp
         JOIN users u ON cp.user_id=u.id
         LEFT JOIN courses co ON cp.course_id=co.id
-        WHERE cp.community_id=$2 AND cp.is_deleted=false
+        WHERE cp.community_id=$2
+          AND cp.is_deleted=false
+          AND COALESCE(u.is_suspended, false) = false
+          AND NOT EXISTS (
+            SELECT 1 FROM friendships b
+             WHERE b.status = 'blocked'
+               AND ((b.user_id = $1 AND b.friend_id = cp.user_id)
+                 OR (b.friend_id = $1 AND b.user_id = cp.user_id))
+          )
+          AND ($3::boolean OR cp.user_id = $1 OR COALESCE((u.privacy_settings->>'profile_visible')::boolean, true) = true)
         ORDER BY cp.is_pinned DESC, cp.created_at DESC
         LIMIT 50`,
-      [userId, communityId],
+      [userId, communityId, isMember],
     );
 
     return Response.json({ posts });
@@ -131,22 +153,117 @@ export async function POST(request, { params }) {
         courseId || null,
       ],
     );
+    const communityPostId = result[0].id;
 
     // Update post count
     await sql(`UPDATE communities SET post_count=post_count+1 WHERE id=$1`, [
       communityId,
     ]);
 
+    // Mirror into feed_posts so community posts appear in the All & Communities feeds
+    // (visibility is enforced dynamically by feedVisibility based on author privacy & membership).
+    const feedCaption = body?.trim() || (title ? String(title).trim() : "");
+    const feedRes = await sql(
+      `INSERT INTO feed_posts (author_id, post_type, community_id, course_id, caption, metadata, is_private)
+       VALUES ($1, 'community_discussion', $2, $3, $4, $5::jsonb, false)
+       RETURNING id`,
+      [
+        userId,
+        communityId,
+        courseId || null,
+        feedCaption,
+        JSON.stringify({
+          community_post_id: communityPostId,
+          title: title ? String(title).trim() : null,
+          post_type: postType,
+        }),
+      ],
+    );
+    const feedPostId = feedRes[0]?.id;
+    if (feedPostId && Array.isArray(photoUrls) && photoUrls.length > 0) {
+      for (let i = 0; i < photoUrls.length; i++) {
+        await sql(
+          `INSERT INTO feed_post_media (post_id, media_url, media_type, display_order)
+           VALUES ($1, $2, 'photo', $3)`,
+          [feedPostId, photoUrls[i], i],
+        );
+      }
+    }
+
     await notifyCommunity({
       communityId,
       fromUserId: userId,
       message: "New community post",
-      eventKey: `community-post:${result[0].id}`,
+      eventKey: `community-post:${communityPostId}`,
       type: "community_post",
     });
-    return Response.json({ success: true, postId: result[0].id });
+    return Response.json({ success: true, postId: communityPostId, feedPostId });
   } catch (error) {
     console.error("Posts POST error:", error);
     return Response.json({ error: error.message }, { status: 500 });
+  }
+}
+
+/**
+ * DELETE /api/communities/:id/posts  — delete a post (author, or community admin/moderator)
+ * Body: { postId }
+ * The post is soft-deleted and its text, images and comment images are
+ * cleared; uploaded files are removed from storage (#8).
+ */
+export async function DELETE(request, { params }) {
+  let userId;
+  try {
+    userId = await getSessionUserId(request);
+  } catch {
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
+  const communityId = parseInt(params.id, 10);
+  let postId;
+  try {
+    postId = Number((await request.json())?.postId);
+  } catch {
+    postId = NaN;
+  }
+  if (!Number.isSafeInteger(communityId) || !Number.isSafeInteger(postId) || postId < 1)
+    return Response.json({ error: "postId required" }, { status: 400 });
+
+  try {
+    const [post] = await sql(
+      `SELECT cp.user_id, cp.photo_urls,
+         EXISTS(SELECT 1 FROM community_members m WHERE m.community_id=$2 AND m.user_id=$3
+           AND m.role IN ('admin','moderator')) AS is_mod
+       FROM community_posts cp WHERE cp.id=$1 AND cp.community_id=$2 AND cp.is_deleted=false`,
+      [postId, communityId, userId],
+    );
+    if (!post) return Response.json({ error: "Post not found" }, { status: 404 });
+    if (post.user_id !== userId && !post.is_mod)
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+
+    const comments = await sql(
+      `SELECT image_urls FROM community_post_comments WHERE post_id=$1`,
+      [postId],
+    );
+    await sql.transaction([
+      sql(
+        `UPDATE community_posts SET is_deleted=true, title=NULL, body='', photo_urls='{}', updated_at=NOW()
+         WHERE id=$1 AND community_id=$2`,
+        [postId, communityId],
+      ),
+      sql(
+        `UPDATE feed_posts SET deleted_at=NOW()
+         WHERE community_id=$1 AND metadata->>'community_post_id'=$2 AND deleted_at IS NULL`,
+        [communityId, String(postId)],
+      ),
+      sql(`UPDATE community_post_comments SET image_urls='[]'::jsonb WHERE post_id=$1`, [postId]),
+      sql(`DELETE FROM notifications WHERE community_post_id=$1`, [postId]),
+    ]);
+    await deleteUploadedObjects([
+      ...(post.photo_urls || []),
+      ...comments.flatMap((c) => (Array.isArray(c.image_urls) ? c.image_urls : [])),
+    ]);
+    return Response.json({ success: true });
+  } catch (error) {
+    console.error("Posts DELETE error:", { code: error.code });
+    return Response.json({ error: "Unable to delete post" }, { status: 500 });
   }
 }

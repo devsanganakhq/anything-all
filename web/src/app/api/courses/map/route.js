@@ -21,6 +21,7 @@
 import sql from "@/app/api/utils/sql";
 import { courseScope, boundedInteger } from "@/app/api/utils/courses/scope";
 import { getSessionUserId } from "@/app/api/utils/getUserId";
+import { activities } from "@/app/api/utils/activity/http";
 
 // Generate Uploadcare thumbnail URL
 function ucThumb(url, size = 400) {
@@ -48,12 +49,25 @@ export async function GET(request) {
     userId = await getSessionUserId(request);
   } catch {}
 
+  // ?userId=<golfer> shows another golfer's golf map (#7): their played /
+  // saved pins, under the same privacy rule as the rest of their passport.
+  const ownerParam = searchParams.get("userId");
+  if (ownerParam) {
+    const owner = Number(ownerParam);
+    if (!Number.isSafeInteger(owner) || owner < 1)
+      return Response.json({ error: "Invalid userId" }, { status: 400 });
+    if (owner !== userId && !(await activities.canViewPassport(userId, owner)))
+      return Response.json({ error: "Passport is private" }, { status: 403 });
+    userId = owner;
+  }
+
   // A guest has no played/saved courses, so any personal filter is empty
   // rather than "every course".
   if (!userId && filter !== "ALL") {
     return Response.json({ courses: [], total: 0 });
   }
 
+  const t0 = Date.now();
   try {
     // ── Build WHERE conditions ─────────────────────────────────────────────
     const conditions = [
@@ -107,82 +121,93 @@ export async function GET(request) {
 
     const where = `WHERE ${conditions.join(" AND ")}`;
 
-    const [{ total }] = await sql(
-      `SELECT COUNT(*)::int AS total,$1::int AS viewer_id FROM courses c ${joinClause} ${where}`,
-      params,
-    );
-    const rows = await sql(
-      `SELECT
-          -- identity
-          c.id,
-          c.name,
-          c.club_name,
-          c.city,
-          c.county,
-          c.country,
+    // Run count, paged map query (using set-based CTE joins instead of 4 correlated subqueries per row),
+    // and optional MINE summary in parallel
+    const [totalRows, rows, summaryRows] = await Promise.all([
+      sql(
+        `SELECT COUNT(*)::int AS total, $1::int AS viewer_id FROM courses c ${joinClause} ${where}`,
+        params,
+      ),
+      sql(
+        `WITH paged AS (
+          SELECT
+            c.id, c.name, c.club_name, c.city, c.county, c.country,
+            c.latitude, c.longitude,
+            c.par, c.holes, c.course_type, c.course_status,
+            c.community_rating, c.played_count, c.wishlist_count,
+            c.mvp_data_status, c.mvp_missing_fields,
+            c.official_profile_status, c.official_hero_image_url,
+            c.official_logo_url, c.official_gallery_enabled
+          FROM courses c
+          ${joinClause}
+          ${where}
+          ORDER BY c.id
+          LIMIT $${idx} OFFSET $${idx + 1}
+        ),
+        best_photos AS (
+          SELECT DISTINCT ON (cp.course_id)
+            cp.course_id,
+            COALESCE(cp.thumbnail_url, cp.image_url) AS thumbnail_url
+          FROM course_photos cp
+          JOIN paged p ON p.id = cp.course_id
+          WHERE cp.moderation_status = 'approved'
+            AND cp.deleted_at IS NULL
+          ORDER BY cp.course_id, cp.is_featured DESC, NULLIF(cp.display_order, 0) ASC NULLS LAST, cp.like_count DESC, cp.uploaded_at DESC
+        ),
+        course_rankings AS (
+          SELECT
+            r.course_id,
+            json_agg(
+              json_build_object(
+                'ranking_name', r.ranking_name,
+                'position',     r.position
+              ) ORDER BY r.position
+            ) AS rankings
+          FROM rankings r
+          JOIN paged p ON p.id = r.course_id
+          WHERE r.is_active = true
+          GROUP BY r.course_id
+        ),
+        user_played_ids AS (
+          SELECT pc.course_id
+          FROM played_courses pc
+          WHERE $1::int IS NOT NULL AND pc.user_id = $1::int
+        ),
+        user_wishlist_ids AS (
+          SELECT wl.course_id
+          FROM wishlist wl
+          WHERE $1::int IS NOT NULL AND wl.user_id = $1::int
+        )
+        SELECT
+          p.*,
+          bp.thumbnail_url AS community_thumbnail_url,
+          (up.course_id IS NOT NULL) AS user_played,
+          (uw.course_id IS NOT NULL) AS user_wishlisted,
+          cr.rankings
+        FROM paged p
+        LEFT JOIN best_photos bp ON bp.course_id = p.id
+        LEFT JOIN course_rankings cr ON cr.course_id = p.id
+        LEFT JOIN user_played_ids up ON up.course_id = p.id
+        LEFT JOIN user_wishlist_ids uw ON uw.course_id = p.id
+        ORDER BY p.id`,
+        [...params, limit, offset],
+      ),
+      userId && filter === "MINE" && offset === 0
+        ? sql(
+            `SELECT
+              (SELECT COUNT(DISTINCT course_id)::int FROM played_courses WHERE user_id = $1::int) AS played,
+              (SELECT COUNT(DISTINCT w.course_id)::int FROM wishlist w
+                WHERE w.user_id = $1::int AND NOT EXISTS (SELECT 1 FROM played_courses p
+                  WHERE p.user_id = w.user_id AND p.course_id = w.course_id)) AS saved,
+              (SELECT COUNT(DISTINCT CASE WHEN c.country IN ('USA','United States','United States of America') THEN 'USA' ELSE c.country END)::int
+                FROM played_courses p JOIN courses c ON c.id = p.course_id
+                WHERE p.user_id = $1::int AND c.country IS NOT NULL) AS countries`,
+            [userId],
+          )
+        : Promise.resolve([]),
+    ]);
 
-          -- map coords
-          c.latitude,
-          c.longitude,
-
-          -- course facts
-          c.par,
-          c.holes,
-          c.course_type,
-          c.course_status,
-
-          -- ratings
-          c.community_rating,
-          c.played_count,
-          c.wishlist_count,
-
-          -- mvp
-          c.mvp_data_status,
-          c.mvp_missing_fields,
-
-          -- official profile
-          c.official_profile_status,
-          c.official_hero_image_url,
-          c.official_logo_url,
-          c.official_gallery_enabled,
-
-          -- best approved community photo thumbnail (Priority B)
-          (SELECT cp.thumbnail_url
-           FROM   course_photos cp
-           WHERE  cp.course_id         = c.id
-             AND  cp.moderation_status = 'approved'
-             AND  cp.deleted_at        IS NULL
-           ORDER BY cp.is_featured DESC, cp.like_count DESC, cp.uploaded_at DESC
-           LIMIT 1)                                       AS community_thumbnail_url,
-
-          -- user status (safe for null userId; cast so Neon can type $1)
-          (CASE WHEN $1::int IS NOT NULL THEN
-            (SELECT COUNT(*) > 0 FROM played_courses pc
-             WHERE pc.user_id = $1::int AND pc.course_id = c.id)
-          ELSE false END)                                  AS user_played,
-
-          (CASE WHEN $1::int IS NOT NULL THEN
-            (SELECT COUNT(*) > 0 FROM wishlist wl
-             WHERE wl.user_id = $1::int AND wl.course_id = c.id)
-          ELSE false END)                                  AS user_wishlisted,
-
-          -- active rankings for this course
-          (SELECT json_agg(
-             json_build_object(
-               'ranking_name', r.ranking_name,
-               'position',     r.position
-             ) ORDER BY r.position
-           )
-           FROM rankings r
-           WHERE r.course_id = c.id AND r.is_active = true) AS rankings
-
-        FROM   courses c
-        ${joinClause}
-        ${where}
-        ORDER BY c.id
-        LIMIT $${idx} OFFSET $${idx + 1}`,
-      [...params, limit, offset],
-    );
+    const total = totalRows[0]?.total ?? 0;
 
     // ── Resolve media priority client-side fields ──────────────────────────
     const courses = rows.map((c) => {
@@ -233,13 +258,19 @@ export async function GET(request) {
       };
     });
 
+    const summary = summaryRows[0];
+
     const nextOffset = offset + courses.length;
-    return Response.json({
-      courses,
-      total,
-      hasMore: nextOffset < total,
-      nextOffset: nextOffset < total ? nextOffset : null,
-    });
+    return Response.json(
+      {
+        courses,
+        summary,
+        total,
+        hasMore: nextOffset < total,
+        nextOffset: nextOffset < total ? nextOffset : null,
+      },
+      { headers: { "Server-Timing": `api;dur=${Date.now() - t0}` } },
+    );
   } catch (error) {
     console.error("Courses map error:", error);
     return Response.json({ error: error.message }, { status: 500 });
